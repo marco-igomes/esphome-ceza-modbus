@@ -1,0 +1,303 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1580" width="1000" height="1580" font-family="Helvetica, Arial, sans-serif">
+<rect width="1000" height="1580" fill="#ffffff"/>
+<text x="30" y="48" font-size="30" font-weight="bold" text-anchor="start" fill="#1a1a1a">Stove: breadboard wiring for the meter readings</text>
+<text x="30" y="88" font-size="21" text-anchor="start" fill="#1a1a1a">Wire it with the stove unplugged from the wall. Once powered, touch only the breadboard.</text>
+<rect x="380" y="140" width="540" height="790" rx="10" fill="#eef1f4" stroke="#9aa3ad" stroke-width="2"/>
+<rect x="632" y="230" width="36" height="610" rx="8" fill="#cfd6dd"/>
+<rect x="405" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="170" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="215" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="260" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="305" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="350" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="395" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="440" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="485" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="530" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="575" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="620" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="665" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="710" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="755" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="800" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="845" width="10" height="10" fill="#5b6570"/>
+<rect x="405" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="450" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="495" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="540" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="585" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="705" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="750" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="795" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="840" y="890" width="10" height="10" fill="#5b6570"/>
+<rect x="885" y="890" width="10" height="10" fill="#5b6570"/>
+<text x="500" y="162" font-size="16" text-anchor="middle" fill="#5b6570">left half</text>
+<text x="800" y="162" font-size="16" text-anchor="middle" fill="#5b6570">right half</text>
+<text x="650" y="162" font-size="16" text-anchor="middle" fill="#5b6570">groove</text>
+<rect x="20" y="199" width="190" height="42" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="3"/>
+<text x="115" y="228" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">J4 pin 1</text>
+<path d="M210 220 L410 220" stroke="#1565c0" stroke-width="6" fill="none" stroke-linecap="round"/>
+<circle cx="410" cy="220" r="9" fill="#1565c0"/>
+<rect x="20" y="284" width="262" height="42" rx="6" fill="#ffffff" stroke="#e69f00" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="151" y="313" font-size="21" font-weight="bold" text-anchor="middle" fill="#1a1a1a">cable end 1 (purple)</text>
+<path d="M282 305 L318 305 L374 242 L434 242 L455 220" stroke="#e69f00" stroke-width="6" fill="none" stroke-dasharray="14 7" stroke-linejoin="round"/>
+<circle cx="455" cy="220" r="9" fill="#e69f00" stroke="#1a1a1a" stroke-width="1.5"/>
+<path d="M590 220 L628 220 M672 220 L710 220" stroke="#333" stroke-width="4"/>
+<circle cx="590" cy="220" r="7" fill="#333"/><circle cx="710" cy="220" r="7" fill="#333"/>
+<rect x="626" y="208" width="48" height="24" rx="9" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="650" y="200" font-size="18" font-weight="bold" text-anchor="middle" fill="#1a1a1a">1 kΩ</text>
+<path d="M690 220 L702 232" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/>
+<path d="M702 232 L742 272" stroke="#1a1a1a" stroke-width="14" stroke-linecap="round"/>
+<path d="M702 232 L742 272" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+<rect x="738" y="254" width="178" height="68" rx="6" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="827" y="282" font-size="20" font-weight="bold" text-anchor="middle" fill="#1a1a1a">V lead</text>
+<text x="827" y="308" font-size="19" text-anchor="middle" fill="#1a1a1a">reading A</text>
+<circle cx="960" cy="220" r="21" fill="#1a1a1a"/>
+<text x="960" y="228" font-size="24" font-weight="bold" text-anchor="middle" fill="#ffffff">A</text>
+<text x="960" y="264" font-size="16" text-anchor="middle" fill="#1a1a1a">row 2</text>
+<rect x="20" y="379" width="190" height="42" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="3"/>
+<text x="115" y="408" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">J4 pin 2</text>
+<path d="M210 400 L410 400" stroke="#1565c0" stroke-width="6" fill="none" stroke-linecap="round"/>
+<circle cx="410" cy="400" r="9" fill="#1565c0"/>
+<rect x="20" y="464" width="262" height="42" rx="6" fill="#ffffff" stroke="#e69f00" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="151" y="493" font-size="21" font-weight="bold" text-anchor="middle" fill="#1a1a1a">cable end 2 (blue)</text>
+<path d="M282 485 L318 485 L374 422 L434 422 L455 400" stroke="#e69f00" stroke-width="6" fill="none" stroke-dasharray="14 7" stroke-linejoin="round"/>
+<circle cx="455" cy="400" r="9" fill="#e69f00" stroke="#1a1a1a" stroke-width="1.5"/>
+<path d="M590 400 L628 400 M672 400 L710 400" stroke="#333" stroke-width="4"/>
+<circle cx="590" cy="400" r="7" fill="#333"/><circle cx="710" cy="400" r="7" fill="#333"/>
+<rect x="626" y="388" width="48" height="24" rx="9" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="650" y="380" font-size="18" font-weight="bold" text-anchor="middle" fill="#1a1a1a">1 kΩ</text>
+<path d="M690 400 L702 412" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/>
+<path d="M702 412 L742 452" stroke="#1a1a1a" stroke-width="14" stroke-linecap="round"/>
+<path d="M702 412 L742 452" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+<rect x="738" y="434" width="178" height="68" rx="6" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="827" y="462" font-size="20" font-weight="bold" text-anchor="middle" fill="#1a1a1a">V lead</text>
+<text x="827" y="488" font-size="19" text-anchor="middle" fill="#1a1a1a">reading B</text>
+<circle cx="960" cy="400" r="21" fill="#1a1a1a"/>
+<text x="960" y="408" font-size="24" font-weight="bold" text-anchor="middle" fill="#ffffff">B</text>
+<text x="960" y="444" font-size="16" text-anchor="middle" fill="#1a1a1a">row 6</text>
+<rect x="20" y="559" width="190" height="42" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="3"/>
+<text x="115" y="588" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">J4 pin 3</text>
+<path d="M210 580 L410 580" stroke="#1565c0" stroke-width="6" fill="none" stroke-linecap="round"/>
+<circle cx="410" cy="580" r="9" fill="#1565c0"/>
+<rect x="20" y="644" width="262" height="42" rx="6" fill="#ffffff" stroke="#e69f00" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="151" y="673" font-size="21" font-weight="bold" text-anchor="middle" fill="#1a1a1a">cable end 3 (green)</text>
+<path d="M282 665 L318 665 L374 602 L434 602 L455 580" stroke="#e69f00" stroke-width="6" fill="none" stroke-dasharray="14 7" stroke-linejoin="round"/>
+<circle cx="455" cy="580" r="9" fill="#e69f00" stroke="#1a1a1a" stroke-width="1.5"/>
+<path d="M590 580 L628 580 M672 580 L710 580" stroke="#333" stroke-width="4"/>
+<circle cx="590" cy="580" r="7" fill="#333"/><circle cx="710" cy="580" r="7" fill="#333"/>
+<rect x="626" y="568" width="48" height="24" rx="9" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="650" y="560" font-size="18" font-weight="bold" text-anchor="middle" fill="#1a1a1a">1 kΩ</text>
+<path d="M690 580 L702 592" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/>
+<path d="M702 592 L742 632" stroke="#1a1a1a" stroke-width="14" stroke-linecap="round"/>
+<path d="M702 592 L742 632" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+<rect x="738" y="614" width="178" height="68" rx="6" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="827" y="642" font-size="20" font-weight="bold" text-anchor="middle" fill="#1a1a1a">V lead</text>
+<text x="827" y="668" font-size="19" text-anchor="middle" fill="#1a1a1a">reading C</text>
+<circle cx="960" cy="580" r="21" fill="#1a1a1a"/>
+<text x="960" y="588" font-size="24" font-weight="bold" text-anchor="middle" fill="#ffffff">C</text>
+<text x="960" y="624" font-size="16" text-anchor="middle" fill="#1a1a1a">row 10</text>
+<rect x="20" y="739" width="190" height="42" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="3"/>
+<text x="115" y="768" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">J4 pin 4</text>
+<path d="M210 760 L410 760" stroke="#1565c0" stroke-width="6" fill="none" stroke-linecap="round"/>
+<circle cx="410" cy="760" r="9" fill="#1565c0"/>
+<rect x="20" y="824" width="262" height="42" rx="6" fill="#ffffff" stroke="#e69f00" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="151" y="853" font-size="21" font-weight="bold" text-anchor="middle" fill="#1a1a1a">cable end 4 (yellow)</text>
+<path d="M282 845 L318 845 L374 782 L434 782 L455 760" stroke="#e69f00" stroke-width="6" fill="none" stroke-dasharray="14 7" stroke-linejoin="round"/>
+<circle cx="455" cy="760" r="9" fill="#e69f00" stroke="#1a1a1a" stroke-width="1.5"/>
+<path d="M590 760 L628 760 M672 760 L710 760" stroke="#333" stroke-width="4"/>
+<circle cx="590" cy="760" r="7" fill="#333"/><circle cx="710" cy="760" r="7" fill="#333"/>
+<rect x="626" y="748" width="48" height="24" rx="9" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="650" y="740" font-size="18" font-weight="bold" text-anchor="middle" fill="#1a1a1a">1 kΩ</text>
+<path d="M690 760 L702 772" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round"/>
+<path d="M702 772 L742 812" stroke="#1a1a1a" stroke-width="14" stroke-linecap="round"/>
+<rect x="738" y="794" width="178" height="68" rx="6" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="827" y="822" font-size="20" font-weight="bold" text-anchor="middle" fill="#1a1a1a">COM lead</text>
+<text x="827" y="848" font-size="19" text-anchor="middle" fill="#1a1a1a">hold it here</text>
+<circle cx="960" cy="760" r="21" fill="#1a1a1a"/>
+<text x="960" y="768" font-size="24" font-weight="bold" text-anchor="middle" fill="#ffffff">D</text>
+<text x="960" y="804" font-size="16" text-anchor="middle" fill="#1a1a1a">row 14</text>
+<text x="30" y="975" font-size="23" font-weight="bold" text-anchor="start" fill="#1a1a1a">Build it in this order</text>
+<path d="M30 1004 L52 1004 M88 1004 L110 1004" stroke="#333" stroke-width="4"/>
+<rect x="52" y="994" width="36" height="20" rx="8" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5"/>
+<text x="125" y="1011" font-size="20" text-anchor="start" fill="#1a1a1a">1. Resistor across the groove, pushed down flat, in rows 2, 6, 10 and 14.</text>
+<path d="M30 1037 L110 1037" stroke="#1565c0" stroke-width="6" stroke-linecap="round"/>
+<text x="125" y="1044" font-size="20" text-anchor="start" fill="#1a1a1a">2. Female-to-male wire: adapter pin → outer hole of the row.</text>
+<path d="M30 1070 L110 1070" stroke="#e69f00" stroke-width="6" stroke-dasharray="14 7"/>
+<text x="125" y="1077" font-size="20" text-anchor="start" fill="#1a1a1a">3. Male-to-male wire: 2nd hole → into the cable's loose end. Tape that joint.</text>
+<text x="30" y="1113" font-size="20" text-anchor="start" fill="#1a1a1a">The 5 holes of a row on one side of the groove are joined. Keep 3 empty rows between A, B, C and D.</text>
+<text x="30" y="1160" font-size="23" font-weight="bold" text-anchor="start" fill="#1a1a1a">The adapter, print side up</text>
+<rect x="30" y="1180" width="450" height="270" rx="8" fill="#e6ece6" stroke="#6b7b6b" stroke-width="2"/>
+<rect x="50" y="1200" width="95" height="95" fill="#c4ccd4" stroke="#6b7b6b"/>
+<text x="97" y="1320" font-size="18" text-anchor="middle" fill="#1a1a1a">THERM.</text>
+<rect x="165" y="1200" width="150" height="115" fill="#333"/>
+<text x="240" y="1264" font-size="19" text-anchor="middle" fill="#ffffff">RJ socket</text>
+<rect x="335" y="1200" width="128" height="62" fill="#333"/>
+<text x="399" y="1238" font-size="19" text-anchor="middle" fill="#ffffff">J4</text>
+<rect x="346" y="1262" width="10" height="22" fill="#b89b3c" stroke="#333"/>
+<text x="351" y="1310" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">4</text>
+<rect x="378" y="1262" width="10" height="22" fill="#b89b3c" stroke="#333"/>
+<text x="383" y="1310" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">3</text>
+<rect x="410" y="1262" width="10" height="22" fill="#b89b3c" stroke="#333"/>
+<text x="415" y="1310" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">2</text>
+<rect x="442" y="1262" width="10" height="22" fill="#b89b3c" stroke="#333"/>
+<text x="447" y="1310" font-size="22" font-weight="bold" text-anchor="middle" fill="#1a1a1a">1</text>
+<rect x="85" y="1395" width="330" height="42" fill="#333"/>
+<text x="250" y="1423" font-size="19" text-anchor="middle" fill="#ffffff">J1, 20 pins</text>
+<text x="30" y="1482" font-size="20" text-anchor="start" fill="#1a1a1a">Pin 1 is at the outer edge (purple wire).</text>
+<text x="30" y="1512" font-size="20" text-anchor="start" fill="#1a1a1a">Pin 4 is next to the RJ socket (yellow wire).</text>
+<text x="520" y="1160" font-size="23" font-weight="bold" text-anchor="start" fill="#1a1a1a">The meter</text>
+<rect x="520" y="1180" width="450" height="270" rx="8" fill="#f7f7f7" stroke="#1a1a1a" stroke-width="2"/>
+<text x="538" y="1216" font-size="20" text-anchor="start" fill="#1a1a1a">Dial: DC volts (V with a straight line),</text>
+<text x="538" y="1248" font-size="20" text-anchor="start" fill="#1a1a1a">the 20 V range if it has ranges.</text>
+<text x="538" y="1280" font-size="20" text-anchor="start" fill="#1a1a1a">COM lead: hold on row D's resistor leg.</text>
+<text x="538" y="1312" font-size="20" text-anchor="start" fill="#1a1a1a">V lead: touch row A, then B, then C.</text>
+<text x="538" y="1344" font-size="20" text-anchor="start" fill="#1a1a1a">Write down, with a minus sign if shown:</text>
+<text x="538" y="1392" font-size="22" font-weight="bold" text-anchor="start" fill="#1a1a1a">A = ___ V     B = ___ V     C = ___ V</text>
+<text x="520" y="1482" font-size="20" text-anchor="start" fill="#1a1a1a">Lay the breadboard on dry cardboard, away from</text>
+<text x="520" y="1512" font-size="20" text-anchor="start" fill="#1a1a1a">the main board. No bare metal may touch the</text>
+<text x="520" y="1542" font-size="20" text-anchor="start" fill="#1a1a1a">stove's body.</text>
+</svg>
