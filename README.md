@@ -192,6 +192,9 @@ esp32:
     type: esp-idf
 ```
 
+Keep the ESP-IDF framework. The code does not compile with the Arduino framework: Arduino defines `INPUT`,
+a name this code uses.
+
 Anything only that board has (a screen, a power chip, an LED) goes in the same file.
 
 ## The protocol, in short
