@@ -244,4 +244,11 @@ technical menu's password were replaced.
 
 ## Licence
 
-Not chosen yet.
+[CC BY-NC-SA 4.0](LICENSE). Use it, change it and share it, with credit and under the same licence. Not for
+commercial use.
+
+- Credit: the name in `LICENSE` and a link to this repository.
+- Commercial use, as part of a product or a service, free or paid, the register table included, needs
+  written permission. Ask first.
+- Contributions are welcome. By contributing you agree that your contribution is under this licence, and
+  that the maintainer may also license it under other terms.
