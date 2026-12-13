@@ -1,0 +1,62 @@
+# Board: M5StickC Plus (ESP32-PICO-D4, 4 MB flash, AXP192 power chip, 135 x 240 screen)
+# https://docs.m5stack.com/en/core/m5stickc_plus
+#
+# The stove's wires go to the header at the top: G25 sends, G26 receives. G36 shares the header pin of G25 and
+# stays a floating input. The screen stays dark; the red LED is lit while the stove does not answer.
+#
+# Configures:
+#   esp32          - https://esphome.io/components/esp32.html
+#   i2c            - https://esphome.io/components/i2c.html
+#   output (gpio)  - https://esphome.io/components/output/gpio.html
+#
+# Requires: core/bus/ceza-bus.yaml (the stove file pulls it in)
+# https://esphome.io/components/packages/
+
+substitutions:
+  stove_uart_tx_pin: GPIO25
+  stove_uart_rx_pin: GPIO26
+
+esphome:
+  on_boot:
+    # Turns the screen's backlight off: bit 2 of the AXP192's output register (0x12) is its supply, LDO2
+    - priority: 700
+      then:
+        - lambda: |-
+            const uint8_t output_register = 0x12;
+            const uint8_t backlight_bit = 1 << 2;
+            const optional<uint8_t> outputs = id(device_i2c_device_power).read_byte(output_register);
+            if (outputs.has_value()) {
+              id(device_i2c_device_power).write_byte(output_register, *outputs & ~backlight_bit);
+            }
+
+esp32:
+  board: m5stick-c
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    advanced:
+      minimum_chip_revision: '1.0' # a build for a newer revision does not start on this chip
+
+# The AXP192 power chip
+i2c:
+  - id: device_i2c_board
+    sda: GPIO21
+    scl: GPIO22
+
+i2c_device:
+  - id: device_i2c_device_power
+    i2c_id: device_i2c_board
+    address: 0x34
+
+# The red LED, lit with the pin low
+output:
+  - platform: gpio
+    id: device_output_led
+    pin:
+      number: GPIO10
+      inverted: true
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: 'id(device_output_led).set_state(!ceza_modbus::is_connected());'

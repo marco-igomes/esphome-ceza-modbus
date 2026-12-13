@@ -1,0 +1,314 @@
+// Host tests of core/stove/ceza-register-table.h and of the table in tables/ceza-ph2-registers.h: the shape
+// of every row, finding a code, and the conversions between a code's value and its registers.
+#include "test-runner.h"
+#include "test-support.h"
+
+#include <cmath>
+#include <cstring>
+
+#include "ceza-ph2-registers.h"
+#include "ceza-register-table.h"
+
+using namespace ceza_modbus;
+
+static CodeRow number_row(ValueType type, uint16_t scale) {
+  return {"X000", ValueLocation::HOLDING, 0x0000, 1, NO_BIT, scale, type, WriteMethod::REGISTER, Certainty::CONFIRMED};
+}
+
+static CodeRow wide_row(ValueType type, uint8_t count) {
+  return {"X000", ValueLocation::INPUT, 0x0000, count, NO_BIT, 0, type, WriteMethod::NONE, Certainty::CONFIRMED};
+}
+
+static bool is_inside(const RegisterBlock &block, RegisterKind kind, uint16_t address) {
+  return block.kind == kind && address >= block.first_register && address < block.first_register + block.count;
+}
+
+// THE TABLE
+
+TEST(the_rows_are_sorted_by_code_with_no_code_twice) {
+  const CodeTable &table = code_table();
+  CHECK(table.row_count > 0u);
+  for (size_t index = 1; index < table.row_count; index++) {
+    CHECK(std::strcmp(table.rows[index - 1].code, table.rows[index].code) < 0);
+  }
+}
+
+TEST(every_code_is_a_letter_and_three_digits) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const char *code = table.rows[index].code;
+    CHECK_EQUAL(std::strlen(code), 4u);
+    CHECK(code[0] >= 'A' && code[0] <= 'Z');
+    for (size_t digit = 1; digit < 4; digit++) {
+      CHECK(code[digit] >= '0' && code[digit] <= '9');
+    }
+  }
+}
+
+TEST(every_code_is_found_and_an_unknown_code_is_not) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    CHECK(find_code(table, table.rows[index].code) == &table.rows[index]);
+  }
+  CHECK(find_code(table, "A000") == nullptr);
+  CHECK(find_code(table, "Z999") == nullptr);
+  CHECK(find_code(table, "E0015") == nullptr);
+  CHECK(find_code(table, "") == nullptr);
+}
+
+TEST(every_row_has_the_fields_its_type_needs) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    const bool is_scaled = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
+    CHECK((row.type == ValueType::BIT) == (row.bit != NO_BIT));
+    CHECK(is_scaled == (row.scale != 0));
+    CHECK(row.count >= 1 && row.count <= ROW_REGISTERS_MAX);
+    if (row.location == ValueLocation::CHRONO) {
+      CHECK(row.address < CHRONO_PROGRAM_COUNT);
+      CHECK(row.count < CHRONO_RECORD_SIZE);
+      CHECK(row.bit == NO_BIT || row.bit < 8);
+      CHECK(row.write == WriteMethod::CHRONO);
+    } else {
+      CHECK(row.bit == NO_BIT || row.bit < 16);
+      CHECK(row.write != WriteMethod::CHRONO);
+      if (row.type == ValueType::UNSIGNED_32 || row.type == ValueType::IP_ADDRESS) {
+        CHECK_EQUAL(row.count, 2);
+      }
+      if (row.type == ValueType::VERSION) {
+        CHECK_EQUAL(row.count, 4);
+      }
+      if (is_scaled || row.type == ValueType::BIT) {
+        CHECK_EQUAL(row.count, 1);
+      }
+    }
+  }
+}
+
+TEST(every_register_of_every_row_is_inside_a_poll_block) {
+  const CodeTable &table = code_table();
+  const BusProfile &profile = bus_profile();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.location == ValueLocation::CHRONO) {
+      continue;
+    }
+    const RegisterKind kind = row.location == ValueLocation::HOLDING ? RegisterKind::HOLDING : RegisterKind::INPUT;
+    for (uint16_t offset = 0; offset < row.count; offset++) {
+      bool is_polled = false;
+      for (size_t block = 0; block < profile.poll_block_count; block++) {
+        is_polled = is_polled || is_inside(profile.poll_blocks[block], kind, static_cast<uint16_t>(row.address + offset));
+      }
+      CHECK(is_polled);
+    }
+  }
+}
+
+TEST(every_setting_written_as_a_number_is_inside_a_limits_block) {
+  const CodeTable &table = code_table();
+  const BusProfile &profile = bus_profile();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.write != WriteMethod::REGISTER || row.type == ValueType::BIT) {
+      continue;
+    }
+    bool has_limits = false;
+    for (size_t block = 0; block < profile.limit_block_count; block++) {
+      has_limits = has_limits || is_inside(profile.limit_blocks[block], RegisterKind::HOLDING, row.address);
+    }
+    CHECK(has_limits);
+  }
+}
+
+TEST(only_holding_registers_are_written_as_registers) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.write == WriteMethod::REGISTER) {
+      CHECK(row.location == ValueLocation::HOLDING);
+      CHECK(is_numeric(row));
+    }
+  }
+}
+
+TEST(the_values_a_ceza_wifi_board_writes_about_itself_are_read_only) {
+  const CodeTable &table = code_table();
+  const uint16_t board_registers_from = 0x2000;
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.location == ValueLocation::HOLDING && row.address >= board_registers_from) {
+      CHECK(row.write == WriteMethod::NONE);
+    }
+  }
+}
+
+TEST(the_technical_menu_password_is_not_in_the_table) {
+  CHECK(find_code(code_table(), "C102") == nullptr);
+  CHECK(find_code(code_table(), "C103") == nullptr);
+}
+
+TEST(the_three_codes_sent_with_their_own_function_are_marked) {
+  CHECK(find_code(code_table(), "D012")->write == WriteMethod::CLEAR_ALARM);
+  CHECK(find_code(code_table(), "D100")->write == WriteMethod::PELLET_LOADING);
+  CHECK(find_code(code_table(), "D104")->write == WriteMethod::FUMES_EXTRACTOR);
+}
+
+TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
+  const BusProfile &profile = bus_profile();
+  for (size_t block = 0; block < profile.poll_block_count; block++) {
+    CHECK(profile.poll_blocks[block].count <= READ_REGISTERS_MAX);
+  }
+  for (size_t block = 0; block < profile.limit_block_count; block++) {
+    CHECK(profile.limit_blocks[block].count <= LIMITS_REGISTERS_MAX);
+    CHECK(profile.limit_blocks[block].kind == RegisterKind::HOLDING);
+  }
+}
+
+// DECODING
+
+TEST(an_unsigned_register_is_divided_by_its_scale) {
+  const uint16_t registers[] = {42};
+  CHECK_EQUAL(decode_number(number_row(ValueType::UNSIGNED, 2), registers), 21.0f);
+  CHECK_TEXT(decode_text(number_row(ValueType::UNSIGNED, 2), registers), "21.0");
+  CHECK_TEXT(decode_text(number_row(ValueType::UNSIGNED, 1), registers), "42");
+  CHECK_TEXT(decode_text(number_row(ValueType::UNSIGNED, 20), registers), "2.10");
+}
+
+TEST(an_unsigned_register_above_32767_stays_positive) {
+  const uint16_t registers[] = {50000};
+  CHECK_EQUAL(decode_number(number_row(ValueType::UNSIGNED, 1), registers), 50000.0f);
+}
+
+TEST(a_signed_register_is_read_as_twos_complement) {
+  const uint16_t registers[] = {0xFFF8};
+  CHECK_EQUAL(decode_number(number_row(ValueType::SIGNED, 1), registers), -8.0f);
+  CHECK_TEXT(decode_text(number_row(ValueType::SIGNED, 1), registers), "-8");
+}
+
+TEST(a_bit_reads_one_bit_of_its_register) {
+  CodeRow row = number_row(ValueType::BIT, 0);
+  row.bit = 5;
+  const uint16_t set[] = {0x2163};
+  const uint16_t clear[] = {0x2143};
+  CHECK_EQUAL(decode_number(row, set), 1.0f);
+  CHECK_EQUAL(decode_number(row, clear), 0.0f);
+  CHECK_TEXT(decode_text(row, set), "1");
+}
+
+TEST(two_registers_read_as_one_number_high_word_first) {
+  const uint16_t registers[] = {0x0001, 0x2168};
+  CHECK_EQUAL(decode_number(wide_row(ValueType::UNSIGNED_32, 2), registers), 65536.0f + 8552.0f);
+  CHECK_TEXT(decode_text(wide_row(ValueType::UNSIGNED_32, 2), registers), "74088");
+}
+
+TEST(text_reads_two_characters_per_register_low_byte_first_and_is_trimmed) {
+  const uint16_t registers[] = {0x2020, 0x2020, 0x4220, 0x4152, 0x444E, 0x2020, 0x2020, 0x2020};
+  CHECK_TEXT(decode_text(wide_row(ValueType::TEXT, 8), registers), "BRAND");
+  const uint16_t padded[] = {0x4241, 0x0043, 0x4444};
+  CHECK_TEXT(decode_text(wide_row(ValueType::TEXT, 3), padded), "ABC");
+  const uint16_t blank[] = {0x2020, 0x2020};
+  CHECK_TEXT(decode_text(wide_row(ValueType::TEXT, 2), blank), "");
+}
+
+TEST(a_version_reads_four_numbers) {
+  const uint16_t registers[] = {48, 6, 11, 6};
+  CHECK_TEXT(decode_text(wide_row(ValueType::VERSION, 4), registers), "480611_06");
+}
+
+TEST(hex_reads_each_register_as_four_digits) {
+  const uint16_t registers[] = {0x3030, 0x0001};
+  CHECK_TEXT(decode_text(wide_row(ValueType::HEX, 2), registers), "30300001");
+}
+
+TEST(an_ip_address_reads_its_four_numbers_low_byte_first) {
+  const uint16_t registers[] = {0x00C0, 0x0A02};
+  CHECK_TEXT(decode_text(wide_row(ValueType::IP_ADDRESS, 2), registers), "192.0.2.10");
+}
+
+TEST(quarter_hours_read_as_minutes_and_as_a_time_of_day) {
+  CodeRow row = number_row(ValueType::QUARTER_HOURS, 0);
+  const uint16_t registers[] = {26};
+  CHECK_EQUAL(decode_number(row, registers), 390.0f);
+  CHECK_TEXT(decode_text(row, registers), "06:30");
+}
+
+TEST(a_row_that_is_not_a_number_decodes_to_not_a_number) {
+  const uint16_t registers[] = {48, 6, 11, 6};
+  CHECK(std::isnan(decode_number(wide_row(ValueType::VERSION, 4), registers)));
+  CHECK(std::isnan(decode_number(wide_row(ValueType::TEXT, 4), registers)));
+  CHECK(!is_numeric(wide_row(ValueType::TEXT, 4)));
+  CHECK(is_numeric(number_row(ValueType::SIGNED, 1)));
+}
+
+TEST(the_decimals_of_a_scale_show_every_step) {
+  CHECK_EQUAL(decimals_of_scale(1), 0);
+  CHECK_EQUAL(decimals_of_scale(2), 1);
+  CHECK_EQUAL(decimals_of_scale(10), 1);
+  CHECK_EQUAL(decimals_of_scale(20), 2);
+  CHECK_EQUAL(decimals_of_scale(100), 2);
+  CHECK_EQUAL(decimals_of_scale(0), 0);
+}
+
+// ENCODING
+
+TEST(a_number_is_multiplied_by_its_scale_and_rounded) {
+  std::vector<uint16_t> registers;
+  CHECK(encode_number(number_row(ValueType::UNSIGNED, 2), 21.5f, registers));
+  CHECK_EQUAL(registers.size(), 1u);
+  CHECK_EQUAL(registers[0], 43);
+  CHECK(encode_number(number_row(ValueType::UNSIGNED, 1), 21.6f, registers));
+  CHECK_EQUAL(registers[0], 22);
+}
+
+TEST(a_negative_number_is_encoded_as_twos_complement) {
+  std::vector<uint16_t> registers;
+  CHECK(encode_number(number_row(ValueType::SIGNED, 1), -7.0f, registers));
+  CHECK_EQUAL(registers[0], 0xFFF9);
+}
+
+TEST(a_number_its_register_cannot_hold_is_not_encoded) {
+  std::vector<uint16_t> registers;
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 1), -1.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 1), 65536.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 20), 4000.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::SIGNED, 1), 40000.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::SIGNED, 1), -40000.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 1), NAN, registers));
+  CHECK(encode_number(number_row(ValueType::UNSIGNED, 1), 65535.0f, registers));
+}
+
+TEST(a_two_register_number_is_split_high_word_first) {
+  std::vector<uint16_t> registers;
+  CHECK(encode_number(wide_row(ValueType::UNSIGNED_32, 2), 8552.0f, registers));
+  CHECK_EQUAL(registers.size(), 2u);
+  CHECK_EQUAL(registers[0], 0x0000);
+  CHECK_EQUAL(registers[1], 0x2168);
+  CHECK(encode_number(wide_row(ValueType::UNSIGNED_32, 2), 74088.0f, registers));
+  CHECK_EQUAL(registers[0], 0x0001);
+  CHECK_EQUAL(registers[1], 0x2168);
+  CHECK(!encode_number(wide_row(ValueType::UNSIGNED_32, 2), -1.0f, registers));
+}
+
+TEST(minutes_are_encoded_as_quarter_hours) {
+  std::vector<uint16_t> registers;
+  CHECK(encode_number(number_row(ValueType::QUARTER_HOURS, 0), 390.0f, registers));
+  CHECK_EQUAL(registers[0], 26);
+  CHECK(encode_number(number_row(ValueType::QUARTER_HOURS, 0), 1440.0f, registers));
+  CHECK_EQUAL(registers[0], 96);
+  CHECK(!encode_number(number_row(ValueType::QUARTER_HOURS, 0), 1500.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::QUARTER_HOURS, 0), -15.0f, registers));
+}
+
+TEST(text_and_bits_are_not_encoded_as_numbers) {
+  std::vector<uint16_t> registers;
+  CodeRow bit_row = number_row(ValueType::BIT, 0);
+  bit_row.bit = 0;
+  CHECK(!encode_number(bit_row, 1.0f, registers));
+  CHECK(!encode_number(wide_row(ValueType::TEXT, 4), 1.0f, registers));
+  CHECK(!encode_number(wide_row(ValueType::VERSION, 4), 1.0f, registers));
+}
+
+TEST(a_limit_is_compared_with_a_signed_value_for_a_signed_row) {
+  CHECK_EQUAL(limit_value(number_row(ValueType::SIGNED, 1), 0xFFF6), -10);
+  CHECK_EQUAL(limit_value(number_row(ValueType::UNSIGNED, 1), 0xFFF6), 0xFFF6);
+}

@@ -11,6 +11,7 @@
 // fire burns too.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -209,7 +210,7 @@ class Stove {
   // COMMANDS
 
   // Sends `value` for a code. Returns false when nothing was sent; the result then says why. Every command
-  // ends with one result, at once or after the stove answered.
+  // ends with one result, at once or after the stove answered. A setting the stove already holds is not sent.
   bool send_command(const char *code, float value, uint32_t now_ms) {
     const CodeRow *row = find_code(table_, code);
     const Command command = {code, value, now_ms};
@@ -326,6 +327,12 @@ class Stove {
       if (!limits.is_whole_range() && !limits.allows(limit_value(row, registers[index]))) {
         return refuse(command, CommandResult::OUT_OF_LIMITS);
       }
+    }
+    uint16_t held[ROW_REGISTERS_MAX];
+    const bool is_already_set = read_registers(row, held) && std::equal(registers.begin(), registers.end(), held);
+    if (is_already_set) {
+      finish(command, CommandResult::ALREADY_SET);
+      return false;
     }
     commands_sent_count += 1;
     bus_.write_registers(row.address, registers, command.at_ms, on_done);
@@ -491,33 +498,33 @@ inline std::string alarm_to_string(int alarm) {
     case 0:
       return "none";
     case 1:
-      return "Ignition failure";
+      return "Ignition failed";
     case 2:
-      return "No flame or insufficient quantity of pellets";
+      return "Flame went out";
     case 3:
-      return "Pellet drum temperature is too high";
+      return "Pellet tank too hot";
     case 4:
-      return "Fume temperature is too high";
+      return "Fumes too hot";
     case 5:
-      return "Pressure regulator alarm";
+      return "Fumes pressure switch";
     case 6:
-      return "Combustion airflow alarm";
+      return "Combustion airflow";
     case 7:
-      return "The door is open";
+      return "Door open";
     case 8:
-      return "Fume extractor failure";
+      return "Fumes extractor fault";
     case 9:
-      return "Fume probe failure";
+      return "Fumes temperature sensor fault";
     case 10:
-      return "Pellet resistor failure";
+      return "Igniter fault";
     case 11:
-      return "Pellet feeder motor failure";
+      return "Pellet feeder fault";
     case 15:
-      return "Pellet level sensor alarm";
+      return "Pellet level";
     case 16:
-      return "Water pressure alarm";
+      return "Water pressure";
     case 18:
-      return "Water temperature is too high";
+      return "Water too hot";
     default:
       return "Alarm A" + std::to_string(alarm);
   }

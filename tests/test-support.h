@@ -1,0 +1,373 @@
+// What the test programs share: hex text, the fixture files, and two stand-ins for the stove.
+//   RecordedStove   answers a request with the answer recorded for it in a fixture, byte for byte
+//   SimulatedStove  keeps registers, limits and chrono programs, loaded from fixtures, and answers like the
+//                   stove: it takes writes and commands
+// Bench puts one of them on a master and a stove, with a clock the test moves.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ceza-stove.h"
+
+namespace test_support {
+
+using ceza_modbus::Frame;
+
+// HEX
+
+inline Frame from_hex(const std::string &hex) {
+  Frame frame;
+  for (size_t index = 0; index + 1 < hex.size(); index += 2) {
+    frame.push_back(static_cast<uint8_t>(std::stoul(hex.substr(index, 2), nullptr, 16)));
+  }
+  return frame;
+}
+
+inline std::string to_hex(const Frame &frame) {
+  std::string hex;
+  char digits[3];
+  for (const uint8_t byte : frame) {
+    std::snprintf(digits, sizeof(digits), "%02x", byte);
+    hex += digits;
+  }
+  return hex;
+}
+
+// A frame from the hex text of its bytes before the checksum.
+inline Frame with_crc(const std::string &hex) {
+  Frame frame = from_hex(hex);
+  ceza_modbus::append_crc(frame);
+  return frame;
+}
+
+// FIXTURES
+
+struct Exchange {
+  Frame request;
+  Frame answer;
+};
+
+inline std::string fixtures_folder() {
+  const std::string file = __FILE__;
+  return file.substr(0, file.find_last_of('/')) + "/fixtures/";
+}
+
+inline std::vector<std::string> read_lines(const std::string &name) {
+  std::ifstream file(fixtures_folder() + name);
+  if (!file) {
+    std::fprintf(stderr, "fixture not found: %s%s\n", fixtures_folder().c_str(), name.c_str());
+    std::exit(1);
+  }
+  std::vector<std::string> lines;
+  std::string line;
+  while (std::getline(file, line)) {
+    if (!line.empty() && line[0] != '#') {
+      lines.push_back(line);
+    }
+  }
+  return lines;
+}
+
+// The exchanges of a fixture: one "request answer" pair of hex texts per line.
+inline std::vector<Exchange> load_exchanges(const std::string &name) {
+  std::vector<Exchange> exchanges;
+  for (const std::string &line : read_lines(name)) {
+    const size_t space = line.find(' ');
+    exchanges.push_back({from_hex(line.substr(0, space)), from_hex(line.substr(space + 1))});
+  }
+  return exchanges;
+}
+
+// The expected value of each code: one "code value" pair per line; a code alone has an empty value.
+inline std::vector<std::pair<std::string, std::string>> load_expected(const std::string &name) {
+  std::vector<std::pair<std::string, std::string>> expected;
+  for (const std::string &line : read_lines(name)) {
+    const size_t space = line.find(' ');
+    expected.emplace_back(line.substr(0, space), space == std::string::npos ? std::string() : line.substr(space + 1));
+  }
+  return expected;
+}
+
+// RECORDED STOVE
+
+struct RecordedStove {
+  std::map<Frame, Frame> answers;
+
+  void load(const std::string &name) {
+    for (const Exchange &exchange : load_exchanges(name)) {
+      answers[exchange.request] = exchange.answer;
+    }
+  }
+
+  // The recorded answer, or nothing for a request no fixture holds.
+  Frame answer(const Frame &request) const {
+    const auto found = answers.find(request);
+    return found == answers.end() ? Frame() : found->second;
+  }
+};
+
+// SIMULATED STOVE
+
+// Where the simulated stove keeps what its commands change. Input registers.
+constexpr uint16_t ALARM_REGISTER = 0x0014;
+constexpr uint16_t MOTORS_REGISTER = 0x0019;
+constexpr uint16_t FEEDER_MOTOR_BIT = 5;
+constexpr uint16_t LOGIC_STATE_REGISTER = 0x0029;
+constexpr uint16_t LOGIC_STATE_OFF = 2;
+constexpr uint16_t LOGIC_STATE_MANUAL_MOTOR_CONTROL = 10;
+
+struct SimulatedStove {
+  std::map<uint16_t, uint16_t> holding;
+  std::map<uint16_t, uint16_t> input;
+  std::map<uint16_t, std::array<uint8_t, 5>> limits;
+  std::array<std::array<uint8_t, 7>, 6> chrono = {};
+  uint32_t clock = 0;
+
+  // What a test can break.
+  bool is_silent = false;         // answers nothing
+  bool refuses_writes = false;    // answers a write with an exception
+  bool keeps_writes = true;       // false: confirms a write and keeps its old value
+  bool keeps_alarm = false;       // true: confirms "clear alarm" and keeps the alarm
+  bool corrupts_answers = false;  // changes the last byte of every answer
+
+  // Every request received, in order.
+  std::vector<Frame> requests;
+
+  // Loads registers, limits and chrono programs from the exchanges of a fixture.
+  void load(const std::string &name) {
+    for (const Exchange &exchange : load_exchanges(name)) {
+      const Frame &request = exchange.request;
+      const Frame &answer = exchange.answer;
+      const uint16_t first = static_cast<uint16_t>(request[2] << 8 | request[3]);
+      if (request[1] == 0x03 || request[1] == 0x04) {
+        std::map<uint16_t, uint16_t> &registers = request[1] == 0x03 ? holding : input;
+        for (size_t index = 0; index < answer[2] / 2u; index++) {
+          registers[static_cast<uint16_t>(first + index)] =
+              static_cast<uint16_t>(answer[3 + 2 * index] << 8 | answer[4 + 2 * index]);
+        }
+      } else if (request[1] == 0x41) {
+        for (size_t index = 0; index < answer[2] / 5u; index++) {
+          std::array<uint8_t, 5> entry;
+          for (size_t byte = 0; byte < 5; byte++) {
+            entry[byte] = answer[3 + 5 * index + byte];
+          }
+          limits[static_cast<uint16_t>(first + index)] = entry;
+        }
+      } else if (request[1] == 0x43 && request[2] == 0x13 && request[3] == 0x09) {
+        for (size_t slot = 0; slot < 6; slot++) {
+          for (size_t byte = 0; byte < 7; byte++) {
+            chrono[slot][byte] = answer[4 + 7 * slot + byte];
+          }
+        }
+      }
+    }
+  }
+
+  Frame answer(const Frame &request) {
+    requests.push_back(request);
+    if (is_silent) {
+      return Frame();
+    }
+    Frame body = answer_body(request);
+    ceza_modbus::append_crc(body);
+    if (corrupts_answers) {
+      body.back() ^= 0xFF;
+    }
+    return body;
+  }
+
+  // The requests received with this function code.
+  std::vector<Frame> requests_with_function(uint8_t function) const {
+    std::vector<Frame> found;
+    for (const Frame &request : requests) {
+      if (request[1] == function) {
+        found.push_back(request);
+      }
+    }
+    return found;
+  }
+
+ private:
+  Frame exception(const Frame &request, uint8_t code) const {
+    return {request[0], static_cast<uint8_t>(request[1] | 0x80), code};
+  }
+
+  Frame answer_body(const Frame &request) {
+    const uint8_t address = request[0];
+    const uint16_t first = request.size() >= 4 ? static_cast<uint16_t>(request[2] << 8 | request[3]) : 0;
+    const uint16_t count = request.size() >= 6 ? static_cast<uint16_t>(request[4] << 8 | request[5]) : 0;
+    switch (request[1]) {
+      case 0x03:
+      case 0x04: {
+        const std::map<uint16_t, uint16_t> &registers = request[1] == 0x03 ? holding : input;
+        Frame body = {address, request[1], static_cast<uint8_t>(count * 2)};
+        for (uint16_t index = 0; index < count; index++) {
+          const auto found = registers.find(static_cast<uint16_t>(first + index));
+          if (found == registers.end()) {
+            return exception(request, 0x02);
+          }
+          body.push_back(static_cast<uint8_t>(found->second >> 8));
+          body.push_back(static_cast<uint8_t>(found->second & 0xFF));
+        }
+        return body;
+      }
+      case 0x10: {
+        if (refuses_writes) {
+          return exception(request, 0x03);
+        }
+        for (uint16_t index = 0; keeps_writes && index < count; index++) {
+          holding[static_cast<uint16_t>(first + index)] =
+              static_cast<uint16_t>(request[7 + 2 * index] << 8 | request[8 + 2 * index]);
+        }
+        return {address, 0x10, request[2], request[3], request[4], request[5]};
+      }
+      case 0x41: {
+        Frame body = {address, 0x41, static_cast<uint8_t>(count * 5)};
+        for (uint16_t index = 0; index < count; index++) {
+          const auto found = limits.find(static_cast<uint16_t>(first + index));
+          const std::array<uint8_t, 5> entry =
+              found == limits.end() ? std::array<uint8_t, 5>{0x00, 0x00, 0xFF, 0xFF, 0x01} : found->second;
+          body.insert(body.end(), entry.begin(), entry.end());
+        }
+        return body;
+      }
+      case 0x42:
+        if (!keeps_alarm) {
+          input[ALARM_REGISTER] = 0;
+        }
+        return {address, 0x42};
+      case 0x43:
+        return answer_command(request);
+      default:
+        return exception(request, 0x01);
+    }
+  }
+
+  Frame answer_command(const Frame &request) {
+    const uint8_t address = request[0];
+    const uint16_t feeder_mask = static_cast<uint16_t>(1u << FEEDER_MOTOR_BIT);
+    if (request[2] == 0x05 || request[2] == 0x06) {
+      const bool is_on = request[3] != 0;
+      const bool is_feeder = request[2] == 0x05;
+      input[LOGIC_STATE_REGISTER] = is_on ? LOGIC_STATE_MANUAL_MOTOR_CONTROL : LOGIC_STATE_OFF;
+      input[MOTORS_REGISTER] = static_cast<uint16_t>(is_on && is_feeder ? input[MOTORS_REGISTER] | feeder_mask
+                                                                         : input[MOTORS_REGISTER] & ~feeder_mask);
+      if (!is_feeder) {
+        return {address, 0x43, 0x06};
+      }
+      return is_on ? Frame{address, 0x43, 0x05, 0x00, 0x00} : Frame{address, 0x43};
+    }
+    switch (request[3]) {
+      case 0x0A:
+        clock = static_cast<uint32_t>(request[4]) << 24 | static_cast<uint32_t>(request[5]) << 16 |
+                static_cast<uint32_t>(request[6]) << 8 | request[7];
+        return {address, 0x43, 0x13, 0x0A};
+      case 0x09: {
+        Frame body = {address, 0x43, 0x13, 0x09};
+        for (const std::array<uint8_t, 7> &record : chrono) {
+          body.insert(body.end(), record.begin(), record.end());
+        }
+        body.push_back(0x00);
+        return body;
+      }
+      case 0x05: {
+        const uint8_t index = request[4];
+        const bool is_taken = index < 6 && request[5] < request[6];
+        if (!is_taken) {
+          return {address, 0x43};
+        }
+        for (size_t byte = 0; byte < 7; byte++) {
+          chrono[index][byte] = request[4 + byte];
+        }
+        return {address, 0x43, 0x13, 0x05, index};
+      }
+      default:
+        return {address, 0x43, 0x13, request[3], 0x00};
+    }
+  }
+};
+
+// BENCH
+
+// A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step.
+template<typename StandIn> struct Bench {
+  StandIn wire;
+  ceza_modbus::Bus bus;
+  ceza_modbus::Stove stove;
+  uint32_t now_ms = 0;
+  // Every frame the master sent, in order.
+  std::vector<Frame> sent;
+  // When each of them was sent.
+  std::vector<uint32_t> sent_at_ms;
+  // Every command result, in order.
+  std::vector<std::string> results;
+
+  Bench() : bus(ceza_modbus::bus_profile()), stove(bus, ceza_modbus::code_table()) {
+    bus.transmit = [this](const Frame &request) {
+      sent.push_back(request);
+      sent_at_ms.push_back(now_ms);
+      arriving_ = wire.answer(request);
+    };
+    stove.on_command_result = [this](const std::string &result) { results.push_back(result); };
+  }
+
+  void step(uint32_t step_ms = 5) {
+    now_ms += step_ms;
+    for (const uint8_t byte : arriving_) {
+      bus.feed_byte(byte, now_ms);
+    }
+    arriving_.clear();
+    bus.loop(now_ms);
+    stove.loop(now_ms);
+  }
+
+  void run(uint32_t duration_ms) {
+    for (uint32_t elapsed = 0; elapsed < duration_ms; elapsed += 5) {
+      step();
+    }
+  }
+
+  // Runs until every poll block was read and the limits asked for. Ends the test when that takes too long.
+  void run_until_ready() {
+    for (int steps = 0; steps < 2000 && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {
+      step();
+    }
+    if (!bus.is_ready()) {
+      std::fprintf(stderr, "the master did not read the stove\n");
+      std::exit(1);
+    }
+    run(1500);
+  }
+
+  // The frames sent from `first_index` on, as hex texts.
+  std::vector<std::string> sent_hex(size_t first_index = 0) const {
+    std::vector<std::string> hex;
+    for (size_t index = first_index; index < sent.size(); index++) {
+      hex.push_back(to_hex(sent[index]));
+    }
+    return hex;
+  }
+
+  // True when a frame starting with these bytes was sent from `first_index` on.
+  bool has_sent(const std::string &prefix_hex, size_t first_index = 0) const {
+    for (const std::string &hex : sent_hex(first_index)) {
+      if (hex.compare(0, prefix_hex.size(), prefix_hex) == 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  Frame arriving_;
+};
+
+}  // namespace test_support

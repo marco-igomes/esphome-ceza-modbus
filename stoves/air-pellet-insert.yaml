@@ -394,7 +394,7 @@ number:
     # The stove's own limits for C101
     min_value: 0
     max_value: 50000
-    step: 1
+    step: 100
     update_interval: 15s
     lambda: 'return ceza_modbus::get_number_if_connected("C101");'
     set_action:

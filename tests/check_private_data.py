@@ -1,0 +1,160 @@
+"""Fails when a file of this folder holds a value that looks private.
+
+Run before publishing: `python3 check_private_data.py`. It reads every file of the folder and checks:
+  - an IP address outside the ranges kept for documentation (192.0.2.x, 198.51.100.x, 203.0.113.x)
+  - a MAC address, an e-mail address, a three-digit device number in square brackets
+  - a Wi-Fi name, password or key written out in a YAML file instead of `!secret`
+  - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds
+    private values: the board's IP address (holding 0x2004), the Wi-Fi name (holding 0x2024) and the
+    technical menu's password (input 0x003E and 0x003F)
+"""
+
+import ipaddress
+import re
+import sys
+from pathlib import Path
+
+FOLDER = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
+EXAMPLE_SECRETS = "secrets.example.yaml"
+
+DOCUMENTATION_NETWORKS = [ipaddress.ip_network(network) for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+IP_ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+MAC_ADDRESS = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
+EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}")
+DEVICE_NUMBER = re.compile(r"\[\d{3}\]")
+SECRET_KEY = re.compile(r"^\s*(ssid|password|key|api_key|ap_password)\s*:\s*(\S.*)$")
+
+# Where a recording holds private values, and what a cleaned fixture holds there
+IP_ADDRESS_REGISTER = 0x2004
+SSID_REGISTER = 0x2024
+SSID_REGISTER_COUNT = 17
+PASSWORD_REGISTERS = (0x003E, 0x003F)
+PLACEHOLDER_SSID = b"Example WiFi"
+
+
+def folder_files() -> list[Path]:
+    return sorted(path for path in FOLDER.rglob("*")
+                  if path.is_file() and not SKIPPED_FOLDERS.intersection(path.relative_to(FOLDER).parts))
+
+
+def is_documentation_address(text: str) -> bool:
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return True  # not an address after all, such as a version number
+    return any(address in network for network in DOCUMENTATION_NETWORKS)
+
+
+def text_problems(path: Path) -> list[str]:
+    try:
+        lines = path.read_text().splitlines()
+    except UnicodeDecodeError:
+        return [f"{path.relative_to(FOLDER)}: not a text file"]
+    problems = []
+    for number, line in enumerate(lines, start=1):
+        where = f"{path.relative_to(FOLDER)}:{number}"
+        if any(not is_documentation_address(found) for found in IP_ADDRESS.findall(line)):
+            problems.append(f"{where}: an IP address outside the documentation ranges")
+        if MAC_ADDRESS.search(line):
+            problems.append(f"{where}: a MAC address")
+        if EMAIL_ADDRESS.search(line):
+            problems.append(f"{where}: an e-mail address")
+        if DEVICE_NUMBER.search(line):
+            problems.append(f"{where}: a device number")
+        secret = SECRET_KEY.match(line)
+        is_written_out = secret and not secret.group(2).startswith(("!secret", "${", "#"))
+        if path.suffix == ".yaml" and path.name != EXAMPLE_SECRETS and is_written_out:
+            problems.append(f"{where}: {secret.group(1)} is written out, not a !secret")
+    return problems
+
+
+def crc(data: bytes) -> bytes:
+    value = 0xFFFF
+    for byte in data:
+        value ^= byte
+        for _ in range(8):
+            value = (value >> 1) ^ 0xA001 if value & 1 else value >> 1
+    return bytes([value & 0xFF, value >> 8])
+
+
+def registers_at(first: int, data: bytes, address: int, count: int) -> list[int] | None:
+    """`count` registers from `address` out of register data that starts at `first`; None when not all are in it."""
+    offset = 2 * (address - first)
+    if address < first or offset + 2 * count > len(data):
+        return None
+    return [data[offset + 2 * index] << 8 | data[offset + 2 * index + 1] for index in range(count)]
+
+
+def is_placeholder_ip(registers: list[int], is_read: bool) -> bool:
+    """A read gives each register low byte first; a write holds the four numbers in order."""
+    pairs = [(value & 0xFF, value >> 8) if is_read else (value >> 8, value & 0xFF) for value in registers]
+    numbers = [number for pair in pairs for number in pair]
+    return not any(numbers) or is_documentation_address(".".join(map(str, numbers)))
+
+
+def is_placeholder_ssid(registers: list[int]) -> bool:
+    name = b"".join(bytes([value >> 8, value & 0xFF]) for value in registers).rstrip(b"\0")
+    return name in (b"", PLACEHOLDER_SSID)
+
+
+def exchange_problems(request: bytes, answer: bytes) -> list[str]:
+    problems = []
+    if crc(request[:-2]) != request[-2:] or crc(answer[:-2]) != answer[-2:]:
+        return ["a frame with an invalid checksum"]
+    function, first = request[1], request[2] << 8 | request[3]
+    if function == 0x10:
+        data, is_read = request[7:-2], False
+    elif function in (0x03, 0x04):
+        data, is_read = answer[3:-2], True
+    else:
+        return problems
+    if function in (0x03, 0x10):
+        ip_address = registers_at(first, data, IP_ADDRESS_REGISTER, 2)
+        if ip_address is not None and not is_placeholder_ip(ip_address, is_read):
+            problems.append("the board's IP address is not a documentation address")
+        ssid = registers_at(first, data, SSID_REGISTER, SSID_REGISTER_COUNT)
+        if ssid is not None and not is_placeholder_ssid(ssid):
+            problems.append("the Wi-Fi name is not the placeholder")
+        touches_ssid = first < SSID_REGISTER + SSID_REGISTER_COUNT and first + len(data) // 2 > SSID_REGISTER
+        if ssid is None and touches_ssid:
+            problems.append("part of the Wi-Fi name's registers: cannot be checked")
+    if function == 0x04:
+        for address in PASSWORD_REGISTERS:
+            password = registers_at(first, data, address, 1)
+            if password is not None and password != [0]:
+                problems.append("the technical menu's password is not zero")
+    return problems
+
+
+def fixture_problems(path: Path) -> list[str]:
+    problems = []
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        if not line or line.startswith("#"):
+            continue
+        try:
+            request, answer = (bytes.fromhex(part) for part in line.split())
+        except ValueError:
+            problems.append(f"{path.relative_to(FOLDER)}:{number}: not a request and an answer in hex")
+            continue
+        problems += [f"{path.relative_to(FOLDER)}:{number}: {problem}" for problem in exchange_problems(request, answer)]
+    return problems
+
+
+def problems() -> list[str]:
+    found = []
+    for path in folder_files():
+        found += text_problems(path)
+    for path in sorted(FIXTURES.glob("*.txt")):
+        if not path.name.endswith(".expected.txt"):
+            found += fixture_problems(path)
+    return found
+
+
+if __name__ == "__main__":
+    found = problems()
+    for problem in found:
+        print(problem)
+    print(f"{len(folder_files())} files checked: {'no private-looking value' if not found else f'{len(found)} to fix'}")
+    sys.exit(1 if found else 0)
