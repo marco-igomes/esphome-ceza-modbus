@@ -1,0 +1,123 @@
+# The link to the stove: a UART on the board's pins and the Modbus master on it (ceza-bus.h). It polls the
+# stove's registers, and sends the stove the values a Ceza Wi-Fi board sends about itself: IP address, Wi-Fi
+# name, Wi-Fi signal and the clock.
+#
+# Configures:
+#   uart           - https://esphome.io/components/uart.html
+#   time (sntp)    - https://esphome.io/components/time/sntp.html
+#   sensor, binary_sensor - link diagnostics
+#
+# Requires substitutions, set by the board file:
+#   stove_uart_tx_pin   the pin that sends to the stove
+#   stove_uart_rx_pin   the pin that receives from the stove
+# Requires: a table file from tables/ in the includes (the stove file lists it)
+# Optional substitutions:
+#   ceza_modbus_path        default ceza-modbus: this folder, from the device file's folder
+#   timezone                default Etc/UTC. Sets the local time sent to the stove.
+#   stove_read_only         default 'false'. 'true': nothing is ever written to the stove, the board only reads.
+#   stove_sends_board_info  default 'true'. 'false': the board's network values and the clock are not sent.
+# https://esphome.io/components/packages/
+
+substitutions:
+  ceza_modbus_path: ceza-modbus
+  timezone: Etc/UTC
+  stove_read_only: 'false'
+  stove_sends_board_info: 'true'
+
+esphome:
+  includes:
+    - ${ceza_modbus_path}/core/bus/modbus-rtu.h
+    - ${ceza_modbus_path}/core/bus/ceza-functions.h
+    - ${ceza_modbus_path}/core/bus/ceza-bus.h
+    - ${ceza_modbus_path}/core/bus/ceza-bus-esphome.h
+  on_boot:
+    - priority: 600
+      then:
+        - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, ${stove_sends_board_info});'
+
+# Local time for the stove's clock
+time:
+  - platform: sntp
+    id: device_time_sntp
+    timezone: ${timezone}
+
+# Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity, 1 stop bit
+uart:
+  - id: device_uart_stove
+    tx_pin: ${stove_uart_tx_pin}
+    rx_pin: ${stove_uart_rx_pin}
+    baud_rate: 19200
+    data_bits: 8
+    parity: NONE
+    stop_bits: 1
+    rx_buffer_size: 1024
+
+#
+# LINK DIAGNOSTICS
+#
+
+sensor:
+  # Counters since boot: requests sent, and those among them with no valid answer
+  - platform: template
+    id: device_sensor_stove_request_count
+    name: Stove request count
+    icon: mdi:counter
+    state_class: total_increasing
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return ceza_modbus::bus().request_count;'
+
+  - platform: template
+    id: device_sensor_stove_failed_request_count
+    name: Stove failed request count
+    icon: mdi:counter
+    state_class: total_increasing
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return ceza_modbus::bus().failed_request_count;'
+
+binary_sensor:
+  # On while the stove answers; off after 10 s without a valid answer
+  - platform: template
+    id: device_binary_sensor_stove_connected
+    name: Stove connected
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: 'return ceza_modbus::is_connected();'
+
+text_sensor:
+  # The board's IP address and Wi-Fi name, for the stove
+  - platform: wifi_info
+    ip_address:
+      id: device_text_sensor_board_ip_address
+      internal: true
+    ssid:
+      id: device_text_sensor_board_ssid
+      internal: true
+
+#
+# MASTER
+#
+
+interval:
+  # Main loop: reads the UART and sends the next request
+  - interval: 10ms
+    then:
+      - lambda: |-
+          ceza_modbus::loop_bus(id(device_uart_stove), []() {
+            ceza_modbus::BoardInfo info;
+            info.is_wifi_connected =
+                wifi::global_wifi_component->is_connected() &&
+                ceza_modbus::parse_ip_address(id(device_text_sensor_board_ip_address).state, info.ip_address);
+            if (info.is_wifi_connected) {
+              info.ssid = id(device_text_sensor_board_ssid).state;
+              info.signal_dbm = wifi::global_wifi_component->wifi_rssi();
+            }
+            const ESPTime now = id(device_time_sntp).now();
+            if (now.is_valid()) {
+              info.local_time = static_cast<uint32_t>(now.timestamp + now.timezone_offset());
+            }
+            return info;
+          });

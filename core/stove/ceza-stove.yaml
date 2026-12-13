@@ -1,0 +1,83 @@
+# The stove by Ceza code (ceza-stove.h), over the link of core/bus/ceza-bus.yaml: the get_ and send_ helpers
+# the entities of a stove file call, the result of each command, and the current on time.
+#
+# Configures:
+#   sensor, text_sensor, button - command diagnostics
+#
+# Requires: core/bus/ceza-bus.yaml, and a table file from tables/ in the includes (the stove file lists it)
+# https://esphome.io/components/packages/
+
+esphome:
+  includes:
+    - ${ceza_modbus_path}/core/stove/ceza-register-table.h
+    - ${ceza_modbus_path}/core/stove/ceza-stove.h
+    - ${ceza_modbus_path}/core/stove/ceza-stove-esphome.h
+  on_boot:
+    - priority: 590
+      then:
+        - lambda: 'ceza_modbus::setup_stove();'
+
+#
+# COMMAND DIAGNOSTICS
+#
+
+sensor:
+  # Commands sent to the stove since boot
+  - platform: template
+    id: device_sensor_stove_commands_sent_count
+    name: Stove commands sent count
+    icon: mdi:counter
+    state_class: total_increasing
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return ceza_modbus::stove().commands_sent_count;'
+
+button:
+  # Logs every code of the table with its value, 100 codes per press, wrapping after the last. Sends nothing
+  # to the stove.
+  - platform: template
+    id: device_button_dump_stove_statuses
+    name: Dump stove statuses
+    icon: mdi:text-box-search-outline
+    entity_category: diagnostic
+    on_press:
+      - lambda: 'ceza_modbus::dump_statuses_page();'
+
+text_sensor:
+  # Result of the last command: confirmed, or why not
+  - platform: template
+    id: device_text_sensor_stove_last_command_result
+    name: Stove last command result
+    icon: mdi:message-check-outline
+    entity_category: diagnostic
+    update_interval: never
+    lambda: |-
+      if (ceza_modbus::stove().last_command_result.empty()) {
+        return {};
+      }
+      return ceza_modbus::stove().last_command_result;
+
+#
+# COMMANDS AND ON TIME
+#
+
+interval:
+  # Ends the commands the stove reported, and shows each result
+  - interval: 50ms
+    then:
+      - lambda: |-
+          ceza_modbus::loop_stove();
+
+          static uint32_t shown_command_result_count = 0;
+          if (ceza_modbus::stove().command_result_count != shown_command_result_count) {
+            shown_command_result_count = ceza_modbus::stove().command_result_count;
+            id(device_text_sensor_stove_last_command_result).update();
+          }
+
+  # Follows the stove turning on and off, for the current on time
+  - interval: 1s
+    then:
+      - lambda: |-
+          const ESPTime now = id(device_time_sntp).now();
+          ceza_modbus::update_on_time(now.is_valid() ? static_cast<uint32_t>(now.timestamp) : 0);
