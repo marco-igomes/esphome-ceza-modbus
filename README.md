@@ -233,13 +233,21 @@ Tested:
   2 kΩ. With one 2 kΩ, on the Grove port: 538 requests in one minute, none failed.
 - The same board, on its header, wrote one setting: the target temperature one degree up and back. The
   stove accepted both, the read-back confirmed both, and the stove's display showed the new value.
+- One M5Stack Atom Lite on an Atomic PortABC base read the same stove through a soldered cable with the
+  three resistors, on the base's Port C (G22 sends on the yellow wire, G19 receives on the white wire,
+  both pins set in the device file), in read-only: about 530 requests in one minute, none failed.
+  It then wrote the target temperature one degree up and back: the stove accepted both, the read-back
+  confirmed both, and the stove's display showed the new value.
+  It then started the stove: the stove accepted the command, reported "igniting" and ran its fumes
+  extractor, and reading went on with no failed request.
 
 Not tested:
 
-- **Every write but the target temperature.** Each other command, the board's network values and the clock
-  are built from recorded frames and have not run on hardware.
-- Reading for more than a few minutes, and reading while the stove burns.
-- The M5Stack Atom Lite and the plain ESP32 board on a stove.
+- **Every write but the target temperature and the start.** Each other command (the stop included), the
+  board's network values and the clock are built from recorded frames and have not run on hardware.
+- Reading for more than a few minutes, and reading through a whole burn.
+- The M5Stack Atom Lite on its own Grove port (the pins of `boards/m5stack-atom-lite.yaml`), and the plain
+  ESP32 board on a stove.
 - What the stove does when no Ceza Wi-Fi board writes its values for a long time.
 - Any other stove model, and any stove that heats water. Its codes are in the table, read from a stove with
   no water circuit.
