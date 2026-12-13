@@ -226,7 +226,8 @@ Tested:
 - The firmware compiles for the three boards.
 - One M5StickC Plus read a real stove through the resistors above, on its Grove port and on its header, in
   read-only, with the stove off: about 500 requests in one minute, none failed. State, room temperature,
-  target temperature and power level matched the stove's display.
+  target temperature and power level matched the stove's display. That test had two 1 kΩ in series as the
+  2 kΩ. With one 2 kΩ, on the Grove port: 538 requests in one minute, none failed.
 - The same board, on its header, wrote one setting: the target temperature one degree up and back. The
   stove accepted both, the read-back confirmed both, and the stove's display showed the new value.
 
