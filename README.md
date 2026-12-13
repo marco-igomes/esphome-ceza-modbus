@@ -30,7 +30,7 @@ registers about once a second, writes a setting when you change one, and reads i
 
 | Board | File | Sends on | Receives on |
 | --- | --- | --- | --- |
-| M5StickC Plus | `boards/m5stickc-plus.yaml` | G25 | G26 |
+| M5StickC Plus | `boards/m5stickc-plus.yaml` | G32 | G33 |
 | M5Stack Atom Lite | `boards/m5stack-atom-lite.yaml` | G26 | G32 |
 | Plain ESP32 development board | `boards/esp32-devkit.yaml` | GPIO17 | GPIO16 |
 
@@ -77,26 +77,35 @@ The link is plain 5 V serial (19200 baud, 8 data bits, no parity, 1 stop bit). I
 use an RS-485 adapter.
 
 ```
-stove                         board
-answers  (5 V) ──[5 V → 3.3 V]──▶ receive pin
-requests (5 V) ◀──[3.3 V → 5 V]── send pin
-ground         ─────────────────── GND
+stove                              board
+answers  (5 V) ──[1 kΩ]──┬────────▶ receive pin
+                         └─[2 kΩ]── ground
+requests (5 V) ◀──[1 kΩ]─────────── send pin
+ground         ──────────────────── GND
 power  (25 V)  ──[step-down to 5 V]── 5 V in      (or power the board by USB: never both)
 ```
 
 Parts, for any of the three boards:
 
-- A level shifter between the board's 3.3 V pins and the stove's 5 V wires. For the answers wire a divider
-  of 1 kΩ and 2 kΩ is enough. Sending straight from a 3.3 V pin to the stove is not tested.
+- Three resistors: 1 kΩ in series on each data wire, and 2 kΩ from the receive pin to ground (two 1 kΩ in
+  series also do). The measured stove pulls the requests wire up to 5 V itself, so the board only has to
+  pull it low.
+- Keep the 1 kΩ on the requests wire. With the send pin connected straight to the wire, the stove did not
+  answer in the test. The reason is not known.
+- A 3.3 V ↔ 5 V level shifter in place of the resistors should also work. It is not tested.
 - A step-down converter from the power wire to 5 V, rated for at least 30 V in, if the stove powers the
   board. Never power the board from USB and from the stove at the same time.
 - Ground is always connected, also when USB powers the board.
 
 Per board:
 
-- **M5StickC Plus.** Header at the top: G26 receives; the pin marked G36 is also G25, which sends. The
-  screen stays dark; the red LED is lit while the stove does not answer.
+- **M5StickC Plus.** Grove port: G32 (yellow) sends, G33 (white) receives, plus ground. The header at the
+  top also works: set `stove_uart_tx_pin: GPIO25` (the pin marked G36) and `stove_uart_rx_pin: GPIO26` in
+  the device file. The screen stays dark; the red LED is lit while the stove does not answer.
 - **M5Stack Atom Lite.** Grove port: G26 (yellow) sends, G32 (white) receives, plus 5 V and ground.
+
+A Grove cable's colours are not the stove's. On the measured stove black is 25 V and yellow is ground; on
+a Grove cable black is ground and yellow is a data wire. Connect by what each wire carries, never by colour.
 - **Plain ESP32 board.** GPIO17 sends, GPIO16 receives, 5 V on the VIN or 5V pin.
 
 ## Install
@@ -215,13 +224,18 @@ Tested:
   the table's shape, every kind of command, and a replay of three recorded poll rounds of the stove (fire
   on, alarm, off) that checks the value of every code of the table.
 - The firmware compiles for the three boards.
+- One M5StickC Plus read a real stove through the resistors above, on its Grove port and on its header, in
+  read-only, with the stove off: about 500 requests in one minute, none failed. State, room temperature,
+  target temperature and power level matched the stove's display.
+- The same board, on its header, wrote one setting: the target temperature one degree up and back. The
+  stove accepted both, the read-back confirmed both, and the stove's display showed the new value.
 
 Not tested:
 
-- **No board has sent anything to a stove yet.** Reading was checked against recordings of a Ceza Wi-Fi
-  board talking to the stove. Every write (each command, the board's network values, the clock) is built
-  from recorded frames and has not run on hardware.
-- Sending from a 3.3 V pin without a level shifter.
+- **Every write but the target temperature.** Each other command, the board's network values and the clock
+  are built from recorded frames and have not run on hardware.
+- Reading for more than a few minutes, and reading while the stove burns.
+- The M5Stack Atom Lite and the plain ESP32 board on a stove.
 - What the stove does when no Ceza Wi-Fi board writes its values for a long time.
 - Any other stove model, and any stove that heats water. Its codes are in the table, read from a stove with
   no water circuit.
