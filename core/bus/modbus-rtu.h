@@ -23,9 +23,14 @@ constexpr uint8_t EXCEPTION_FLAG = 0x80;
 // Address, function and CRC: no frame is shorter.
 constexpr size_t FRAME_MIN_SIZE = 4;
 constexpr size_t CRC_SIZE = 2;
-// The most registers one read or write request may carry.
+// Address, function and the byte count that starts a read answer.
+constexpr size_t READ_ANSWER_HEADER_SIZE = 3;
+// Address, function, first register, count and CRC.
+constexpr size_t WRITE_ANSWER_SIZE = 8;
+// Address, function with EXCEPTION_FLAG, exception code and CRC.
+constexpr size_t EXCEPTION_ANSWER_SIZE = 5;
+// The most registers one read request may carry.
 constexpr uint16_t READ_REGISTERS_MAX = 125;
-constexpr uint16_t WRITE_REGISTERS_MAX = 123;
 
 inline uint16_t crc16(const uint8_t *data, size_t size) {
   uint16_t crc = 0xFFFF;
@@ -89,30 +94,19 @@ inline bool is_exception_answer(const Frame &answer) {
   return answer.size() >= FRAME_MIN_SIZE && (answer[1] & EXCEPTION_FLAG) != 0;
 }
 
-// The whole size of a standard answer once its first bytes say it, 0 while they do not yet. 0 also for a
-// function whose answer has no size field.
-inline size_t standard_answer_size(const Frame &partial) {
-  if (partial.size() < 2) {
-    return 0;
-  }
-  const uint8_t function = partial[1];
-  if (function & EXCEPTION_FLAG) {
-    return 5;
-  }
-  if (function == functions::READ_HOLDING_REGISTERS || function == functions::READ_INPUT_REGISTERS) {
-    return partial.size() >= 3 ? 5 + static_cast<size_t>(partial[2]) : 0;
-  }
-  if (function == functions::WRITE_REGISTERS) {
-    return 8;
-  }
-  return 0;
+// The exception code of an exception answer.
+inline uint8_t exception_code(const Frame &answer) { return answer.size() >= FRAME_MIN_SIZE ? answer[2] : 0; }
+
+// The whole size of a read answer once its byte count arrived, 0 before.
+inline size_t read_answer_size(const Frame &partial) {
+  return partial.size() >= READ_ANSWER_HEADER_SIZE ? READ_ANSWER_HEADER_SIZE + partial[2] + CRC_SIZE : 0;
 }
 
 // Reads the registers of a read answer into `values`. False when the answer is not a valid answer to a read
 // of `count` registers with `function` from the device at `address`.
 inline bool parse_read_answer(const Frame &answer, uint8_t address, uint8_t function, uint16_t count,
                               std::vector<uint16_t> &values) {
-  const size_t expected_size = 5 + static_cast<size_t>(count) * 2;
+  const size_t expected_size = READ_ANSWER_HEADER_SIZE + static_cast<size_t>(count) * 2 + CRC_SIZE;
   const bool is_expected = answer.size() == expected_size && has_valid_crc(answer) && answer[0] == address &&
                            answer[1] == function && answer[2] == count * 2;
   if (!is_expected) {
@@ -121,14 +115,15 @@ inline bool parse_read_answer(const Frame &answer, uint8_t address, uint8_t func
   values.clear();
   values.reserve(count);
   for (size_t index = 0; index < count; index++) {
-    values.push_back(static_cast<uint16_t>(answer[3 + index * 2] << 8 | answer[4 + index * 2]));
+    const size_t high = READ_ANSWER_HEADER_SIZE + index * 2;
+    values.push_back(static_cast<uint16_t>(answer[high] << 8 | answer[high + 1]));
   }
   return true;
 }
 
 // True when the answer acknowledges a write of `count` registers from `first_register`.
 inline bool is_write_answer(const Frame &answer, uint8_t address, uint16_t first_register, uint16_t count) {
-  return answer.size() == 8 && has_valid_crc(answer) && answer[0] == address &&
+  return answer.size() == WRITE_ANSWER_SIZE && has_valid_crc(answer) && answer[0] == address &&
          answer[1] == functions::WRITE_REGISTERS && (answer[2] << 8 | answer[3]) == first_register &&
          (answer[4] << 8 | answer[5]) == count;
 }

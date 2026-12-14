@@ -1,5 +1,8 @@
-// Conversions between a stove's values and an ESPHome climate entity: fan mode, power preset and action.
+// Conversions between a stove's values and an ESPHome climate entity: room fan level, power preset and action.
 // For a stove file that has a climate entity: it lists this header in its own includes.
+//
+// The climate's words: mode heat follows the target temperature (automatic); a preset "PL1" to "PL5" runs at
+// that power level (manual). Fan modes "1" to "5" are the room fan levels; AUTO is its automatic level.
 #pragma once
 
 #include <string>
@@ -12,37 +15,26 @@ namespace ceza_modbus {
 // Prefix of the climate custom presets for the power levels: "PL1", "PL2", ...
 constexpr const char *POWER_PRESET_PREFIX = "PL";
 
-// The climate fan modes of the room fan levels 1 to 5, in order.
-constexpr esphome::climate::ClimateFanMode FAN_MODE_BY_LEVEL[] = {
-    esphome::climate::CLIMATE_FAN_DIFFUSE, esphome::climate::CLIMATE_FAN_LOW,  esphome::climate::CLIMATE_FAN_MIDDLE,
-    esphome::climate::CLIMATE_FAN_MEDIUM,  esphome::climate::CLIMATE_FAN_HIGH,
-};
-constexpr int FAN_LEVEL_COUNT = sizeof(FAN_MODE_BY_LEVEL) / sizeof(FAN_MODE_BY_LEVEL[0]);
+// The climate custom fan mode of a fixed room fan level: 3 -> "3".
+inline std::string room_fan_level_to_custom_fan_mode(int level) { return std::to_string(level); }
 
-// Converts a room fan level to a climate fan mode. AUTO for `automatic_level` and for an unknown level.
-inline esphome::climate::ClimateFanMode to_climate_fan_mode(int level, int automatic_level) {
-  const bool is_fixed_level = level >= 1 && level <= FAN_LEVEL_COUNT && level != automatic_level;
-  return is_fixed_level ? FAN_MODE_BY_LEVEL[level - 1] : esphome::climate::CLIMATE_FAN_AUTO;
+// The room fan level of a climate custom fan mode, "3" -> 3. 0 for anything but a level from 1 to below
+// `automatic_level`.
+inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int automatic_level) {
+  const bool is_one_digit = fan_mode.size() == 1 && fan_mode[0] >= '1' && fan_mode[0] <= '9';
+  const int level = is_one_digit ? fan_mode[0] - '0' : 0;
+  return level < automatic_level ? level : 0;
 }
 
-// Converts a climate fan mode to a room fan level. `automatic_level` for AUTO and for an unsupported mode.
-inline int to_room_fan_level(esphome::climate::ClimateFanMode fan_mode, int automatic_level) {
-  for (int level = 1; level <= FAN_LEVEL_COUNT; level++) {
-    if (fan_mode == FAN_MODE_BY_LEVEL[level - 1] && level != automatic_level) {
-      return level;
-    }
-  }
-  return automatic_level;
-}
-
-// Converts a value of codes::STATE to a climate action.
-// ESPHome has no PREHEATING action, so IGNITING maps to HEATING.
+// Converts a value of codes::STATE to a climate action. ESPHome has no PREHEATING action, so igniting is
+// HEATING; while extinguishing only the fans run, so it is FAN.
 inline esphome::climate::ClimateAction to_climate_action(int state) {
-  if (state == states::IGNITING || state == states::ON) {
+  const StoveProfile &profile = stove_profile();
+  if (state == profile.state_igniting || state == profile.state_on) {
     return esphome::climate::CLIMATE_ACTION_HEATING;
   }
-  if (state == states::EXTINGUISHING) {
-    return esphome::climate::CLIMATE_ACTION_COOLING;
+  if (state == profile.state_extinguishing) {
+    return esphome::climate::CLIMATE_ACTION_FAN;
   }
   return esphome::climate::CLIMATE_ACTION_OFF;
 }

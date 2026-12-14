@@ -231,6 +231,30 @@ TEST(the_chrono_programs_are_read_in_every_round) {
   CHECK_EQUAL(programs[0].room_temperature, 18);
 }
 
+TEST(the_chrono_programs_not_read_for_the_stale_time_read_nothing) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  // The chrono reads stop answering; the register blocks still answer
+  bench.wire.silent_function = functions::COMMAND;
+  bench.run(bench.bus.stale_block_ms + bench.bus.poll_interval_ms * 2);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.bus.read_chrono_programs(programs));
+}
+
+TEST(the_chrono_programs_are_unread_again_once_the_link_is_down) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.bus.stale_block_ms = 60000;
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  ChronoPrograms programs;
+  CHECK(!bench.bus.read_chrono_programs(programs));
+}
+
 TEST(the_data_version_changes_only_when_a_value_changes) {
   SimulatedBench bench;
   load_stove_off(bench);

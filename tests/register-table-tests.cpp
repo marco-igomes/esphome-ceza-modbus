@@ -251,13 +251,22 @@ TEST(the_decimals_of_a_scale_show_every_step) {
 
 // ENCODING
 
-TEST(a_number_is_multiplied_by_its_scale_and_rounded) {
+TEST(a_number_is_multiplied_by_its_scale) {
   std::vector<uint16_t> registers;
   CHECK(encode_number(number_row(ValueType::UNSIGNED, 2), 21.5f, registers));
   CHECK_EQUAL(registers.size(), 1u);
   CHECK_EQUAL(registers[0], 43);
-  CHECK(encode_number(number_row(ValueType::UNSIGNED, 1), 21.6f, registers));
-  CHECK_EQUAL(registers[0], 22);
+  CHECK(encode_number(number_row(ValueType::UNSIGNED, 10), 21.3f, registers));
+  CHECK_EQUAL(registers[0], 213);
+}
+
+TEST(a_number_between_two_steps_of_its_scale_is_not_encoded) {
+  std::vector<uint16_t> registers;
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 1), 21.5f, registers));
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 1), 21.6f, registers));
+  CHECK(!encode_number(number_row(ValueType::SIGNED, 1), -2.5f, registers));
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 2), 21.25f, registers));
+  CHECK(!encode_number(wide_row(ValueType::UNSIGNED_32, 2), 8552.5f, registers));
 }
 
 TEST(a_negative_number_is_encoded_as_twos_complement) {

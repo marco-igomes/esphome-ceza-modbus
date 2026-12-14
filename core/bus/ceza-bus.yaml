@@ -1,30 +1,35 @@
 # The link to the stove: a UART on the board's pins and the Modbus master on it (ceza-bus.h). It polls the
-# stove's registers, and sends the stove the values a Ceza Wi-Fi board sends about itself: IP address, Wi-Fi
-# name, Wi-Fi signal and the clock.
+# stove's registers and, when asked to, sends the stove the values a Ceza Wi-Fi board sends about itself: IP
+# address, Wi-Fi name, Wi-Fi signal and the clock.
 #
 # Configures:
-#   uart           - https://esphome.io/components/uart.html
-#   time (sntp)    - https://esphome.io/components/time/sntp.html
-#   sensor, binary_sensor - link diagnostics
+#   uart                    - https://esphome.io/components/uart.html
+#   time (homeassistant)    - https://esphome.io/components/time/homeassistant.html
+#   sensor, binary_sensor   - link diagnostics
+#   text_sensor (wifi_info) - https://esphome.io/components/text_sensor/wifi_info.html
+#   interval                - the master's main loop
 #
 # Requires substitutions, set by the board file:
 #   stove_uart_tx_pin   the pin that sends to the stove
 #   stove_uart_rx_pin   the pin that receives from the stove
-# Requires: a table file from tables/ in the includes (the stove file lists it)
+# Requires: a table file from tables/ in the includes (the stove file lists it), and a Wi-Fi board (wifi_info)
+# A device file with its own Home Assistant clock gives it the id device_time_homeassistant, so the two merge.
 # Optional substitutions:
 #   ceza_modbus_path        default ceza-modbus: this folder, from the device file's folder
-#   timezone                default Etc/UTC. Sets the local time sent to the stove.
-#   stove_read_only         default 'false'. 'true': nothing is ever written to the stove, the board only reads.
-#   stove_sends_board_info  default 'true'. 'false': the board's network values and the clock are not sent.
+#   stove_read_only           default 'true': nothing is ever written to the stove, the board only reads.
+#                             'false': the controls send commands. Set it in the device file.
+#   send_board_info_to_stove  default 'false'. 'true': the board's IP address, Wi-Fi name, Wi-Fi signal and the
+#                             clock are sent to the stove, as a Ceza Wi-Fi board does.
 # https://esphome.io/components/packages/
 
 substitutions:
   ceza_modbus_path: ceza-modbus
-  timezone: Etc/UTC
-  stove_read_only: 'false'
-  stove_sends_board_info: 'true'
+  stove_read_only: 'true'
+  send_board_info_to_stove: 'false'
 
 esphome:
+  # The oldest ESPHome these files were built with
+  min_version: 2026.11.3
   includes:
     - ${ceza_modbus_path}/core/bus/modbus-rtu.h
     - ${ceza_modbus_path}/core/bus/ceza-functions.h
@@ -33,13 +38,13 @@ esphome:
   on_boot:
     - priority: 600
       then:
-        - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, ${stove_sends_board_info});'
+        - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, ${send_board_info_to_stove});'
 
-# Local time for the stove's clock
+# Time for the current on time, and the stove's clock when send_board_info_to_stove is 'true'. With no timezone
+# key the board takes Home Assistant's time zone.
 time:
-  - platform: sntp
-    id: device_time_sntp
-    timezone: ${timezone}
+  - platform: homeassistant
+    id: device_time_homeassistant
 
 # Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity, 1 stop bit
 uart:
@@ -115,9 +120,10 @@ interval:
               info.ssid = id(device_text_sensor_board_ssid).state;
               info.signal_dbm = wifi::global_wifi_component->wifi_rssi();
             }
-            const ESPTime now = id(device_time_sntp).now();
+            const ESPTime now = id(device_time_homeassistant).now();
             if (now.is_valid()) {
               info.local_time = static_cast<uint32_t>(now.timestamp + now.timezone_offset());
             }
             return info;
           });
+

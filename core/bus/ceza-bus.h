@@ -1,17 +1,21 @@
 // The Modbus master of a Ceza stove controller: one request at a time, paced like a Ceza Wi-Fi board. It polls
 // the controller's register blocks into a register image, reads the limits of its settings, writes settings
-// and reads each one back, and sends the values a Ceza Wi-Fi board sends about itself (network and clock).
-// Platform-independent C++ with injected timestamps and a transmit callback, so it also builds and runs on a
-// host; ceza-bus-esphome.h binds it to an ESPHome UART.
+// and reads each one back, and can send the board info a Ceza Wi-Fi board sends about itself (network and
+// clock). Platform-independent C++ with injected timestamps and a transmit callback, so it also builds and runs
+// on a host; ceza-bus-esphome.h binds it to an ESPHome UART.
 //
-// Which registers to poll, and where the board's own values go, comes from a BusProfile: one per controller
-// family, defined beside its register table.
+// Which registers to poll, and where the board info goes, comes from a BusProfile: one per controller family,
+// defined beside its register table.
 //
 // Order of work: a write, its read-back or a limits request first, then the requests of the current poll
-// round. A new round starts every poll_interval_ms. When the link comes up the limits are read and the board's
-// values sent.
+// round. A new round starts every poll_interval_ms. When the link comes up the limits are read and the board
+// info is due; a round asks again for limits the stove has not given yet.
+//
+// A write ends unsent when it waited longer than command_max_age_ms, when more than max_waiting_writes wait,
+// or when the link goes down. Nothing is sent again by itself.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,8 +31,8 @@
 namespace ceza_modbus {
 
 enum class RegisterKind : uint8_t {
-  HOLDING,  // settings: read with function 0x03, written with 0x10
-  INPUT,    // readings: read with function 0x04
+  HOLDING_REGISTER,  // settings: read with function 0x03, written with 0x10
+  INPUT_REGISTER,    // readings: read with function 0x04
 };
 
 // A run of registers read by one request.
@@ -38,12 +42,15 @@ struct RegisterBlock {
   uint16_t count;
 };
 
+// An IP address takes two registers.
+constexpr uint16_t IP_ADDRESS_REGISTER_COUNT = 2;
+
 // The holding registers a Ceza Wi-Fi board writes about itself.
 struct BoardInfoRegisters {
   uint16_t state_register;
   uint16_t state_value;  // as a linked Ceza Wi-Fi board writes it; its meaning is not known
   uint16_t signal_register;  // Wi-Fi signal, dBm
-  uint16_t ip_address_register;  // two registers, the four numbers in order
+  uint16_t ip_address_register;  // IP_ADDRESS_REGISTER_COUNT registers, the four numbers in order
   uint16_t ssid_register;  // text, zero padded
   uint16_t ssid_register_count;
 };
@@ -57,6 +64,8 @@ struct BusProfile {
   const RegisterBlock *limit_blocks;
   size_t limit_block_count;
   BoardInfoRegisters board_info;
+  // The technical menu's password: never logged.
+  RegisterBlock password_registers;
   // Also read the chrono state byte and the chrono programs in every round, as a Ceza Wi-Fi board does:
   // after the holding registers and before the input registers.
   bool polls_chrono;
@@ -65,7 +74,20 @@ struct BusProfile {
 // The profile in use. Defined by the table file the device includes, from tables/.
 inline const BusProfile &bus_profile();
 
-// The board's own values, sent to the stove as a Ceza Wi-Fi board sends them.
+// True when registers `first` to `first + count - 1` of `kind` hold a private value of the profile: the board's
+// IP address, the Wi-Fi name or the technical menu's password.
+inline bool overlaps_private_registers(const BusProfile &profile, RegisterKind kind, uint16_t first, uint16_t count) {
+  const auto overlaps = [kind, first, count](RegisterKind block_kind, uint16_t start, uint16_t length) {
+    return block_kind == kind && first < start + length && start < first + count;
+  };
+  const BoardInfoRegisters &board_info = profile.board_info;
+  const RegisterBlock &password = profile.password_registers;
+  return overlaps(RegisterKind::HOLDING_REGISTER, board_info.ip_address_register, IP_ADDRESS_REGISTER_COUNT) ||
+         overlaps(RegisterKind::HOLDING_REGISTER, board_info.ssid_register, board_info.ssid_register_count) ||
+         overlaps(password.kind, password.first_register, password.count);
+}
+
+// The board info, sent to the stove as a Ceza Wi-Fi board sends it.
 struct BoardInfo {
   bool is_wifi_connected = false;
   std::array<uint8_t, 4> ip_address = {0, 0, 0, 0};
@@ -86,10 +108,14 @@ enum class WriteResult {
   CONFIRMED,      // written, and the read-back shows it
   ALREADY_SET,    // not written: the register already held it
   NOT_KEPT,       // written, but the read-back shows another value
-  REFUSED,        // the stove refused it
+  REFUSED,        // the stove refused it; Bus::last_exception_code() says why
   NO_ANSWER,      // sent, no valid answer
-  NOT_CONNECTED,  // not sent: the link is down
+  NOT_READ_BACK,  // written and answered, but the read-back got no valid answer
+  NOT_CONNECTED,  // not sent: the link is down, or went down while it waited
   READ_ONLY,      // not sent: the master is set to read only
+  EXPIRED,        // not sent: it waited longer than command_max_age_ms
+  BUSY,           // not sent: max_waiting_writes writes already wait
+  BLOCKED,        // not sent: writes_blocked is set
 };
 
 using WriteHandler = std::function<void(WriteResult)>;
@@ -101,40 +127,56 @@ class Bus {
   // Called after every exchange, for logging: the request, how it ended and the answer.
   std::function<void(const Frame &request, AnswerStatus status, const Frame &answer)> on_exchange;
 
-  // When true no write, command or board value is ever sent: the master only reads.
+  // When true no write, command or board info is ever sent: the master only reads.
   bool read_only = false;
-  // When false the board's own values and the clock are not sent.
-  bool sends_board_info = true;
+  // When true the board info and the clock are sent to the stove.
+  bool sends_board_info = false;
+  // While true no write, command or board info is taken. The stove layer (Stove::loop) sets it while the
+  // controller firmware (D002) is unread, or not one the table was measured on.
+  bool writes_blocked = false;
 
   // A valid answer must be complete this long after the request.
   uint32_t answer_timeout_ms = 500;
   // The pause between an answer and the next request.
   uint32_t request_gap_ms = 20;
+  // No byte may arrive for this long before a request goes out, so a late answer is never taken for the next.
+  uint32_t silent_interval_ms = 50;
+  // After a request with no valid answer, the line must be silent this long: a late answer arrives in it.
+  uint32_t late_answer_wait_ms = 200;
   // A 0x43 answer has no size field: it is complete when its checksum fits and no byte came for this long.
   uint32_t frame_gap_ms = 10;
   // A poll round starts this often. A Ceza Wi-Fi board runs one round after the other, about 0.85 s each.
   uint32_t poll_interval_ms = 1000;
+  // A poll block not read for this long reads nothing until its next good read.
+  uint32_t stale_block_ms = 5000;
   // The link is down after this long without a valid answer.
   uint32_t connection_timeout_ms = 10000;
-  // The board's values are sent when the link comes up and again this often.
+  // A write still waiting this long after it was asked for ends EXPIRED, unsent.
+  uint32_t command_max_age_ms = 2000;
+  // The most writes that may wait. Limits requests, read-backs and board info are not counted.
+  size_t max_waiting_writes = 8;
+  // The board info is sent when the link comes up and again this often.
   uint32_t board_info_interval_ms = 15 * 60 * 1000;
 
   // Counters since boot.
   uint32_t request_count = 0;
   uint32_t failed_request_count = 0;
+  // Bytes received while no request was out: late answers, or another master on the wire.
+  uint32_t stray_byte_count = 0;
+  // True once the stove confirmed the last clock it was sent.
+  bool is_clock_confirmed = false;
 
   explicit Bus(const BusProfile &profile) : profile_(profile) {
     blocks_.resize(profile_.poll_block_count);
     limits_.resize(profile_.limit_block_count);
   }
 
-  const BusProfile &profile() const { return profile_; }
-
   // LINK
 
-  // True while the stove answers.
+  // True while the stove answers. A time before the last answer counts as connected.
   bool is_connected(uint32_t now_ms) const {
-    return has_answer_ && now_ms - last_answer_ms_ < connection_timeout_ms;
+    const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answer_ms_);
+    return has_answer_ && since_answer_ms < static_cast<int32_t>(connection_timeout_ms);
   }
 
   // True once every poll block was read since the link came up.
@@ -150,9 +192,12 @@ class Bus {
   // Goes up each time a polled value, a limit, a chrono program or the link state changes.
   uint32_t data_version() const { return data_version_; }
 
+  // The exception code of the last answer that refused a request; 0 before the first.
+  uint8_t last_exception_code() const { return last_exception_code_; }
+
   // REGISTER IMAGE
 
-  // The last value read from a register. False when no poll block holds it or it was not read yet.
+  // The last value read from a register. False when no poll block holds it, or its block is unread or stale.
   bool read_register(RegisterKind kind, uint16_t address, uint16_t &value) const {
     for (size_t index = 0; index < blocks_.size(); index++) {
       const RegisterBlock &block = profile_.poll_blocks[index];
@@ -188,49 +233,67 @@ class Bus {
     return true;
   }
 
+  // True while a write to this holding register, or its read-back, waits or is on the wire.
+  bool has_waiting_write(uint16_t address) const {
+    if (is_in_flight_ && writes_register(in_flight_, address)) {
+      return true;
+    }
+    for (const Request &request : urgent_) {
+      if (writes_register(request, address)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // WRITES
-  // Each calls `on_done` once, at once when the write is not sent.
+  // Each returns true when it took the write, and calls `on_done` once: at once when the write is not taken,
+  // else when it ends. `now_ms` is when the write was asked for: it ages from then.
 
   // Writes whole holding registers from `first_register`, then reads them back.
-  void write_registers(uint16_t first_register, const std::vector<uint16_t> &values, uint32_t now_ms,
+  bool write_registers(uint16_t first_register, const std::vector<uint16_t> &values, uint32_t now_ms,
                        WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
-      return;
+      return false;
     }
-    queue_register_write(first_register, values, std::move(on_done), false);
+    queue_register_write(first_register, values, std::move(on_done), now_ms, false);
+    return true;
   }
 
   // Changes the bits of `mask` in one holding register to those of `bits`: reads the register, writes it with
   // the new bits and reads it back. The other bits keep what the stove holds at that moment.
-  void write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done) {
+  bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
-      return;
+      return false;
     }
-    Request request;
+    Request request = command_request(now_ms, on_done);
     request.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, address, 1);
-    request.on_done = [this, address, mask, bits, on_done](AnswerStatus status, const Frame &answer) {
+    request.written_first = address;
+    request.written_count = 1;
+    request.on_done = [this, address, mask, bits, now_ms, on_done](AnswerStatus status, const Frame &answer) {
       std::vector<uint16_t> current;
       if (!is_read_answered(status, answer, functions::READ_HOLDING_REGISTERS, 1, current)) {
         on_done(to_write_result(status));
         return;
       }
-      store_register(RegisterKind::HOLDING, address, current[0]);
+      store_register(RegisterKind::HOLDING_REGISTER, address, current[0]);
       const uint16_t wanted = static_cast<uint16_t>((current[0] & ~mask) | (bits & mask));
       if (wanted == current[0]) {
         on_done(WriteResult::ALREADY_SET);
         return;
       }
-      queue_register_write(address, {wanted}, on_done, true);
+      queue_register_write(address, {wanted}, on_done, now_ms, true);
     };
     urgent_.push_back(std::move(request));
+    return true;
   }
 
   // Clears the stove's alarm. CONFIRMED when the stove echoes the request.
-  void clear_alarm(uint32_t now_ms, WriteHandler on_done) {
+  bool clear_alarm(uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
-      return;
+      return false;
     }
-    Request request;
+    Request request = command_request(now_ms, on_done);
     request.frame = build_clear_alarm_request(profile_.address);
     request.is_write = true;
     request.on_done = [this, on_done](AnswerStatus status, const Frame &answer) {
@@ -238,15 +301,16 @@ class Bus {
       on_done(is_echoed ? WriteResult::CONFIRMED : to_write_result(status));
     };
     urgent_.push_back(std::move(request));
+    return true;
   }
 
   // Starts or stops a motor run: `group` is command_groups::PELLET_LOADING or FUMES_EXTRACTOR. CONFIRMED when
   // the stove answers, with any 0x43 answer: it answers "pellet loading off" with the short one.
-  void run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
+  bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
-      return;
+      return false;
     }
-    Request request;
+    Request request = command_request(now_ms, on_done);
     request.frame = build_motor_request(profile_.address, group, is_on);
     request.is_write = true;
     request.on_done = [this, on_done](AnswerStatus status, const Frame &answer) {
@@ -254,14 +318,15 @@ class Bus {
       on_done(is_answered ? WriteResult::CONFIRMED : to_write_result(status));
     };
     urgent_.push_back(std::move(request));
+    return true;
   }
 
   // Writes one chrono program, then reads all six back.
-  void write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done) {
+  bool write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
-      return;
+      return false;
     }
-    Request request;
+    Request request = command_request(now_ms, on_done);
     request.frame = build_write_chrono_request(profile_.address, program);
     request.is_write = true;
     request.on_done = [this, program, on_done](AnswerStatus status, const Frame &answer) {
@@ -274,9 +339,10 @@ class Bus {
         return;
       }
       Request read_back = chrono_read_request();
+      read_back.on_dropped = [on_done](WriteResult) { on_done(WriteResult::NOT_READ_BACK); };
       read_back.on_done = [this, program, on_done](AnswerStatus read_status, const Frame &read_answer) {
         if (!store_chrono(read_status, read_answer)) {
-          on_done(to_write_result(read_status));
+          on_done(WriteResult::NOT_READ_BACK);
           return;
         }
         const bool is_kept = program.index < CHRONO_PROGRAM_COUNT && chrono_[program.index] == program;
@@ -285,11 +351,12 @@ class Bus {
       urgent_.push_front(std::move(read_back));
     };
     urgent_.push_back(std::move(request));
+    return true;
   }
 
-  // BOARD VALUES
+  // BOARD INFO
 
-  // Gives the board's current network values and clock. They are sent when next due.
+  // Gives the board info: the board's network and clock. It is sent when next due.
   void set_board_info(const BoardInfo &info) { board_info_ = info; }
 
   // WIRE
@@ -297,35 +364,53 @@ class Bus {
   // Appends one received byte.
   void feed_byte(uint8_t byte, uint32_t now_ms) {
     receive_buffer_.push_back(byte);
+    has_byte_ = true;
     last_byte_ms_ = now_ms;
   }
 
   // To call every few milliseconds: ends the request in flight when its answer is complete or late, then sends
-  // the next one.
+  // the next one once the line was silent.
   void loop(uint32_t now_ms) {
+    now_ms_ = now_ms;
     if (is_in_flight_) {
       finish_in_flight_request(now_ms);
     }
     if (is_in_flight_) {
       return;
     }
+    stray_byte_count += static_cast<uint32_t>(receive_buffer_.size());
     receive_buffer_.clear();
     update_link_state(now_ms);
+    expire_stale_blocks(now_ms);
     if (has_exchange_ && now_ms - last_exchange_ms_ < request_gap_ms) {
       return;
     }
+    if (has_byte_ && now_ms - last_byte_ms_ < silent_interval_ms) {
+      return;
+    }
+    if (is_after_failed_request_) {
+      const uint32_t silent_ms = has_byte_ ? std::min(now_ms - last_byte_ms_, now_ms - last_exchange_ms_)
+                                           : now_ms - last_exchange_ms_;
+      if (silent_ms < late_answer_wait_ms) {
+        return;
+      }
+      is_after_failed_request_ = false;
+    }
     queue_board_info_when_due(now_ms);
+    drop_expired_writes(now_ms);
     if (!urgent_.empty()) {
-      send(std::move(urgent_.front()), now_ms);
+      Request next = std::move(urgent_.front());
       urgent_.pop_front();
+      send(std::move(next), now_ms);
       return;
     }
     if (polls_.empty() && (!has_round_ || now_ms - round_started_ms_ >= poll_interval_ms)) {
       start_poll_round(now_ms);
     }
     if (!polls_.empty()) {
-      send(std::move(polls_.front()), now_ms);
+      Request next = std::move(polls_.front());
       polls_.pop_front();
+      send(std::move(next), now_ms);
     }
   }
 
@@ -333,12 +418,21 @@ class Bus {
   struct Request {
     Frame frame;
     bool is_write = false;
+    // Part of a write someone asked for: counts toward max_waiting_writes and ages from command_ms.
+    bool is_command = false;
+    uint32_t command_ms = 0;
+    // The holding registers this request writes, or reads back for a write.
+    uint16_t written_first = 0;
+    uint16_t written_count = 0;
     std::function<void(AnswerStatus, const Frame &)> on_done;
+    // Called instead of on_done when the request ends unsent.
+    WriteHandler on_dropped;
   };
 
   struct BlockImage {
     std::vector<uint16_t> values;
     bool is_read = false;
+    uint32_t read_ms = 0;
   };
 
   static WriteResult to_write_result(AnswerStatus status) {
@@ -346,7 +440,29 @@ class Bus {
   }
 
   static uint8_t read_function(RegisterKind kind) {
-    return kind == RegisterKind::HOLDING ? functions::READ_HOLDING_REGISTERS : functions::READ_INPUT_REGISTERS;
+    return kind == RegisterKind::HOLDING_REGISTER ? functions::READ_HOLDING_REGISTERS
+                                                  : functions::READ_INPUT_REGISTERS;
+  }
+
+  static bool writes_register(const Request &request, uint16_t address) {
+    return request.written_count != 0 && address >= request.written_first &&
+           address < request.written_first + request.written_count;
+  }
+
+  static Request command_request(uint32_t now_ms, const WriteHandler &on_done) {
+    Request request;
+    request.is_command = true;
+    request.command_ms = now_ms;
+    request.on_dropped = on_done;
+    return request;
+  }
+
+  size_t waiting_write_count() const {
+    size_t count = 0;
+    for (const Request &request : urgent_) {
+      count += request.is_command ? 1 : 0;
+    }
+    return count;
   }
 
   bool accepts_write(uint32_t now_ms, const WriteHandler &on_done) const {
@@ -356,6 +472,14 @@ class Bus {
     }
     if (!is_connected(now_ms)) {
       on_done(WriteResult::NOT_CONNECTED);
+      return false;
+    }
+    if (writes_blocked) {
+      on_done(WriteResult::BLOCKED);
+      return false;
+    }
+    if (waiting_write_count() >= max_waiting_writes) {
+      on_done(WriteResult::BUSY);
       return false;
     }
     return true;
@@ -368,10 +492,22 @@ class Bus {
 
   // SENDING AND RECEIVING
 
+  // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
+  void drop_expired_writes(uint32_t now_ms) {
+    while (!urgent_.empty() && urgent_.front().is_command &&
+           now_ms - urgent_.front().command_ms > command_max_age_ms) {
+      Request expired = std::move(urgent_.front());
+      urgent_.pop_front();
+      if (expired.on_dropped) {
+        expired.on_dropped(WriteResult::EXPIRED);
+      }
+    }
+  }
+
   void send(Request request, uint32_t now_ms) {
-    if (read_only && request.is_write) {
-      if (request.on_done) {
-        request.on_done(AnswerStatus::NO_ANSWER, {});
+    if ((read_only || writes_blocked) && request.is_write) {
+      if (request.on_dropped) {
+        request.on_dropped(read_only ? WriteResult::READ_ONLY : WriteResult::BLOCKED);
       }
       return;
     }
@@ -388,18 +524,18 @@ class Bus {
   // The size of the answer to the request in flight once its first bytes say it, 0 while unknown.
   size_t expected_answer_size() const {
     if (receive_buffer_.size() >= 2 && (receive_buffer_[1] & EXCEPTION_FLAG) != 0) {
-      return 5;
+      return EXCEPTION_ANSWER_SIZE;
     }
     switch (in_flight_.frame[1]) {
       case functions::READ_HOLDING_REGISTERS:
       case functions::READ_INPUT_REGISTERS:
-        return receive_buffer_.size() >= 3 ? 5 + static_cast<size_t>(receive_buffer_[2]) : 0;
+        return read_answer_size(receive_buffer_);
       case functions::WRITE_REGISTERS:
-        return 8;
+        return WRITE_ANSWER_SIZE;
       case functions::LIMITS:
         return limits_answer_size(receive_buffer_);
       case functions::CLEAR_ALARM:
-        return 4;
+        return CLEAR_ALARM_ANSWER_SIZE;
       default:
         return 0;
     }
@@ -408,10 +544,12 @@ class Bus {
   void finish_in_flight_request(uint32_t now_ms) {
     const size_t expected_size = expected_answer_size();
     const bool has_size_field = in_flight_.frame[1] != functions::COMMAND;
-    const bool is_complete_by_size = expected_size != 0 && receive_buffer_.size() >= expected_size;
-    const bool is_complete_by_gap = !has_size_field && expected_size == 0 && has_valid_crc(receive_buffer_) &&
-                                    now_ms - last_byte_ms_ >= frame_gap_ms;
     const bool is_late = now_ms - sent_ms_ >= answer_timeout_ms;
+    const bool is_complete_by_size = expected_size != 0 && receive_buffer_.size() >= expected_size;
+    // A loop that stalled feeds the bytes and checks the time at once: late then also ends a whole answer.
+    const bool is_line_silent = now_ms - last_byte_ms_ >= frame_gap_ms || is_late;
+    const bool is_complete_by_gap =
+        !has_size_field && expected_size == 0 && has_valid_crc(receive_buffer_) && is_line_silent;
     if (!is_complete_by_size && !is_complete_by_gap && !is_late) {
       return;
     }
@@ -425,6 +563,9 @@ class Bus {
     AnswerStatus status = AnswerStatus::NO_ANSWER;
     if (is_valid) {
       status = is_exception_answer(answer) ? AnswerStatus::REFUSED : AnswerStatus::ANSWERED;
+      if (status == AnswerStatus::REFUSED) {
+        last_exception_code_ = exception_code(answer);
+      }
       has_answer_ = true;
       last_answer_ms_ = now_ms;
     } else {
@@ -432,6 +573,7 @@ class Bus {
     }
     Request finished = std::move(in_flight_);
     is_in_flight_ = false;
+    is_after_failed_request_ = !is_valid;
     has_exchange_ = true;
     last_exchange_ms_ = now_ms;
     receive_buffer_.clear();
@@ -458,9 +600,18 @@ class Bus {
         urgent_.push_back(limits_request(index));
       }
       is_board_info_due_ = true;
-    } else {
-      for (BlockImage &block : blocks_) {
-        block.is_read = false;
+      return;
+    }
+    has_answer_ = false;
+    for (BlockImage &block : blocks_) {
+      block.is_read = false;
+    }
+    polls_.clear();
+    std::deque<Request> dropped;
+    dropped.swap(urgent_);
+    for (Request &request : dropped) {
+      if (request.on_dropped) {
+        request.on_dropped(WriteResult::NOT_CONNECTED);
       }
     }
   }
@@ -470,8 +621,15 @@ class Bus {
   void start_poll_round(uint32_t now_ms) {
     has_round_ = true;
     round_started_ms_ = now_ms;
-    queue_polls(RegisterKind::HOLDING);
+    // The link-up request of a block can be lost: ask again each round until the stove gave its limits
+    for (size_t index = 0; is_connected(now_ms) && index < limits_.size(); index++) {
+      if (limits_[index].empty()) {
+        polls_.push_back(limits_request(index));
+      }
+    }
+    queue_polls(RegisterKind::HOLDING_REGISTER);
     if (profile_.polls_chrono) {
+      // Read only to pace like a Ceza Wi-Fi board: the state byte's meaning is not known.
       Request state;
       state.frame = build_read_chrono_state_request(profile_.address);
       polls_.push_back(std::move(state));
@@ -479,7 +637,7 @@ class Bus {
       programs.on_done = [this](AnswerStatus status, const Frame &answer) { store_chrono(status, answer); };
       polls_.push_back(std::move(programs));
     }
-    queue_polls(RegisterKind::INPUT);
+    queue_polls(RegisterKind::INPUT_REGISTER);
   }
 
   void queue_polls(RegisterKind kind) {
@@ -501,6 +659,7 @@ class Bus {
         return;
       }
       BlockImage &image = blocks_[index];
+      image.read_ms = now_ms_;
       if (!image.is_read || image.values != values) {
         image.values = std::move(values);
         image.is_read = true;
@@ -508,6 +667,16 @@ class Bus {
       }
     };
     return request;
+  }
+
+  // Marks unread every block whose last good read is older than stale_block_ms.
+  void expire_stale_blocks(uint32_t now_ms) {
+    for (BlockImage &block : blocks_) {
+      if (block.is_read && now_ms - block.read_ms >= stale_block_ms) {
+        block.is_read = false;
+        data_version_ += 1;
+      }
+    }
   }
 
   Request limits_request(size_t index) {
@@ -565,28 +734,32 @@ class Bus {
 
   // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting.
   void queue_register_write(uint16_t first_register, const std::vector<uint16_t> &values, WriteHandler on_done,
-                            bool is_next) {
-    Request request;
+                            uint32_t command_ms, bool is_next) {
+    const uint16_t count = static_cast<uint16_t>(values.size());
+    Request request = command_request(command_ms, on_done);
     request.frame = build_write_request(profile_.address, first_register, values);
     request.is_write = true;
-    request.on_done = [this, first_register, values, on_done](AnswerStatus status, const Frame &answer) {
-      const uint16_t count = static_cast<uint16_t>(values.size());
+    request.written_first = first_register;
+    request.written_count = count;
+    request.on_done = [this, first_register, values, count, on_done](AnswerStatus status, const Frame &answer) {
       if (status != AnswerStatus::ANSWERED || !is_write_answer(answer, profile_.address, first_register, count)) {
         on_done(to_write_result(status));
         return;
       }
       Request read_back;
       read_back.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, first_register, count);
-      read_back.on_done = [this, first_register, values, on_done](AnswerStatus read_status,
-                                                                  const Frame &read_answer) {
+      read_back.written_first = first_register;
+      read_back.written_count = count;
+      read_back.on_dropped = [on_done](WriteResult) { on_done(WriteResult::NOT_READ_BACK); };
+      read_back.on_done = [this, first_register, values, count, on_done](AnswerStatus read_status,
+                                                                         const Frame &read_answer) {
         std::vector<uint16_t> kept;
-        const uint16_t read_count = static_cast<uint16_t>(values.size());
-        if (!is_read_answered(read_status, read_answer, functions::READ_HOLDING_REGISTERS, read_count, kept)) {
-          on_done(to_write_result(read_status));
+        if (!is_read_answered(read_status, read_answer, functions::READ_HOLDING_REGISTERS, count, kept)) {
+          on_done(WriteResult::NOT_READ_BACK);
           return;
         }
         for (size_t index = 0; index < kept.size(); index++) {
-          store_register(RegisterKind::HOLDING, static_cast<uint16_t>(first_register + index), kept[index]);
+          store_register(RegisterKind::HOLDING_REGISTER, static_cast<uint16_t>(first_register + index), kept[index]);
         }
         on_done(kept == values ? WriteResult::CONFIRMED : WriteResult::NOT_KEPT);
       };
@@ -599,16 +772,17 @@ class Bus {
     }
   }
 
-  // BOARD VALUES
+  // BOARD INFO
 
-  // Queues the board's values in the order a Ceza Wi-Fi board sends them: IP address, Wi-Fi name, signal,
-  // clock, state. Waits for Wi-Fi; leaves the clock out while it is not set.
+  // Queues the board info in the order a Ceza Wi-Fi board sends it: IP address, Wi-Fi name, signal, clock,
+  // state. Waits for Wi-Fi; leaves the clock out while it is not set.
   void queue_board_info_when_due(uint32_t now_ms) {
     const bool is_interval_over = has_sent_board_info_ && now_ms - board_info_sent_ms_ >= board_info_interval_ms;
     if (is_interval_over) {
       is_board_info_due_ = true;
     }
-    const bool can_send = sends_board_info && !read_only && is_connected(now_ms) && board_info_.is_wifi_connected;
+    const bool can_send = sends_board_info && !read_only && !writes_blocked && is_connected(now_ms) &&
+                          board_info_.is_wifi_connected;
     if (!is_board_info_due_ || !can_send) {
       return;
     }
@@ -617,6 +791,7 @@ class Bus {
     board_info_sent_ms_ = now_ms;
     const BoardInfoRegisters &registers = profile_.board_info;
     const std::array<uint8_t, 4> &ip = board_info_.ip_address;
+    // Written in order, high byte first; the stove gives them back low byte first (code C203).
     queue_plain_write(build_write_request(profile_.address, registers.ip_address_register,
                                           {static_cast<uint16_t>(ip[0] << 8 | ip[1]),
                                            static_cast<uint16_t>(ip[2] << 8 | ip[3])}));
@@ -629,7 +804,13 @@ class Bus {
     queue_plain_write(build_write_request(profile_.address, registers.signal_register,
                                           {static_cast<uint16_t>(board_info_.signal_dbm)}));
     if (board_info_.local_time != 0) {
-      queue_plain_write(build_set_clock_request(profile_.address, board_info_.local_time));
+      Request clock;
+      clock.frame = build_set_clock_request(profile_.address, board_info_.local_time);
+      clock.is_write = true;
+      clock.on_done = [this](AnswerStatus status, const Frame &answer) {
+        is_clock_confirmed = status == AnswerStatus::ANSWERED && is_set_clock_answer(answer, profile_.address);
+      };
+      urgent_.push_back(std::move(clock));
     }
     queue_plain_write(build_write_request(profile_.address, registers.state_register, {registers.state_value}));
   }
@@ -648,6 +829,10 @@ class Bus {
   ChronoPrograms chrono_;
   bool has_chrono_ = false;
   uint32_t data_version_ = 0;
+  uint8_t last_exception_code_ = 0;
+  bool is_after_failed_request_ = false;
+  // The time of the loop() call in progress, for the answer handlers.
+  uint32_t now_ms_ = 0;
 
   // Writes, their read-backs and the limits requests: sent before the poll round goes on.
   std::deque<Request> urgent_;
@@ -657,6 +842,7 @@ class Bus {
   bool is_in_flight_ = false;
   uint32_t sent_ms_ = 0;
   Frame receive_buffer_;
+  bool has_byte_ = false;
   uint32_t last_byte_ms_ = 0;
   bool has_exchange_ = false;
   uint32_t last_exchange_ms_ = 0;
@@ -674,3 +860,4 @@ class Bus {
 };
 
 }  // namespace ceza_modbus
+
