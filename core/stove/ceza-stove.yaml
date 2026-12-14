@@ -5,6 +5,7 @@
 #   sensor, text_sensor, button - command diagnostics
 #
 # Requires: core/bus/ceza-bus.yaml, and a table file from tables/ in the includes (the stove file lists it)
+# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
 # https://esphome.io/components/packages/
 
 esphome:

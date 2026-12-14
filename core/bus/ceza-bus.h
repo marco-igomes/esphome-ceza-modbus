@@ -19,6 +19,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <ctime>
 #include <deque>
 #include <functional>
 #include <string>
@@ -69,6 +71,11 @@ struct BusProfile {
   // Also read the chrono state byte and the chrono programs in every round, as a Ceza Wi-Fi board does:
   // after the holding registers and before the input registers.
   bool polls_chrono;
+  // Polled registers logged after each clock write the stove confirmed, inside one poll block; a count of 0
+  // logs none.
+  RegisterBlock stove_clock_registers;
+  // What is known of those registers, for that log line.
+  const char *stove_clock_note;
 };
 
 // The profile in use. Defined by the table file the device includes, from tables/.
@@ -96,6 +103,14 @@ struct BoardInfo {
   // Unix timestamp shifted to local time; 0 while the clock is not set.
   uint32_t local_time = 0;
 };
+
+// A BoardInfo local_time as "2026-12-14 23:14:36".
+inline std::string format_local_time(uint32_t local_time) {
+  const std::time_t time = local_time;
+  char text[20];
+  std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", std::gmtime(&time));
+  return text;
+}
 
 enum class AnswerStatus {
   ANSWERED,
@@ -126,6 +141,12 @@ class Bus {
   std::function<void(const Frame &)> transmit;
   // Called after every exchange, for logging: the request, how it ended and the answer.
   std::function<void(const Frame &request, AnswerStatus status, const Frame &answer)> on_exchange;
+  // Called once per clock write when it ends: "stove clock set to <local time>" with is_set true when the stove
+  // confirmed it, else "stove clock not set to <local time>: <why>".
+  std::function<void(bool is_set, const std::string &text)> on_clock_result;
+  // Called with the profile's stove_clock_registers as text, from the first poll that read them after a clock
+  // write the stove confirmed.
+  std::function<void(const std::string &text)> on_stove_clock_read;
 
   // When true no write, command or board info is ever sent: the master only reads.
   bool read_only = false;
@@ -665,6 +686,7 @@ class Bus {
         image.is_read = true;
         data_version_ += 1;
       }
+      report_stove_clock_when_due(polled, image.values);
     };
     return request;
   }
@@ -775,7 +797,7 @@ class Bus {
   // BOARD INFO
 
   // Queues the board info in the order a Ceza Wi-Fi board sends it: IP address, Wi-Fi name, signal, clock,
-  // state. Waits for Wi-Fi; leaves the clock out while it is not set.
+  // state. Waits for Wi-Fi; leaves the clock out while it is not set, and then sends it alone once it is set.
   void queue_board_info_when_due(uint32_t now_ms) {
     const bool is_interval_over = has_sent_board_info_ && now_ms - board_info_sent_ms_ >= board_info_interval_ms;
     if (is_interval_over) {
@@ -783,7 +805,14 @@ class Bus {
     }
     const bool can_send = sends_board_info && !read_only && !writes_blocked && is_connected(now_ms) &&
                           board_info_.is_wifi_connected;
-    if (!is_board_info_due_ || !can_send) {
+    if (!can_send) {
+      return;
+    }
+    if (!is_board_info_due_) {
+      if (is_clock_left_out_ && board_info_.local_time != 0) {
+        is_clock_left_out_ = false;
+        queue_set_clock();
+      }
       return;
     }
     is_board_info_due_ = false;
@@ -803,16 +832,83 @@ class Bus {
     queue_plain_write(build_write_request(profile_.address, registers.ssid_register, ssid_registers));
     queue_plain_write(build_write_request(profile_.address, registers.signal_register,
                                           {static_cast<uint16_t>(board_info_.signal_dbm)}));
-    if (board_info_.local_time != 0) {
-      Request clock;
-      clock.frame = build_set_clock_request(profile_.address, board_info_.local_time);
-      clock.is_write = true;
-      clock.on_done = [this](AnswerStatus status, const Frame &answer) {
-        is_clock_confirmed = status == AnswerStatus::ANSWERED && is_set_clock_answer(answer, profile_.address);
-      };
-      urgent_.push_back(std::move(clock));
+    is_clock_left_out_ = board_info_.local_time == 0;
+    if (!is_clock_left_out_) {
+      queue_set_clock();
     }
     queue_plain_write(build_write_request(profile_.address, registers.state_register, {registers.state_value}));
+  }
+
+  // Queues the clock write of the board info's local_time; on_clock_result reports how it ends.
+  void queue_set_clock() {
+    const uint32_t local_time = board_info_.local_time;
+    Request clock;
+    clock.frame = build_set_clock_request(profile_.address, local_time);
+    clock.is_write = true;
+    clock.on_done = [this, local_time](AnswerStatus status, const Frame &answer) {
+      is_clock_confirmed = status == AnswerStatus::ANSWERED && is_set_clock_answer(answer, profile_.address);
+      if (is_clock_confirmed) {
+        is_stove_clock_read_due_ = true;
+        report_clock(true, local_time, "");
+      } else if (status == AnswerStatus::ANSWERED) {
+        report_clock(false, local_time, "wrong answer " + to_hex_text(answer));
+      } else if (status == AnswerStatus::REFUSED) {
+        report_clock(false, local_time, "refused (exception " + std::to_string(last_exception_code_) + ")");
+      } else {
+        report_clock(false, local_time, "no answer");
+      }
+    };
+    clock.on_dropped = [this, local_time](WriteResult) { report_clock(false, local_time, "not sent"); };
+    urgent_.push_back(std::move(clock));
+  }
+
+  void report_clock(bool is_set, uint32_t local_time, const std::string &why) {
+    if (!on_clock_result) {
+      return;
+    }
+    const std::string time = format_local_time(local_time);
+    on_clock_result(is_set, is_set ? "stove clock set to " + time : "stove clock not set to " + time + ": " + why);
+  }
+
+  // After a clock write the stove confirmed: reports the stove clock registers from the first read of `block`
+  // that holds them all.
+  void report_stove_clock_when_due(const RegisterBlock &block, const std::vector<uint16_t> &values) {
+    const RegisterBlock &clock = profile_.stove_clock_registers;
+    const bool holds_clock = clock.count != 0 && clock.kind == block.kind &&
+                             clock.first_register >= block.first_register &&
+                             clock.first_register + clock.count <= block.first_register + block.count;
+    if (!is_stove_clock_read_due_ || !holds_clock) {
+      return;
+    }
+    is_stove_clock_read_due_ = false;
+    if (!on_stove_clock_read) {
+      return;
+    }
+    std::string text = clock.kind == RegisterKind::INPUT_REGISTER ? "input" : "holding";
+    text += " registers polled after the clock write:";
+    for (uint16_t offset = 0; offset < clock.count; offset++) {
+      const uint16_t address = static_cast<uint16_t>(clock.first_register + offset);
+      const unsigned value = values[address - block.first_register];
+      char item[32];
+      std::snprintf(item, sizeof(item), "%s 0x%04X=%u (0x%04X)", offset == 0 ? "" : ",", address, value, value);
+      text += item;
+    }
+    if (profile_.stove_clock_note != nullptr) {
+      text += "; ";
+      text += profile_.stove_clock_note;
+    }
+    on_stove_clock_read(text);
+  }
+
+  // The bytes of a frame as "01 43 80 11".
+  static std::string to_hex_text(const Frame &frame) {
+    std::string text;
+    char byte_text[4];
+    for (size_t index = 0; index < frame.size(); index++) {
+      std::snprintf(byte_text, sizeof(byte_text), index == 0 ? "%02X" : " %02X", frame[index]);
+      text += byte_text;
+    }
+    return text;
   }
 
   // A write nobody waits for. The next poll round reads what the stove kept.
@@ -857,6 +953,10 @@ class Bus {
   bool is_board_info_due_ = false;
   bool has_sent_board_info_ = false;
   uint32_t board_info_sent_ms_ = 0;
+  // True when the last board info went without the clock.
+  bool is_clock_left_out_ = false;
+  // True from a confirmed clock write until the stove clock registers are reported.
+  bool is_stove_clock_read_due_ = false;
 };
 
 }  // namespace ceza_modbus

@@ -18,7 +18,7 @@
 //     the last one of the same code that the bus took; a stop is never limited
 //   - the board starts the stove only through F000 = 1 (send_start, or send_command),
 //     send_clear_alarm_and_start or a chrono program. The stove's own logic can relight it too: eco stop
-//     (F004) and chrono programs, with no limit from the board
+//     (F004) going off relit it (seen live 2026-12-14), and chrono programs, with no limit from the board
 //   - send_command_pair writes only whole numeric holding registers, never F000 or D012
 //   - F000 = 1 is refused while an alarm is present or unread, whoever sends it
 //   - D012 = 0 goes out only through send_clear_alarm_and_start; its start follows only a confirmed clear, and
@@ -101,7 +101,8 @@ enum class CommandResult {
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor run starts only with the stove off
-  STATE_UNKNOWN,     // not sent: a state the command needs (D002, D006, D009) is not read yet
+  MOTOR_RUN_ON,      // not sent: a motor run starts only while no other motor run is on
+  STATE_UNKNOWN,    // not sent: a state the command needs (D002, D006, D009) is not read yet
   CANCELLED,         // not sent: the start after a clear, cancelled by a later F000 command
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
@@ -146,6 +147,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: the alarm is not read yet";
     case CommandResult::STOVE_NOT_OFF:
       return "not sent: the stove is not off";
+    case CommandResult::MOTOR_RUN_ON:
+      return "not sent: a manual run is on";
     case CommandResult::STATE_UNKNOWN:
       return "not sent: the stove's state is not read yet";
     case CommandResult::CANCELLED:
@@ -221,7 +224,7 @@ inline bool is_private_row(const BusProfile &profile, const CodeRow &row) {
   return overlaps_private_registers(profile, register_kind(row.location), row.address, row.count);
 }
 
-// True for a command that can start the stove, relight it or run a motor: rate limited, and logged as such.
+// True for a start-type command (F000 = 1, D012 = 0, D100 = 1, D104 = 1): rate limited, and logged as such.
 inline bool is_start_command(const std::string &code, float value) {
   const bool is_on = value != 0.0f;
   return (code == codes::STOVE_POWER && is_on) || (code == codes::ALARM && !is_on) ||
@@ -234,7 +237,7 @@ constexpr const char *UNKNOWN_TEXT = "unknown";
 // One stove on one bus.
 class Stove {
  public:
-  // Called with "<code>=<value> from <source>: sent" each time a command goes out.
+  // Called with "<code>=<value> from <source>: taken" each time the bus takes a command to send.
   std::function<void(const std::string &text)> on_command_sent;
   // Called with "<code>=<value> <result text>" and the command's source each time a command ends.
   std::function<void(const std::string &result, const std::string &source)> on_command_result;
@@ -246,7 +249,7 @@ class Stove {
   // When true, writes go out whatever the controller's firmware code (D002) reads.
   bool allow_unknown_firmware = false;
 
-  // Commands that went out on the wire since boot.
+  // Commands the bus took since boot. A taken command can still end unsent, or write nothing ("already set").
   uint32_t commands_sent_count = 0;
   // The last command's result as text, and the number of commands that ended.
   std::string last_command_result;
@@ -304,6 +307,9 @@ class Stove {
     }
     return is_motor_run && !is_feeder_on;
   }
+
+  // True once both values is_motor_run_on reads were read: the logic state (D006) and the feeder bit (D100).
+  bool is_motor_run_read() const { return has_value(codes::LOGIC_STATE) && has_value(codes::PELLET_LOADING); }
 
   // The code's value as a number while the stove answers. NAN (unknown) while it does not, or while unread.
   float get_number_if_connected(const char *code, uint32_t now_ms) const {
@@ -461,7 +467,7 @@ class Stove {
         is_sent = send_clear_alarm(command);
         break;
       case WriteMethod::PELLET_LOADING:
-        is_sent = send_motor_run(command_groups::PELLET_LOADING, command);
+        is_sent = send_motor_run(command_groups::PELLET_FEEDER, command);
         break;
       case WriteMethod::BURNER_CLEANING:
         is_sent = send_motor_run(command_groups::FUMES_EXTRACTOR, command);
@@ -627,7 +633,7 @@ class Stove {
     }
     commands_sent_count += 1;
     if (on_command_sent) {
-      on_command_sent(value_text(command) + " from " + command.source + ": sent");
+      on_command_sent(value_text(command) + " from " + command.source + ": taken");
     }
     return true;
   }
@@ -674,8 +680,14 @@ class Stove {
     if (is_start && get_number(codes::STATE) != stove_profile().state_off) {
       return report(command, CommandResult::STOVE_NOT_OFF);
     }
-    const bool is_run_read = has_value(codes::LOGIC_STATE) && has_value(codes::PELLET_LOADING);
-    if (!is_start && !is_run_read) {
+    // The stove keeps a second run's request and starts it when the first ends.
+    if (is_start && !has_value(codes::LOGIC_STATE)) {
+      return report(command, CommandResult::STATE_UNKNOWN);
+    }
+    if (is_start && get_number(codes::LOGIC_STATE) == stove_profile().motor_run_logic_state) {
+      return report(command, CommandResult::MOTOR_RUN_ON);
+    }
+    if (!is_start && !is_motor_run_read()) {
       return report(command, CommandResult::STATE_UNKNOWN);
     }
     if (!is_start && !is_motor_run_on(command.code)) {
@@ -910,4 +922,3 @@ inline std::string alarm_to_string(int alarm) {
 }
 
 }  // namespace ceza_modbus
-

@@ -37,6 +37,41 @@ struct Results {
   }
 };
 
+// The clock lines the master reported, in order, each with the log level ceza-bus-esphome.h gives it.
+struct ClockLog {
+  std::vector<std::string> lines;
+  void listen(Bus &bus) {
+    bus.on_clock_result = [this](bool is_set, const std::string &text) {
+      lines.push_back((is_set ? "INFO " : "WARNING ") + text);
+    };
+    bus.on_stove_clock_read = [this](const std::string &text) { lines.push_back("INFO " + text); };
+  }
+};
+
+// The local time of example_board_info(), as the clock lines show it.
+static const std::string EXAMPLE_LOCAL_TIME = "2026-12-13 02:00:02";
+
+static size_t clock_write_count(const SimulatedBench &bench) {
+  size_t count = 0;
+  for (const Frame &request : bench.sent) {
+    const bool is_clock = request[1] == 0x43 && request[2] == 0x13 && request[3] == 0x0A;
+    count += is_clock ? 1 : 0;
+  }
+  return count;
+}
+
+// Sends the board info without the clock: Home Assistant's time has not come yet.
+static void send_board_info_without_clock(SimulatedBench &bench) {
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  BoardInfo info = example_board_info();
+  info.local_time = 0;
+  bench.bus.set_board_info(info);
+  bench.run_until_ready();
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 4u);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+}
+
 // POLL ROUND
 
 TEST(the_first_requests_are_the_recorded_poll_round_in_its_order) {
@@ -583,4 +618,201 @@ TEST(a_wifi_name_longer_than_its_registers_is_cut) {
   }
   CHECK(bench.has_sent(expected));
   CHECK_EQUAL(bench.wire.holding[0x2024 + 16], 0x6161);
+}
+
+// CLOCK
+
+TEST(the_clock_goes_alone_once_it_is_set_after_a_board_info_without_it) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  bench.bus.board_info_interval_ms = 5000;
+  send_board_info_without_clock(bench);
+  bench.bus.set_board_info(example_board_info());
+  bench.run(300);
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  CHECK(bench.has_sent(to_hex(with_crc("0143130a" "6b1dfc22"))));
+  CHECK_EQUAL(bench.wire.clock, 0x6B1DFC22u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 4u);
+  // Not again before the next board info
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  // Then with every board info
+  bench.run(bench.bus.board_info_interval_ms);
+  CHECK_EQUAL(clock_write_count(bench), 2u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 8u);
+  bench.run(bench.bus.board_info_interval_ms);
+  CHECK_EQUAL(clock_write_count(bench), 3u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 12u);
+  // Each confirmed clock: one line, then one line of the stove clock registers
+  CHECK_EQUAL(log.lines.size(), 6u);
+  for (size_t index = 0; index < log.lines.size(); index += 2) {
+    CHECK_TEXT(log.lines[index].substr(0, 18), "INFO stove clock s");
+    CHECK_TEXT(log.lines[index + 1].substr(0, 20), "INFO input registers");
+  }
+}
+
+TEST(the_clock_left_out_waits_for_every_board_info_condition) {
+  SimulatedBench bench;
+  send_board_info_without_clock(bench);
+  bench.runs_stove_loop = false;
+  bench.bus.set_board_info(example_board_info());
+  bench.bus.writes_blocked = true;
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  bench.bus.writes_blocked = false;
+  bench.bus.read_only = true;
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  bench.bus.read_only = false;
+  bench.bus.sends_board_info = false;
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  bench.bus.sends_board_info = true;
+  BoardInfo without_wifi = example_board_info();
+  without_wifi.is_wifi_connected = false;
+  bench.bus.set_board_info(without_wifi);
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  bench.bus.set_board_info(example_board_info());
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 4u);
+}
+
+TEST(the_clock_left_out_goes_with_the_board_info_when_the_link_comes_back) {
+  SimulatedBench bench;
+  send_board_info_without_clock(bench);
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  bench.bus.set_board_info(example_board_info());
+  bench.run(2000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  bench.wire.is_silent = false;
+  bench.run(4000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 8u);
+}
+
+TEST(a_clock_the_stove_confirms_is_logged_with_its_local_time) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  bench.run_until_ready();
+  CHECK(!log.lines.empty());
+  CHECK_TEXT(log.lines[0], "INFO stove clock set to " + EXAMPLE_LOCAL_TIME);
+}
+
+TEST(a_clock_write_with_no_answer_is_logged_as_a_warning) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  // The chrono reads go unanswered too; the register reads keep the link up
+  bench.wire.silent_function = functions::COMMAND;
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  bench.run_until_ready();
+  bench.run(3000);
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING stove clock not set to " + EXAMPLE_LOCAL_TIME + ": no answer");
+}
+
+TEST(a_clock_write_with_a_wrong_answer_is_logged_as_a_warning) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.wire.refuses_clock = true;
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  bench.run_until_ready();
+  bench.run(3000);
+  CHECK(!bench.bus.is_clock_confirmed);
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING stove clock not set to " + EXAMPLE_LOCAL_TIME + ": wrong answer 01 43 41 D1");
+}
+
+TEST(a_clock_write_dropped_before_it_went_out_is_logged_as_a_warning) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  // The board info's first write goes out; the writes are blocked before the clock behind it
+  for (int steps = 0; steps < 2000 && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
+  bench.runs_stove_loop = false;
+  bench.bus.writes_blocked = true;
+  bench.run(1000);
+  CHECK_EQUAL(clock_write_count(bench), 0u);
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING stove clock not set to " + EXAMPLE_LOCAL_TIME + ": not sent");
+}
+
+TEST(the_stove_clock_registers_are_logged_from_the_first_poll_after_a_confirmed_clock) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  for (int steps = 0; steps < 2000 && clock_write_count(bench) == 0; steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  // The stove's values change once the clock went out: the line shows those, not the ones polled before
+  bench.wire.input[0x006E] = 0;
+  bench.wire.input[0x006F] = 64;
+  bench.wire.input[0x0070] = 36;
+  bench.wire.input[0x0071] = 14;
+  bench.wire.input[0x0072] = 1159;
+  bench.run(1500);
+  CHECK_EQUAL(log.lines.size(), 2u);
+  CHECK_TEXT(log.lines[0], "INFO stove clock set to " + EXAMPLE_LOCAL_TIME);
+  CHECK_TEXT(log.lines[1], "INFO input registers polled after the clock write: 0x006E=0 (0x0000), 0x006F=64 (0x0040), "
+                           "0x0070=36 (0x0024), 0x0071=14 (0x000E), 0x0072=1159 (0x0487); "
+                           "likely the stove clock: 0x0070 seconds, 0x0071 minutes");
+  // Once per clock write, not at every poll
+  bench.run(3000);
+  CHECK_EQUAL(log.lines.size(), 2u);
+}
+
+TEST(no_stove_clock_registers_are_logged_after_a_clock_the_stove_did_not_confirm) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.wire.refuses_clock = true;
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  bench.run_until_ready();
+  bench.run(3000);
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0].substr(0, 8), "WARNING ");
+}
+
+TEST(the_stove_clock_registers_are_inside_one_poll_block_and_hold_nothing_private) {
+  const BusProfile &profile = bus_profile();
+  const RegisterBlock &clock = profile.stove_clock_registers;
+  if (clock.count == 0) {
+    return;
+  }
+  bool is_in_one_block = false;
+  for (size_t index = 0; index < profile.poll_block_count; index++) {
+    const RegisterBlock &block = profile.poll_blocks[index];
+    is_in_one_block = is_in_one_block || (block.kind == clock.kind && clock.first_register >= block.first_register &&
+                                          clock.first_register + clock.count <= block.first_register + block.count);
+  }
+  CHECK(is_in_one_block);
+  CHECK(!overlaps_private_registers(profile, clock.kind, clock.first_register, clock.count));
 }

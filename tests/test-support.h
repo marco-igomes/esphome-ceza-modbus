@@ -15,6 +15,11 @@
 #include <utility>
 #include <vector>
 
+// The table file under test; `make TABLE=` picks another
+#ifndef CEZA_TABLE_HEADER
+#define CEZA_TABLE_HEADER "ceza-ph2-registers.h"
+#endif
+#include CEZA_TABLE_HEADER
 #include "ceza-stove.h"
 
 namespace test_support {
@@ -116,13 +121,16 @@ struct RecordedStove {
 
 // SIMULATED STOVE
 
+// The simulated stove spells out its own bytes and addresses instead of reading the code under test, so a
+// mistake there cannot hide the same mistake here.
+
 // Where the simulated stove keeps what its commands change. Input registers.
 constexpr uint16_t ALARM_REGISTER = 0x0014;
 constexpr uint16_t MOTORS_REGISTER = 0x0019;
 constexpr uint16_t FEEDER_MOTOR_BIT = 5;
 constexpr uint16_t LOGIC_STATE_REGISTER = 0x0029;
 constexpr uint16_t LOGIC_STATE_OFF = 2;
-constexpr uint16_t LOGIC_STATE_MANUAL_MOTOR_CONTROL = 10;
+constexpr uint16_t LOGIC_STATE_MOTOR_RUN = 10;
 
 struct SimulatedStove {
   std::map<uint16_t, uint16_t> holding;
@@ -133,9 +141,13 @@ struct SimulatedStove {
 
   // What a test can break.
   bool is_silent = false;         // answers nothing
+  uint8_t silent_function = 0;    // answers nothing to requests with this function code
   bool refuses_writes = false;    // answers a write with an exception
   bool keeps_writes = true;       // false: confirms a write and keeps its old value
   bool keeps_alarm = false;       // true: confirms "clear alarm" and keeps the alarm
+  bool ignores_motor_runs = false;  // true: answers a motor run and leaves the logic state and the motors as they were
+  bool refuses_motor_runs = false;  // true: answers a motor run with an exception and does not run it
+  bool refuses_clock = false;     // true: answers a clock write with the short 01 43 and keeps its clock
   bool corrupts_answers = false;  // changes the last byte of every answer
 
   // Every request received, in order.
@@ -173,7 +185,7 @@ struct SimulatedStove {
 
   Frame answer(const Frame &request) {
     requests.push_back(request);
-    if (is_silent) {
+    if (is_silent || request[1] == silent_function) {
       return Frame();
     }
     Frame body = answer_body(request);
@@ -257,7 +269,13 @@ struct SimulatedStove {
     if (request[2] == 0x05 || request[2] == 0x06) {
       const bool is_on = request[3] != 0;
       const bool is_feeder = request[2] == 0x05;
-      input[LOGIC_STATE_REGISTER] = is_on ? LOGIC_STATE_MANUAL_MOTOR_CONTROL : LOGIC_STATE_OFF;
+      if (refuses_motor_runs) {
+        return exception(request, 0x01);
+      }
+      if (ignores_motor_runs) {
+        return {address, 0x43, request[2]};
+      }
+      input[LOGIC_STATE_REGISTER] = is_on ? LOGIC_STATE_MOTOR_RUN : LOGIC_STATE_OFF;
       input[MOTORS_REGISTER] = static_cast<uint16_t>(is_on && is_feeder ? input[MOTORS_REGISTER] | feeder_mask
                                                                          : input[MOTORS_REGISTER] & ~feeder_mask);
       if (!is_feeder) {
@@ -267,6 +285,9 @@ struct SimulatedStove {
     }
     switch (request[3]) {
       case 0x0A:
+        if (refuses_clock) {
+          return {address, 0x43};
+        }
         clock = static_cast<uint32_t>(request[4]) << 24 | static_cast<uint32_t>(request[5]) << 16 |
                 static_cast<uint32_t>(request[6]) << 8 | request[7];
         return {address, 0x43, 0x13, 0x0A};
@@ -297,40 +318,60 @@ struct SimulatedStove {
 
 // BENCH
 
-// A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step.
+// How far the clock moves per step.
+constexpr uint32_t STEP_MS = 5;
+
+// A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
+// answer_delay_ms after the request when that is set.
 template<typename StandIn> struct Bench {
   StandIn wire;
   ceza_modbus::Bus bus;
   ceza_modbus::Stove stove;
   uint32_t now_ms = 0;
+  uint32_t answer_delay_ms = 0;
+  // False: step() runs only the master, so a test can set the master's flags that Stove::loop sets
+  bool runs_stove_loop = true;
   // Every frame the master sent, in order.
   std::vector<Frame> sent;
   // When each of them was sent.
   std::vector<uint32_t> sent_at_ms;
-  // Every command result, in order.
+  // Every command result and the source of its command, in order.
   std::vector<std::string> results;
+  std::vector<std::string> sources;
+  // Every "sent" line, in order.
+  std::vector<std::string> sent_lines;
 
-  Bench() : bus(ceza_modbus::bus_profile()), stove(bus, ceza_modbus::code_table()) {
+  // `start_ms`: the clock's first reading, such as one just before the 32-bit millisecond wrap.
+  explicit Bench(uint32_t start_ms = 0)
+      : bus(ceza_modbus::bus_profile()), stove(bus, ceza_modbus::code_table()), now_ms(start_ms) {
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);
-      arriving_ = wire.answer(request);
+      arriving_.push_back({now_ms + answer_delay_ms, wire.answer(request)});
     };
-    stove.on_command_result = [this](const std::string &result) { results.push_back(result); };
+    stove.on_command_sent = [this](const std::string &line) { sent_lines.push_back(line); };
+    stove.on_command_result = [this](const std::string &result, const std::string &source) {
+      results.push_back(result);
+      sources.push_back(source);
+    };
   }
 
-  void step(uint32_t step_ms = 5) {
+  void step(uint32_t step_ms = STEP_MS) {
     now_ms += step_ms;
-    for (const uint8_t byte : arriving_) {
-      bus.feed_byte(byte, now_ms);
+    while (!arriving_.empty() && now_ms >= arriving_.front().first) {
+      for (const uint8_t byte : arriving_.front().second) {
+        bus.feed_byte(byte, now_ms);
+      }
+      arriving_.erase(arriving_.begin());
     }
-    arriving_.clear();
     bus.loop(now_ms);
-    stove.loop(now_ms);
+    if (runs_stove_loop) {
+      stove.loop(now_ms);
+    }
   }
 
   void run(uint32_t duration_ms) {
-    for (uint32_t elapsed = 0; elapsed < duration_ms; elapsed += 5) {
+    for (uint32_t elapsed = 0; elapsed < duration_ms; elapsed += STEP_MS) {
       step();
     }
   }
@@ -346,6 +387,10 @@ template<typename StandIn> struct Bench {
     }
     run(1500);
   }
+
+  // The result with this index, or "(no result)": a missing result fails the test's check, never crashes it.
+  std::string result(size_t index) const { return index < results.size() ? results[index] : "(no result)"; }
+  std::string last_result() const { return results.empty() ? "(no result)" : results.back(); }
 
   // The frames sent from `first_index` on, as hex texts.
   std::vector<std::string> sent_hex(size_t first_index = 0) const {
@@ -367,7 +412,9 @@ template<typename StandIn> struct Bench {
   }
 
  private:
-  Frame arriving_;
+  // Answers on their way, with the time each arrives.
+  std::vector<std::pair<uint32_t, Frame>> arriving_;
 };
 
 }  // namespace test_support
+

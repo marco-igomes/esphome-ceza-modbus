@@ -4,7 +4,6 @@
 #
 # Configures:
 #   uart                    - https://esphome.io/components/uart.html
-#   time (homeassistant)    - https://esphome.io/components/time/homeassistant.html
 #   sensor, binary_sensor   - link diagnostics
 #   text_sensor (wifi_info) - https://esphome.io/components/text_sensor/wifi_info.html
 #   interval                - the master's main loop
@@ -13,7 +12,7 @@
 #   stove_uart_tx_pin   the pin that sends to the stove
 #   stove_uart_rx_pin   the pin that receives from the stove
 # Requires: a table file from tables/ in the includes (the stove file lists it), and a Wi-Fi board (wifi_info)
-# A device file with its own Home Assistant clock gives it the id device_time_homeassistant, so the two merge.
+# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
 # Optional substitutions:
 #   ceza_modbus_path        default ceza-modbus: this folder, from the device file's folder
 #   stove_read_only           default 'true': nothing is ever written to the stove, the board only reads.
@@ -39,12 +38,6 @@ esphome:
     - priority: 600
       then:
         - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, ${send_board_info_to_stove});'
-
-# Time for the current on time, and the stove's clock when send_board_info_to_stove is 'true'. With no timezone
-# key the board takes Home Assistant's time zone.
-time:
-  - platform: homeassistant
-    id: device_time_homeassistant
 
 # Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity, 1 stop bit
 uart:

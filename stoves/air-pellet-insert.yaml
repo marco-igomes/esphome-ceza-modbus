@@ -12,6 +12,7 @@
 #   climate (template)                   - https://esphome.io/components/climate/template/
 #
 # Requires: a board file from boards/ (the device file picks it)
+# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
 # https://esphome.io/components/packages/
 
 # The thermostat lists its presets and fan modes by hand (climate, below): a stove with other power or room fan
@@ -430,7 +431,8 @@ select:
 # On/off settings
 switch:
   # F000: starts and stops the stove. With an alarm present "on" sends nothing: "Clear alarm and start" clears
-  # the alarm and starts the stove.
+  # the alarm and starts the stove. "off" during ignition takes effect only once the ignition ends, 6 to 9 min
+  # later; D009 reads extinguishing from the stop on (seen live 2026-12-14).
   - platform: template
     id: device_switch_stove
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -458,7 +460,8 @@ switch:
       - lambda: 'ceza_modbus::send_off("F004", "switch Eco stop");'
 
   # F003: the manual's "TErA", the room thermostat on or off. Likely the THERM. terminal on the stove's board.
-  # With it on, eco stop (F004) turns the fire off at once when nothing is wired to that terminal.
+  # With it on, eco stop (F004) turns the fire off at once when nothing is wired to that terminal (seen live
+  # 2026-12-14), and automatic mode follows the terminal's contact, not the target (Ceza's manual; not seen live).
   - platform: template
     id: device_switch_room_thermostat
     restore_mode: DISABLED # a reboot of this board must not send a command

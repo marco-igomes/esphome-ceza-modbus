@@ -42,3 +42,8 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
+# The clock, from Home Assistant in its time zone; the stove and bus packages read it by this id
+time:
+  - platform: homeassistant
+    id: device_time_homeassistant
+

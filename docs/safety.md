@@ -79,9 +79,10 @@ Run them yourself: the stove cold and off unless a test says otherwise, its pane
    read only" and no write in the log. Set it back.
 4. Link loss: stove off, unplug the answer wire. Expect after 10 s "Stove connected" off and "Stove alarm"
    unknown. Turn "Stove" on: expect "not sent: no link to the stove". Plug back: expect reads only.
-5. Board power cut, stove off: unplug the board, wait, plug back. Expect nothing written at boot.
+5. Board power cut, stove off: unplug the board, wait, plug back. Expect nothing written at boot (with
+   `send_board_info_to_stove: 'true'`: only the board info and the clock).
 6. Home Assistant away: disable the device in Home Assistant for a few minutes. Expect the stove to go on as
-   it was, and nothing written.
+   it was, and nothing written (with `send_board_info_to_stove: 'true'`: only the board info and the clock).
 7. Rate limit: stove off; turn "Stove" on, then off at once, then on again within 30 s. Expect the second
    start refused, "not sent: repeated too soon", and the stop sent. This is a real start: pick the moment.
 8. Paired write: change "Pellet recipe" by one step. Expect one write and "confirmed". Change it back.

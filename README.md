@@ -9,7 +9,7 @@
 > - It starts read-only (`stove_read_only: 'true'`). Check each value against the stove's panel before you
 >   turn writes on.
 > - Unplug the Ceza Wi-Fi board first: two masters on one wire break both.
-> - On every fault (link lost, Wi-Fi lost, reboot) the board is passive: it sends nothing, and the stove runs
+> - On every fault (link lost, Wi-Fi lost, reboot) the board is passive: it sends no command, and the stove runs
 >   under its own controller and its own alarms. It never stops the stove by itself.
 > - "Pellet loading" and "Burner cleaning" run the pellet feeder or the fumes extractor until you turn them
 >   off. Nothing stops them by itself. Turn them off yourself, or from the stove's panel.
@@ -45,7 +45,7 @@ registers about once a second, writes a setting when you change one, and reads i
 | Entity | Does |
 | --- | --- |
 | Thermostat, mode `off` | stops the stove |
-| Thermostat, mode `heat`, preset `none` | starts the stove in automatic mode: it follows the target temperature |
+| Thermostat, mode `heat`, preset `none` | starts the stove in automatic mode: it follows the target temperature; with "Room thermostat" on, the thermostat terminal instead (Ceza's manual; not seen live) |
 | Thermostat, mode `heat`, preset `PL1` to `PL5` | starts the stove in manual mode, at that power level |
 | "Clear alarm and start" | clears the stove's alarm, then starts it. The only way to clear an alarm |
 | Sensors, numbers, switches, selects | every other reading and setting: [Entities](docs/entities.md) |
@@ -120,7 +120,7 @@ What ran on a real stove: [What is tested](docs/tested.md).
 - No automatic stop on any fault. The board is passive by design.
 - Switches, the select and the thermostat keep their last state while the stove is not reached: ESPHome cannot
   show them as unknown.
-- One stove per board. The clock and the board info need Home Assistant's time.
+- One stove per board. The clock the board sends the stove comes only from Home Assistant's time.
 - ESP-IDF framework only. ESPHome 2026.11.3 or newer.
 - Serial settings are fixed: 19200 baud, 8N1.
 

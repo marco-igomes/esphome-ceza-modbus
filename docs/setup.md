@@ -59,8 +59,9 @@ thermostat's presets and fan modes are listed by hand beside them (`tests/check-
 
 The example device file also sets `name` and `friendly_name`.
 
-The board takes its time from Home Assistant, in Home Assistant's time zone. A device file with its own
-`time: - platform: homeassistant` gives it `id: device_time_homeassistant`, so the two merge into one.
+The board takes its time from Home Assistant, in Home Assistant's time zone. The package defines no clock: the
+device file gives `time: - platform: homeassistant` with `id: device_time_homeassistant`, as
+`examples/fireplace.yaml` does. Give it once: ESPHome stops on a second one with the same id.
 
 ## What the board sends to the stove
 
@@ -69,8 +70,10 @@ With `stove_read_only: 'true'`: only reads.
 Otherwise, like a Ceza Wi-Fi board:
 
 - With `send_board_info_to_stove: 'true'`, when the stove starts answering and every 15 minutes: its IP
-  address, Wi-Fi name, Wi-Fi signal, the clock (in Home Assistant's time zone), and one state value. With
-  `'false'` (the default) the clock is not sent.
+  address, Wi-Fi name, Wi-Fi signal, the clock (in Home Assistant's time zone), and one state value. They wait
+  for Wi-Fi and, like every write, for a known firmware code. The clock also waits for Home Assistant's time:
+  when that comes after the first send, the clock goes 15 minutes later. With `'false'` (the default) none of
+  them is sent.
 - A command, when you change a control in Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.
