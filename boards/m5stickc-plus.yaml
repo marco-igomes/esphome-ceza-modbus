@@ -1,8 +1,8 @@
 # Board: M5StickC Plus (ESP32-PICO-D4, 4 MB flash, AXP192 power chip, 135 x 240 screen)
 # https://docs.m5stack.com/en/core/m5stickc_plus
 #
-# The stove's wires go to the header at the top: G25 sends, G26 receives. G36 shares the header pin of G25 and
-# stays a floating input. The screen stays dark; the red LED is lit while the stove does not answer.
+# The stove's wires go to the Grove port: G32 (yellow) sends, G33 (white) receives.
+# The screen stays dark; the red LED is lit while the stove does not answer.
 #
 # Configures:
 #   esp32          - https://esphome.io/components/esp32.html
@@ -13,8 +13,8 @@
 # https://esphome.io/components/packages/
 
 substitutions:
-  stove_uart_tx_pin: GPIO25
-  stove_uart_rx_pin: GPIO26
+  stove_uart_tx_pin: GPIO32
+  stove_uart_rx_pin: GPIO33
 
 esphome:
   on_boot:
