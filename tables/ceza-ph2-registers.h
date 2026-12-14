@@ -1,8 +1,9 @@
 // The register table of the Ceza controller family measured so far, here called "Ph2": where each Ceza code is
 // kept, and what the master polls. Data only. Another controller family is another file like this one.
 //
-// Measured on one stove, an air pellet insert (9 kW), by listening to its Ceza Wi-Fi
-// board. Its firmware codes read D002 = 480611_06 and D011 = 30300001. Another stove may keep a code elsewhere.
+// Measured on one stove, an air pellet insert (9 kW), by listening to its Ceza Wi-Fi board. Its controller
+// board is labelled FSECZ110P0, its firmware code reads D002 = 480611_06 and its parameters code
+// D011 = 30300001. Another stove may keep a code elsewhere.
 // A water-heating stove's codes are in the table, but this stove has no water circuit: none of them was seen
 // working. The certainty of each row says how it was found.
 //

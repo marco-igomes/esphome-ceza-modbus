@@ -1,0 +1,87 @@
+# Wiring
+
+The stove's Ceza Wi-Fi board hangs on four wires. This board uses the same four. **Unplug the Ceza Wi-Fi
+board first:** two boards cannot both ask on the same wires.
+
+## The four wires
+
+| Wire | Carries | Colour on the Wi-Fi board's cable | Pin of the adapter's header J4 |
+| --- | --- | --- | --- |
+| Power | about 25 V DC | black | 1, at the outer edge |
+| Requests | board → stove, 5 V logic | grey | 2 |
+| Answers | stove → board, 5 V logic | blue | 3 |
+| Ground | ground | yellow | 4, next to the RJ socket |
+
+The colours and pins are those of the measured stove. Check each wire with a meter before you connect
+anything: another stove can differ. With nothing connected, ground to power reads about 25 V, and each data
+wire reads about 5 V.
+
+The link is plain 5 V serial (19200 baud, 8 data bits, no parity, 1 stop bit). It is **not** RS-485: do not
+use an RS-485 adapter.
+
+## The circuit
+
+An ESP32 pin works at 3.3 V and the stove at 5 V, so three resistors sit in between.
+
+```
+stove                              board
+answers  (5 V) ──[1 kΩ]──┬────────▶ receive pin
+                         └─[2 kΩ]── ground
+requests (5 V) ◀──[1 kΩ]─────────── send pin
+ground         ──────────────────── GND
+power  (25 V)      not connected: USB powers the board
+```
+
+- **Three resistors.** 1 kΩ in series on each data wire, and 2 kΩ from the receive pin to ground (two 1 kΩ
+  in series also do).
+- **Keep the 1 kΩ on the requests wire.** With the send pin straight on the wire, the stove did not answer
+  in the test. The reason is not known. The stove pulls that wire up to 5 V itself, so the board only has
+  to pull it low.
+- **Ground is always connected**, also when USB powers the board.
+- **Never connect the 25 V wire to the board.** A board takes 5 V at most.
+- A 3.3 V ↔ 5 V level shifter in place of the resistors should also work. It is not tested.
+
+## The cable, for a board with a Grove port
+
+A Grove cable cut in two, with the three resistors soldered in. It plugs into the adapter's header J4, so
+the stove's own cable stays whole.
+
+<img src="images/cable-j4-to-grove.svg" alt="The cable from the adapter's J4 header to the board's Grove port" width="640">
+
+| Grove wire | Goes to | In the wire |
+| --- | --- | --- |
+| Black | J4 pin 4, ground | nothing |
+| White | J4 pin 3, answers | 1 kΩ, then 2 kΩ to the black wire on the Grove side |
+| Yellow | J4 pin 2, requests | 1 kΩ |
+| Red | nothing | cut short and insulated |
+
+- **A Grove cable's colours are not the stove's.** On the measured stove's own cable black is 25 V and
+  yellow is ground; on a Grove cable black is ground and yellow is a data wire. Connect by what each wire
+  carries, never by colour.
+- **If the stove does not answer**, check ground first, then swap white and yellow at J4: another
+  adapter board may have its pins in another order.
+
+## The pins of each board
+
+| Board | Port | Sends on (yellow) | Receives on (white) | Ran on a stove |
+| --- | --- | --- | --- | --- |
+| M5Stack Atom Lite | Grove | G26 | G32 | no |
+| M5Stack Atom Lite on an Atomic PortABC base | Port C | G22 | G19 | yes |
+| M5StickC Plus | Grove | G32 | G33 | yes |
+| M5StickC Plus | header at the top | GPIO25, the pin marked G36 | GPIO26 | yes |
+| Plain ESP32 development board | pins | GPIO17 | GPIO16 | no |
+
+A board file sets the pins of the first port listed for its board. For another port, set the two pins in
+your device file:
+
+```yaml
+substitutions:
+  stove_uart_tx_pin: GPIO22
+  stove_uart_rx_pin: GPIO19
+```
+
+## Power from the stove
+
+USB is the simple way, and the only one tested. To power the board from the stove, put a step-down converter
+from the 25 V wire to the board's 5 V input, rated for at least 30 V in. **Never power the board from USB
+and from the stove at the same time.**

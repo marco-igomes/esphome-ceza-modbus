@@ -16,5 +16,3 @@ esp32:
   board: esp32dev
   framework:
     type: esp-idf
-    advanced:
-      minimum_chip_revision: '1.0' # a build for a newer revision does not start on an older chip

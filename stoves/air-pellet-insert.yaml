@@ -1,8 +1,9 @@
 # An air pellet insert (9 kW, no water circuit) as Home Assistant entities: its readings, its controls and one
 # thermostat.
 #
-# Each entity names the Ceza code it reads or sends, and the manual's menu name where it has one. Another stove
-# model is another file like this one: its own entities, over the same two packages and a table from tables/.
+# Each entity names the Ceza code it reads or sends, and the menu name of the stove's manual where it has one.
+# Another kind of stove is another file like this one: its own entities, over the same two packages and a table
+# from tables/.
 # The "Dump stove statuses" button logs every code of the table with the value this stove holds.
 #
 # Configures:
