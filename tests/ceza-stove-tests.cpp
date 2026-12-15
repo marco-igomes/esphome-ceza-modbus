@@ -57,6 +57,8 @@ static std::string clear_alarm_and_start(SimulatedBench &bench) {
 // The F000 register with the stove's power bit (bit 0) cleared, so a start writes it.
 constexpr uint16_t POWER_REGISTER = 0x0007;
 constexpr uint16_t POWER_BIT = 1;
+// The D009 register, an input register.
+constexpr uint16_t STATE_REGISTER = 0x0013;
 
 // The F000 writes that set the power bit, from the frame with this index on.
 static size_t start_writes(const SimulatedBench &bench, size_t first_index = 0) {

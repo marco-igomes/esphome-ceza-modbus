@@ -18,16 +18,17 @@
 //     the last one of the same code that the bus took; a stop is never limited
 //   - the board starts the stove only through F000 = 1 (send_start, or send_command),
 //     send_clear_alarm_and_start or a chrono program. The stove's own logic can relight it too: eco stop
-//     (F004) going off relit it (seen live 2026-12-14), and chrono programs, with no limit from the board
+//     (F004) going off relit it (seen live), and chrono programs likely do (not seen live), with no limit from
+//     the board
 //   - send_command_pair writes only whole numeric holding registers, never F000 or D012
 //   - F000 = 1 is refused while an alarm is present or unread, whoever sends it
 //   - D012 = 0 goes out only through send_clear_alarm_and_start; its start follows only a confirmed clear, and
 //     any F000 command asked for before that cancels it
-//   - a motor run starts only with the stove off and no motor run on, and its stop is sent only while that run
-//     is on
+//   - a motor run starts only with the stove off, no motor run on and no motor-run start unfinished; its stop
+//     is sent while that run is on, or while its own start is unfinished with the stove off
 //   - every write is refused while the controller firmware (D002) is unread, or not one the table was measured
 //     on unless allow_unknown_firmware is set
-//   - a command that needs a state the stove has not reported yet (D002, D006, D009, D012) is not sent
+//   - a command that needs a state the stove has not reported yet (D002, D006, D009, D012, D100) is not sent
 #pragma once
 
 #include <algorithm>
@@ -102,8 +103,8 @@ enum class CommandResult {
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor run starts only with the stove off
-  MOTOR_RUN_ON,      // not sent: a motor run starts only while no other motor run is on
-  STATE_UNKNOWN,     // not sent: a state the command needs (D002, D006, D009) is not read yet
+  MOTOR_RUN_ON,      // not sent: a motor run starts only while no motor run is on or starting
+  STATE_UNKNOWN,     // not sent: a state the command needs (D002, D006, D009, D100) is not read yet
   CANCELLED,         // not sent: the start after a clear, cancelled by a later F000 command
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
@@ -247,8 +248,8 @@ class Stove {
   uint32_t confirmation_timeout_ms = 10000;
   // A start-type command of one code is refused for this long after the last one was sent.
   uint32_t start_rate_limit_ms = 30000;
-  // At the end of pellet loading the feeder bit (D100) goes off up to this long before the logic state leaves
-  // the motor run (seen: 1.3 s).
+  // Burner cleaning shows off for this long after the feeder bit (D100) went off in a motor run: at the end
+  // of pellet loading that bit can go off before the logic state leaves the run (seen live once: 1.3 s).
   uint32_t feeder_off_before_motor_run_end_ms = 5000;
   // When true, writes go out whatever the controller's firmware code (D002) reads.
   bool allow_unknown_firmware = false;
@@ -315,9 +316,9 @@ class Stove {
   // is_motor_run_on as the switches show it at `now_ms`. In a motor run in which the feeder bit (D100) was on,
   // burner cleaning shows on only once that bit has been off for feeder_off_before_motor_run_end_ms.
   bool is_motor_run_shown_on(const std::string &code, uint32_t now_ms) const {
-    const bool is_pellet_loading_ending =
-        has_seen_pellet_loading_ && now_ms - pellet_loading_seen_ms_ < feeder_off_before_motor_run_end_ms;
-    if (code == codes::BURNER_CLEANING && is_pellet_loading_ending) {
+    const bool is_in_wait_after_pellet_loading =
+        has_seen_pellet_loading_ && now_ms - pellet_loading_last_seen_ms_ < feeder_off_before_motor_run_end_ms;
+    if (code == codes::BURNER_CLEANING && is_in_wait_after_pellet_loading) {
       return false;
     }
     return is_motor_run_on(code);
@@ -429,10 +430,13 @@ class Stove {
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
     bus_.writes_blocked = !allow_unknown_firmware && !is_firmware_measured();
+    // An unread logic state keeps the wait: the run may still go on
+    const bool has_left_motor_run =
+        has_value(codes::LOGIC_STATE) && get_number(codes::LOGIC_STATE) != stove_profile().motor_run_logic_state;
     if (is_motor_run_on(codes::PELLET_LOADING)) {
       has_seen_pellet_loading_ = true;
-      pellet_loading_seen_ms_ = now_ms;
-    } else if (get_number(codes::LOGIC_STATE) != stove_profile().motor_run_logic_state) {
+      pellet_loading_last_seen_ms_ = now_ms;
+    } else if (has_left_motor_run) {
       has_seen_pellet_loading_ = false;
     }
     // A command still waiting when the link comes back must not confirm late, nor start the stove after a clear
@@ -554,9 +558,23 @@ class Stove {
   // True when the stove reports what a function 0x42 or 0x43 command asked for.
   bool is_confirmed(const Command &command) const {
     if (is_motor_run_code(command.code)) {
-      return has_value(codes::LOGIC_STATE) && is_motor_run_on(command.code) == (command.value != 0.0f);
+      const bool is_start = command.value != 0.0f;
+      // Until its start ends, a stop's "off" can be a read from before the stove got the start
+      if (!is_start && is_motor_run_start_unfinished(command.code)) {
+        return false;
+      }
+      return has_value(codes::LOGIC_STATE) && is_motor_run_on(command.code) == is_start;
     }
     return has_value(command.code.c_str()) && get_number(command.code.c_str()) == command.value;
+  }
+
+  // True while a start of the motor run `code` is on the bus or waits for the stove to show it.
+  bool is_motor_run_start_unfinished(const std::string &code) const {
+    const auto is_start_of_code = [&code](const Command &command) {
+      return command.code == code && command.value != 0.0f;
+    };
+    return std::any_of(motor_run_starts_on_bus_.begin(), motor_run_starts_on_bus_.end(), is_start_of_code) ||
+           std::any_of(waiting_for_confirmation_.begin(), waiting_for_confirmation_.end(), is_start_of_code);
   }
 
   // True when the row's registers hold `raw` and no write to them waits: a value queued behind another is not
@@ -691,8 +709,9 @@ class Stove {
     return mark_sent_if(bus_.clear_alarm(command.at_ms, on_done), command);
   }
 
-  // A run starts only with the stove off; its stop is sent only while that run is on. Nothing is sent while
-  // the state that decides it is unread.
+  // A run starts only with the stove off, no motor run on and no motor-run start unfinished. Its stop is sent
+  // while that run is on, or while its own start is unfinished with the stove off. Nothing is sent while a value
+  // that decides it is unread.
   bool send_motor_run(uint8_t group, const Command &command) {
     const bool is_start = command.value != 0.0f;
     if (is_start && !has_value(codes::STATE)) {
@@ -701,22 +720,40 @@ class Stove {
     if (is_start && get_number(codes::STATE) != stove_profile().state_off) {
       return report(command, CommandResult::STOVE_NOT_OFF);
     }
-    // The stove keeps a second run's request and starts it when the first ends.
     if (is_start && !has_value(codes::LOGIC_STATE)) {
       return report(command, CommandResult::STATE_UNKNOWN);
     }
-    if (is_start && get_number(codes::LOGIC_STATE) == stove_profile().motor_run_logic_state) {
+    // The stove keeps a second run's request and starts it when the first ends. A start the last read does not
+    // show yet counts as a run on.
+    const bool is_motor_run_shown = get_number(codes::LOGIC_STATE) == stove_profile().motor_run_logic_state;
+    const bool is_motor_run_starting = is_motor_run_start_unfinished(codes::PELLET_LOADING) ||
+                                       is_motor_run_start_unfinished(codes::BURNER_CLEANING);
+    if (is_start && (is_motor_run_shown || is_motor_run_starting)) {
       return report(command, CommandResult::MOTOR_RUN_ON);
     }
     if (!is_start && !is_motor_run_read()) {
       return report(command, CommandResult::STATE_UNKNOWN);
     }
-    if (!is_start && !is_motor_run_on(command.code)) {
+    // A stop asked for before a read showed its start still goes out, never to a stove that is not off
+    const bool is_stove_off = get_number(codes::STATE) == stove_profile().state_off;
+    const bool is_own_start_unfinished = is_motor_run_start_unfinished(command.code);
+    const bool is_stop_due = is_motor_run_on(command.code) || (is_own_start_unfinished && is_stove_off);
+    if (!is_start && !is_stop_due) {
       return report(command, CommandResult::ALREADY_SET);
     }
-    const bool is_taken = bus_.run_motor(group, is_start, command.at_ms, [this, command](WriteResult result) {
+    const WriteHandler on_done = [this, command, is_start](WriteResult result) {
+      if (is_start) {
+        motor_run_starts_on_bus_.erase(
+            std::remove_if(motor_run_starts_on_bus_.begin(), motor_run_starts_on_bus_.end(),
+                           [&command](const Command &start) { return start.code == command.code; }),
+            motor_run_starts_on_bus_.end());
+      }
       wait_for_confirmation(command, result);
-    });
+    };
+    const bool is_taken = bus_.run_motor(group, is_start, command.at_ms, on_done);
+    if (is_taken && is_start) {
+      motor_run_starts_on_bus_.push_back(command);
+    }
     return mark_sent_if(is_taken, command);
   }
 
@@ -807,13 +844,16 @@ class Stove {
   uint32_t now_ms_ = 0;
   // Commands sent with function 0x42 or 0x43 that the stove answered and has not reported yet.
   std::vector<Command> waiting_for_confirmation_;
+  // Motor-run starts the bus took and has not answered or dropped yet.
+  std::vector<Command> motor_run_starts_on_bus_;
   // When each code's last start-type command was sent.
   std::vector<std::pair<std::string, uint32_t>> last_starts_;
   // F000 commands asked for since boot, sent or not.
   uint32_t power_command_count_ = 0;
-  // True while the motor run in which the feeder bit (D100) was last on goes on; when that bit was last on.
+  // True from pellet loading until a read shows the logic state left the motor run, and when the feeder bit
+  // (D100) was last on in it.
   bool has_seen_pellet_loading_ = false;
-  uint32_t pellet_loading_seen_ms_ = 0;
+  uint32_t pellet_loading_last_seen_ms_ = 0;
 };
 
 // STATES
@@ -946,4 +986,3 @@ inline std::string alarm_to_string(int alarm) {
 }
 
 }  // namespace ceza_modbus
-

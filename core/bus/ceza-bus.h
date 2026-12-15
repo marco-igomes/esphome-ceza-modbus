@@ -100,17 +100,9 @@ struct BoardInfo {
   std::array<uint8_t, 4> ip_address = {0, 0, 0, 0};
   std::string ssid;
   int16_t signal_dbm = 0;
-  // Unix timestamp shifted to local time; 0 while the clock is not set.
+  // Unix timestamp shifted to local time; 0 while the board has no time.
   uint32_t local_time = 0;
 };
-
-// A BoardInfo local_time as "2026-12-14 23:14:36".
-inline std::string format_local_time(uint32_t local_time) {
-  const std::time_t time = local_time;
-  char text[20];
-  std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", std::gmtime(&time));
-  return text;
-}
 
 enum class AnswerStatus {
   ANSWERED,
@@ -141,19 +133,18 @@ class Bus {
   std::function<void(const Frame &)> transmit;
   // Called after every exchange, for logging: the request, how it ended and the answer.
   std::function<void(const Frame &request, AnswerStatus status, const Frame &answer)> on_exchange;
-  // Called once per clock write when it ends: "stove clock set to <local time>" with is_set true when the stove
-  // confirmed it, else "stove clock not set to <local time>: <why>".
-  std::function<void(bool is_set, const std::string &text)> on_clock_result;
+  // Called once per clock write when it ends: "clock write <local time> confirmed" with is_confirmed true when
+  // the stove confirmed it, else "clock write <local time> not confirmed: <why>".
+  std::function<void(bool is_confirmed, const std::string &text)> on_clock_result;
   // Called with the profile's stove_clock_registers as text, from the first poll that read them after a clock
-  // write the stove confirmed.
+  // write the stove confirmed, with the link up in between.
   std::function<void(const std::string &text)> on_stove_clock_read;
 
   // When true no write, command or board info is ever sent: the master only reads.
   bool read_only = false;
   // When true the board info and the clock are sent to the stove.
   bool sends_board_info = false;
-  // While true no write, command or board info is taken. The stove layer (Stove::loop) sets it while the
-  // controller firmware (D002) is unread, or not one the table was measured on.
+  // While true no write, command or board info is taken. Set by the layer above this one.
   bool writes_blocked = false;
 
   // A valid answer must be complete this long after the request.
@@ -245,7 +236,7 @@ class Bus {
     return false;
   }
 
-  // The six chrono programs. False until they were read.
+  // The six chrono programs. False until read, after a link loss, and once not read for stale_block_ms.
   bool read_chrono_programs(ChronoPrograms &programs) const {
     if (!has_chrono_) {
       return false;
@@ -325,7 +316,7 @@ class Bus {
     return true;
   }
 
-  // Starts or stops a motor run: `group` is command_groups::PELLET_LOADING or FUMES_EXTRACTOR. CONFIRMED when
+  // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED when
   // the stove answers, with any 0x43 answer: it answers "pellet loading off" with the short one.
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
@@ -624,6 +615,8 @@ class Bus {
       return;
     }
     has_answer_ = false;
+    has_chrono_ = false;
+    is_stove_clock_read_due_ = false;
     for (BlockImage &block : blocks_) {
       block.is_read = false;
     }
@@ -691,13 +684,17 @@ class Bus {
     return request;
   }
 
-  // Marks unread every block whose last good read is older than stale_block_ms.
+  // Marks unread every block, and the chrono programs, whose last good read is older than stale_block_ms.
   void expire_stale_blocks(uint32_t now_ms) {
     for (BlockImage &block : blocks_) {
       if (block.is_read && now_ms - block.read_ms >= stale_block_ms) {
         block.is_read = false;
         data_version_ += 1;
       }
+    }
+    if (has_chrono_ && now_ms - chrono_read_ms_ >= stale_block_ms) {
+      has_chrono_ = false;
+      data_version_ += 1;
     }
   }
 
@@ -728,6 +725,7 @@ class Bus {
     if (status != AnswerStatus::ANSWERED || !parse_chrono_answer(answer, profile_.address, programs)) {
       return false;
     }
+    chrono_read_ms_ = now_ms_;
     if (!has_chrono_ || !(programs == chrono_)) {
       chrono_ = programs;
       has_chrono_ = true;
@@ -797,7 +795,7 @@ class Bus {
   // BOARD INFO
 
   // Queues the board info in the order a Ceza Wi-Fi board sends it: IP address, Wi-Fi name, signal, clock,
-  // state. Waits for Wi-Fi; leaves the clock out while it is not set, and then sends it alone once it is set.
+  // state. Waits for Wi-Fi; leaves the clock out while the board has no time, and sends it alone once it has one.
   void queue_board_info_when_due(uint32_t now_ms) {
     const bool is_interval_over = has_sent_board_info_ && now_ms - board_info_sent_ms_ >= board_info_interval_ms;
     if (is_interval_over) {
@@ -847,8 +845,9 @@ class Bus {
     clock.is_write = true;
     clock.on_done = [this, local_time](AnswerStatus status, const Frame &answer) {
       is_clock_confirmed = status == AnswerStatus::ANSWERED && is_set_clock_answer(answer, profile_.address);
+      // The register line follows only the last clock write, and only when the stove confirmed it
+      is_stove_clock_read_due_ = is_clock_confirmed;
       if (is_clock_confirmed) {
-        is_stove_clock_read_due_ = true;
         report_clock(true, local_time, "");
       } else if (status == AnswerStatus::ANSWERED) {
         report_clock(false, local_time, "wrong answer " + to_hex_text(answer));
@@ -858,20 +857,27 @@ class Bus {
         report_clock(false, local_time, "no answer");
       }
     };
-    clock.on_dropped = [this, local_time](WriteResult) { report_clock(false, local_time, "not sent"); };
+    clock.on_dropped = [this, local_time](WriteResult) {
+      is_stove_clock_read_due_ = false;
+      report_clock(false, local_time, "not sent");
+    };
     urgent_.push_back(std::move(clock));
   }
 
-  void report_clock(bool is_set, uint32_t local_time, const std::string &why) {
+  void report_clock(bool is_confirmed, uint32_t local_time, const std::string &why) {
     if (!on_clock_result) {
       return;
     }
-    const std::string time = format_local_time(local_time);
-    on_clock_result(is_set, is_set ? "stove clock set to " + time : "stove clock not set to " + time + ": " + why);
+    // local_time as "YYYY-MM-DD hh:mm:ss"
+    const std::time_t time = local_time;
+    char time_text[20];
+    std::strftime(time_text, sizeof(time_text), "%Y-%m-%d %H:%M:%S", std::gmtime(&time));
+    const std::string write = std::string("clock write ") + time_text;
+    on_clock_result(is_confirmed, is_confirmed ? write + " confirmed" : write + " not confirmed: " + why);
   }
 
-  // After a clock write the stove confirmed: reports the stove clock registers from the first read of `block`
-  // that holds them all.
+  // After a clock write the stove confirmed, while the link stayed up: reports the stove clock registers from the
+  // first read of `block` that holds them all.
   void report_stove_clock_when_due(const RegisterBlock &block, const std::vector<uint16_t> &values) {
     const RegisterBlock &clock = profile_.stove_clock_registers;
     const bool holds_clock = clock.count != 0 && clock.kind == block.kind &&
@@ -887,9 +893,9 @@ class Bus {
     std::string text = clock.kind == RegisterKind::INPUT_REGISTER ? "input" : "holding";
     text += " registers polled after the clock write:";
     for (uint16_t offset = 0; offset < clock.count; offset++) {
-      const uint16_t address = static_cast<uint16_t>(clock.first_register + offset);
+      const unsigned address = clock.first_register + offset;
       const unsigned value = values[address - block.first_register];
-      char item[32];
+      char item[48];
       std::snprintf(item, sizeof(item), "%s 0x%04X=%u (0x%04X)", offset == 0 ? "" : ",", address, value, value);
       text += item;
     }
@@ -903,9 +909,9 @@ class Bus {
   // The bytes of a frame as "01 43 80 11".
   static std::string to_hex_text(const Frame &frame) {
     std::string text;
-    char byte_text[4];
+    char byte_text[8];
     for (size_t index = 0; index < frame.size(); index++) {
-      std::snprintf(byte_text, sizeof(byte_text), index == 0 ? "%02X" : " %02X", frame[index]);
+      std::snprintf(byte_text, sizeof(byte_text), index == 0 ? "%02X" : " %02X", static_cast<unsigned>(frame[index]));
       text += byte_text;
     }
     return text;
@@ -924,6 +930,7 @@ class Bus {
   std::vector<std::vector<RegisterLimits>> limits_;
   ChronoPrograms chrono_;
   bool has_chrono_ = false;
+  uint32_t chrono_read_ms_ = 0;
   uint32_t data_version_ = 0;
   uint8_t last_exception_code_ = 0;
   bool is_after_failed_request_ = false;
@@ -955,7 +962,8 @@ class Bus {
   uint32_t board_info_sent_ms_ = 0;
   // True when the last board info went without the clock.
   bool is_clock_left_out_ = false;
-  // True from a confirmed clock write until the stove clock registers are reported.
+  // True from a confirmed clock write until the stove clock registers are reported, the next clock write ends
+  // unconfirmed or the link goes down.
   bool is_stove_clock_read_due_ = false;
 };
 
