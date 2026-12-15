@@ -131,6 +131,27 @@ TEST(off_and_target_in_one_change_write_the_stop_first) {
   CHECK(stop_write < target_write);
 }
 
+TEST(off_is_sent_while_the_input_registers_are_stale_and_a_target_with_it_is_not) {
+  SimulatedBench bench;
+  load(bench, "poll-round-on.txt");
+  bench.run_until_ready();
+  // The firmware code (D002) is an input register: its block goes stale; the holding registers still answer
+  bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
+  bench.run(bench.bus.stale_block_ms + 500);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.stove.has_value(codes::FIRMWARE));
+  ClimateChange change;
+  change.is_off = true;
+  change.target_temperature = 25.0f;
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E001=25 not sent: the stove's state is not read yet");
+  CHECK_TEXT(bench.result(1), "F000=0 confirmed");
+  CHECK(first_write_to(bench, POWER_REGISTER) < bench.sent.size());
+  CHECK_EQUAL(first_write_to(bench, TARGET_REGISTER), bench.sent.size());
+  CHECK_EQUAL(bench.wire.holding[POWER_REGISTER] & 1u, 0u);
+}
+
 TEST(a_preset_outside_the_stove_limits_sends_no_manual_mode) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");

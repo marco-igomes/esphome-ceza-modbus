@@ -223,6 +223,21 @@ class Bus {
     return false;
   }
 
+  // Like read_register, but a stale block still gives the last value it held. False when no poll block holds
+  // the register, or its block was not read since the link came up.
+  bool read_register_since_link_up(RegisterKind kind, uint16_t address, uint16_t &value) const {
+    for (size_t index = 0; index < blocks_.size(); index++) {
+      const RegisterBlock &block = profile_.poll_blocks[index];
+      const bool is_inside = block.kind == kind && address >= block.first_register &&
+                             address < block.first_register + block.count;
+      if (is_inside && blocks_[index].is_read_since_link_up) {
+        value = blocks_[index].values[address - block.first_register];
+        return true;
+      }
+    }
+    return false;
+  }
+
   // The limits the stove gave for a holding register. False when it gave none yet.
   bool read_limits(uint16_t address, RegisterLimits &limits) const {
     for (size_t index = 0; index < limits_.size(); index++) {
@@ -445,6 +460,8 @@ class Bus {
     std::vector<uint16_t> values;
     bool is_read = false;
     uint32_t read_ms = 0;
+    // True from the first good read after the link came up until the link goes down: also while stale.
+    bool is_read_since_link_up = false;
   };
 
   static WriteResult to_write_result(AnswerStatus status) {
@@ -619,6 +636,7 @@ class Bus {
     is_stove_clock_read_due_ = false;
     for (BlockImage &block : blocks_) {
       block.is_read = false;
+      block.is_read_since_link_up = false;
     }
     polls_.clear();
     std::deque<Request> dropped;
@@ -674,6 +692,7 @@ class Bus {
       }
       BlockImage &image = blocks_[index];
       image.read_ms = now_ms_;
+      image.is_read_since_link_up = true;
       if (!image.is_read || image.values != values) {
         image.values = std::move(values);
         image.is_read = true;

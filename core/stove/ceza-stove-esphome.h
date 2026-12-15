@@ -261,7 +261,8 @@ inline bool send_command_pair(const char *first_code, const char *second_code, f
   return stove().send_command_pair(first_code, second_code, value, esphome::millis(), source);
 }
 
-// Starts the stove; refused while an alarm is present or unread (Stove::send_start).
+// Starts the stove; refused while an alarm is present or unread, or a motor run is on or starting
+// (Stove::send_start).
 inline bool send_start(const char *source) { return stove().send_start(esphome::millis(), source); }
 
 // Clears the alarm, then starts the stove (Stove::send_clear_alarm_and_start).

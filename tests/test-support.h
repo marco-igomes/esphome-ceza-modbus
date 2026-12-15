@@ -377,6 +377,13 @@ template<typename StandIn> struct Bench {
     }
   }
 
+  // Moves the clock on by `duration_ms` at once, such as the 49.7 days until the 32-bit millisecond clock reads
+  // the same again. The answers on their way are lost.
+  void jump(uint32_t duration_ms) {
+    now_ms += duration_ms;
+    arriving_.clear();
+  }
+
   // Runs until every poll block was read and the limits asked for. Ends the test when that takes too long.
   void run_until_ready() {
     for (int steps = 0; steps < 2000 && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {

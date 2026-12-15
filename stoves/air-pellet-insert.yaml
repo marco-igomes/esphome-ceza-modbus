@@ -433,7 +433,8 @@ select:
 # On/off settings
 switch:
   # F000: starts and stops the stove. With an alarm present "on" sends nothing: "Clear alarm and start" clears
-  # the alarm and starts the stove. "off" during ignition takes effect only once the ignition ends, 6 to 9 min
+  # the alarm and starts the stove. "on" sends nothing either while pellet loading or burner cleaning is on or
+  # starting. "off" during ignition takes effect only once the ignition ends, 6 to 9 min
   # later; D009 reads extinguishing from the stop on (seen live).
   - platform: template
     id: device_switch_stove
@@ -480,7 +481,8 @@ switch:
 
   # D100: the manual's "CApe". Runs the pellet feeder to fill its channel after it ran empty, so the next
   # ignition does not fail. Only for a stove that is off: "on" is not sent otherwise, nor while either run is
-  # on or starting; "off" only while it runs or its "on" waits for the stove to show it.
+  # on or starting, nor while F000 reads 1, a stove start of the board waits or one went out in the last 30 s;
+  # "off" only while it runs or its "on" waits for the stove to show it.
   # While it loads, the stove runs the fumes extractor too. Shows the run: logic state 10 with the feeder bit
   # (D100) on. The stove did not end it within 124 s; it ended on "off" (seen live).
   - platform: template
@@ -495,12 +497,13 @@ switch:
       - lambda: 'ceza_modbus::send_off("D100", "switch Pellet loading");'
 
   # D104: the manual's "liMp". Runs the fumes extractor to clean the burn pot. Only for a stove that is off: "on"
-  # is not sent otherwise, nor while either run is on or starting; "off" only while it runs or its "on" waits for
+  # is not sent otherwise, nor while either run is on or starting, nor while F000 reads 1, a stove start of the
+  # board waits or one went out in the last 30 s; "off" only while it runs or its "on" waits for
   # the stove to show it. Shows the run: logic state 10 with the feeder bit (D100) off; after pellet loading, only
   # once that bit has read off for 5 s, as the stove can turn it off before it leaves logic state 10
-  # (Stove::feeder_off_before_motor_run_end_ms).
-  # The stove did not end it within 11 min (seen live). A stove start during it ends it and runs a
-  # normal ignition (seen live).
+  # (Stove::feeder_off_before_motor_run_end_ms); the same while a pellet loading "on" of the board waits for the
+  # stove to show it, and for 5 s after.
+  # The stove did not end it within 11 min (seen live). A stove start is not sent during it.
   - platform: template
     id: device_switch_burner_cleaning
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -513,7 +516,8 @@ switch:
       - lambda: 'ceza_modbus::send_off("D104", "switch Burner cleaning");'
 
 # "Clear alarm and start": D012 = 0 clears the alarm, then F000 = 1 once the stove confirmed the clear; a Stove
-# command in between cancels that start. With no alarm it only starts. On firmware 480611_06 the stove keeps
+# command in between cancels that start. With no alarm it only starts. It sends nothing while pellet loading or
+# burner cleaning is on or starting. On firmware 480611_06 the stove keeps
 # F000 = 1 during the alarm and relights by itself after the clear (seen live): the F000 = 1 then ends "confirmed:
 # already set" and writes nothing. On a stove that does not relight, whether this button starts it is not seen live.
 # D005 (hours since the last service) = 0 resets the service time: the step after a service. The operating
@@ -541,7 +545,8 @@ button:
 # One climate entity over the controls above, for a thermostat card. Non-optimistic: it displays only values
 # read from the stove. It has no unknown state: while disconnected it keeps the last values, like the switches;
 # after a reboot of this board it shows "off" until the stove is read.
-#   modes    off (F000 = 0), heat (F000 = 1, sent by send_start: nothing while an alarm is present).
+#   modes    off (F000 = 0), heat (F000 = 1, sent by send_start: nothing while an alarm is present, or pellet
+#            loading or burner cleaning is on or starting).
 #   presets  none: the stove follows the target (automatic, F001 = 1). PL1 to PL5: manual at that power level
 #            (E600, then F001 = 0).
 #   target   E001. Never changes the mode or the preset.
