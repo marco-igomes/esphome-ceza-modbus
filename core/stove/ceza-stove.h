@@ -149,7 +149,7 @@ inline const char *command_result_to_string(CommandResult result) {
     case CommandResult::STOVE_NOT_OFF:
       return "not sent: the stove is not off";
     case CommandResult::MOTOR_RUN_ON:
-      return "not sent: a manual run is on";
+      return "not sent: pellet loading or burner cleaning is on";
     case CommandResult::STATE_UNKNOWN:
       return "not sent: the stove's state is not read yet";
     case CommandResult::CANCELLED:
@@ -946,3 +946,4 @@ inline std::string alarm_to_string(int alarm) {
 }
 
 }  // namespace ceza_modbus
+
