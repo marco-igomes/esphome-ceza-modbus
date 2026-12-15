@@ -23,7 +23,8 @@
 //   - F000 = 1 is refused while an alarm is present or unread, whoever sends it
 //   - D012 = 0 goes out only through send_clear_alarm_and_start; its start follows only a confirmed clear, and
 //     any F000 command asked for before that cancels it
-//   - a motor run starts only with the stove off, and its stop is sent only while that run is on
+//   - a motor run starts only with the stove off and no motor run on, and its stop is sent only while that run
+//     is on
 //   - every write is refused while the controller firmware (D002) is unread, or not one the table was measured
 //     on unless allow_unknown_firmware is set
 //   - a command that needs a state the stove has not reported yet (D002, D006, D009, D012) is not sent
@@ -102,7 +103,7 @@ enum class CommandResult {
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor run starts only with the stove off
   MOTOR_RUN_ON,      // not sent: a motor run starts only while no other motor run is on
-  STATE_UNKNOWN,    // not sent: a state the command needs (D002, D006, D009) is not read yet
+  STATE_UNKNOWN,     // not sent: a state the command needs (D002, D006, D009) is not read yet
   CANCELLED,         // not sent: the start after a clear, cancelled by a later F000 command
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
@@ -246,6 +247,9 @@ class Stove {
   uint32_t confirmation_timeout_ms = 10000;
   // A start-type command of one code is refused for this long after the last one was sent.
   uint32_t start_rate_limit_ms = 30000;
+  // At the end of pellet loading the feeder bit (D100) goes off up to this long before the logic state leaves
+  // the motor run (seen: 1.3 s).
+  uint32_t feeder_off_before_motor_run_end_ms = 5000;
   // When true, writes go out whatever the controller's firmware code (D002) reads.
   bool allow_unknown_firmware = false;
 
@@ -306,6 +310,17 @@ class Stove {
       return is_motor_run && is_feeder_on;
     }
     return is_motor_run && !is_feeder_on;
+  }
+
+  // is_motor_run_on as the switches show it at `now_ms`. In a motor run in which the feeder bit (D100) was on,
+  // burner cleaning shows on only once that bit has been off for feeder_off_before_motor_run_end_ms.
+  bool is_motor_run_shown_on(const std::string &code, uint32_t now_ms) const {
+    const bool is_pellet_loading_ending =
+        has_seen_pellet_loading_ && now_ms - pellet_loading_seen_ms_ < feeder_off_before_motor_run_end_ms;
+    if (code == codes::BURNER_CLEANING && is_pellet_loading_ending) {
+      return false;
+    }
+    return is_motor_run_on(code);
   }
 
   // True once both values is_motor_run_on reads were read: the logic state (D006) and the feeder bit (D100).
@@ -410,10 +425,16 @@ class Stove {
 
   // To call every few milliseconds: ends the commands the stove reported, and those it did not report in time or
   // before the link went down; blocks the bus's writes while the controller firmware is not one the table was
-  // measured on.
+  // measured on; notes when pellet loading was last seen, for is_motor_run_shown_on.
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
     bus_.writes_blocked = !allow_unknown_firmware && !is_firmware_measured();
+    if (is_motor_run_on(codes::PELLET_LOADING)) {
+      has_seen_pellet_loading_ = true;
+      pellet_loading_seen_ms_ = now_ms;
+    } else if (get_number(codes::LOGIC_STATE) != stove_profile().motor_run_logic_state) {
+      has_seen_pellet_loading_ = false;
+    }
     // A command still waiting when the link comes back must not confirm late, nor start the stove after a clear
     const bool is_link_down = !bus_.is_connected(now_ms);
     for (auto waiting = waiting_for_confirmation_.begin(); waiting != waiting_for_confirmation_.end();) {
@@ -790,6 +811,9 @@ class Stove {
   std::vector<std::pair<std::string, uint32_t>> last_starts_;
   // F000 commands asked for since boot, sent or not.
   uint32_t power_command_count_ = 0;
+  // True while the motor run in which the feeder bit (D100) was last on goes on; when that bit was last on.
+  bool has_seen_pellet_loading_ = false;
+  uint32_t pellet_loading_seen_ms_ = 0;
 };
 
 // STATES

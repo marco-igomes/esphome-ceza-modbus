@@ -780,8 +780,8 @@ TEST(the_stove_clock_registers_are_logged_from_the_first_poll_after_a_confirmed_
   CHECK_EQUAL(log.lines.size(), 2u);
   CHECK_TEXT(log.lines[0], "INFO stove clock set to " + EXAMPLE_LOCAL_TIME);
   CHECK_TEXT(log.lines[1], "INFO input registers polled after the clock write: 0x006E=0 (0x0000), 0x006F=64 (0x0040), "
-                           "0x0070=36 (0x0024), 0x0071=14 (0x000E), 0x0072=1159 (0x0487); "
-                           "likely the stove clock: 0x0070 seconds, 0x0071 minutes");
+                           "0x0070=36 (0x0024), 0x0071=14 (0x000E), 0x0072=1159 (0x0487); " +
+                               std::string(bus_profile().stove_clock_note));
   // Once per clock write, not at every poll
   bench.run(3000);
   CHECK_EQUAL(log.lines.size(), 2u);

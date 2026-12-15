@@ -120,7 +120,9 @@ What ran on a real stove: [What is tested](docs/tested.md).
 - No automatic stop on any fault. The board is passive by design.
 - Switches, the select and the thermostat keep their last state while the stove is not reached: ESPHome cannot
   show them as unknown.
-- One stove per board. The clock the board sends the stove comes only from Home Assistant's time.
+- One stove per board. The clock the board sends the stove comes only from Home Assistant's time. The stove
+  confirms it, but the date and time on its panel do not follow it (seen live 2026-12-14): set them on the
+  panel.
 - ESP-IDF framework only. ESPHome 2026.11.3 or newer.
 - Serial settings are fixed: 19200 baud, 8N1.
 

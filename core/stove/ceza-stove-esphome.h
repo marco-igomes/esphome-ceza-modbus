@@ -5,7 +5,9 @@
 // Every send_ takes a source, the entity or path that asked, for the log.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -30,7 +32,7 @@ constexpr uint32_t REFRESH_INTERVAL_MS = 1000;
 
 // The singleton stove of this board.
 inline Stove &stove() {
-  static Stove instance(bus(), code_table(), stove_profile());
+  static Stove instance(bus(), code_table());
   return instance;
 }
 
@@ -70,7 +72,7 @@ inline void load_on_time() {
   nvs_close(storage);
 }
 
-// Initialises the stove at boot: loads the persisted on time, logs every command sent and every result with its
+// Initialises the stove at boot: loads the persisted on time, logs every command taken and every result with its
 // source, and hands each result to `publish_result`, such as a text sensor's publish_state.
 inline void setup_stove(bool allow_unknown_firmware, std::function<void(const std::string &)> publish_result) {
   stove().allow_unknown_firmware = allow_unknown_firmware;
@@ -89,7 +91,7 @@ inline void setup_stove(bool allow_unknown_firmware, std::function<void(const st
 
 // LOG STOVE VALUES
 
-// Where the running "Log stove values" is: the next row, or the table's row count when it does not run.
+// The next row "Log stove values" logs; past the table's last row while it does not run.
 inline size_t &next_logged_row() {
   static size_t next_row = SIZE_MAX;
   return next_row;
@@ -114,6 +116,10 @@ inline void log_values_page() {
   const size_t end_row = std::min(next_row + VALUES_PER_LOG_PAGE, table.row_count);
   for (size_t index = next_row; index < end_row; index++) {
     const CodeRow &row = table.rows[index];
+    if (is_private_row(bus_profile(), row)) {
+      ESP_LOGI(STOVE_TAG, "value %s not logged: private", row.code);
+      continue;
+    }
     const std::string value = stove().has_value(row.code) ? stove().get_string(row.code) : std::string("not read");
     RegisterLimits limits;
     const bool has_limits = row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER &&
@@ -153,41 +159,18 @@ inline void loop_stove() {
   }
 }
 
-// True when the stove file's entities should update now: a command ended, or a value read from the stove
-// changed and REFRESH_INTERVAL_MS passed since the last refresh.
+// True when the stove file's entities should update now (EntityRefresh::is_due).
 inline bool is_refresh_due() {
-  static uint32_t shown_data_version = 0;
-  static uint32_t shown_command_result_count = 0;
-  static uint32_t refreshed_ms = 0;
-  const uint32_t now_ms = esphome::millis();
-  const uint32_t data_version = bus().data_version();
-  const uint32_t command_result_count = stove().command_result_count;
-  const bool has_new_data = data_version != shown_data_version;
-  const bool has_new_command_result = command_result_count != shown_command_result_count;
-  const bool is_interval_over = now_ms - refreshed_ms >= REFRESH_INTERVAL_MS;
-  if (!has_new_command_result && !(has_new_data && is_interval_over)) {
-    return false;
-  }
-  shown_data_version = data_version;
-  shown_command_result_count = command_result_count;
-  refreshed_ms = now_ms;
-  return true;
+  static EntityRefresh refresh = {REFRESH_INTERVAL_MS};
+  return refresh.is_due(bus().data_version(), stove().command_result_count, esphome::millis());
 }
 
 // ON TIME
 
-// Records the stove turning on or off in the current on time, and persists it. `timestamp` is the board's
-// clock as a Unix timestamp, 0 while it is not set. Records nothing with no clock, while disconnected, or while
-// the stove's state is unread or a value the profile does not name.
+// Records the stove turning on or off in the current on time (ceza_modbus::update_on_time), and persists it.
+// `timestamp` is the board's clock as a Unix timestamp, 0 while it is not set.
 inline void update_on_time(uint32_t timestamp) {
-  if (timestamp == 0 || !is_connected() || !stove().has_value(codes::STATE)) {
-    return;
-  }
-  const int state = static_cast<int>(stove().get_number(codes::STATE));
-  if (!is_known_state(state)) {
-    return;
-  }
-  if (on_time().update(is_burning_state(state), timestamp)) {
+  if (update_on_time(on_time(), stove(), esphome::millis(), timestamp)) {
     save_on_time();
     ESP_LOGI(STOVE_TAG, "on time %s", on_time().is_running() ? "started" : "ended");
   }
@@ -212,19 +195,28 @@ inline bool is_on(const char *code) { return stove().is_on(code); }
 inline float get_number(const char *code) { return stove().get_number(code); }
 
 // Like get_number, but NAN (unknown) while disconnected. For a sensor or a number.
-inline float get_number_if_connected(const char *code) { return is_connected() ? get_number(code) : NAN; }
+inline float get_number_if_connected(const char *code) {
+  return stove().get_number_if_connected(code, esphome::millis());
+}
 
-// The code's value for a text sensor: "unknown" while disconnected, no value while unread. `to_string`, when
-// given, converts the code's number.
-inline esphome::optional<std::string> get_string_if_connected(const char *code,
-                                                              std::string (*to_string)(int) = nullptr) {
-  if (!is_connected()) {
-    return std::string("unknown");
-  }
-  if (!has_value(code)) {
+// The code's value for a text sensor: "unknown" while disconnected or unread (Stove::get_text_if_connected).
+// `to_string`, when given, converts the code's number.
+inline esphome::optional<std::string> get_text_if_connected(const char *code,
+                                                            std::string (*to_string)(int) = nullptr) {
+  return stove().get_text_if_connected(code, esphome::millis(), to_string);
+}
+
+// The value of an on/off code for a binary sensor: true when it reads a number other than 0, so for D012 the
+// same as has_alarm(). No value, and `sensor` invalidated, while disconnected or unread.
+template<typename BinarySensor>
+esphome::optional<bool> get_bool_if_connected(const char *code, BinarySensor *sensor) {
+  if (!stove().has_value_if_connected(code, esphome::millis())) {
+    if (sensor->has_state()) {
+      sensor->invalidate_state();
+    }
     return {};
   }
-  return to_string == nullptr ? stove().get_string(code) : to_string(static_cast<int>(get_number(code)));
+  return stove().is_on(code);
 }
 
 // The value of an on/off code; no value while unread. A switch has no unknown state: while disconnected it
@@ -236,13 +228,13 @@ inline esphome::optional<bool> get_bool(const char *code) {
   return stove().is_on(code);
 }
 
-// Whether pellet loading or burner cleaning, whichever `code` is, runs (Stove::is_motor_run_on). No value
-// while the logic state is unread.
+// The value of the pellet loading (D100) or burner cleaning (D104) switch, as `code` names it
+// (Stove::is_motor_run_shown_on). No value while the logic state (D006) or the feeder bit (D100) is unread.
 inline esphome::optional<bool> get_motor_run_bool(const char *code) {
-  if (!has_value(codes::LOGIC_STATE)) {
+  if (!stove().is_motor_run_read()) {
     return {};
   }
-  return stove().is_motor_run_on(code);
+  return stove().is_motor_run_shown_on(code, esphome::millis());
 }
 
 // True while the stove reports an alarm.

@@ -384,6 +384,7 @@ TEST(burner_cleaning_starts_with_the_stove_off_and_is_confirmed_by_the_run) {
   CHECK_TEXT(send(bench, codes::BURNER_CLEANING, 1.0f), "D104=1 confirmed");
   CHECK(bench.has_sent("0143060100000000", sent_before));
   CHECK(bench.stove.is_motor_run_on(codes::BURNER_CLEANING));
+  CHECK(bench.stove.is_motor_run_shown_on(codes::BURNER_CLEANING, bench.now_ms));
   CHECK(!bench.stove.is_motor_run_on(codes::PELLET_LOADING));
   CHECK_TEXT(send(bench, codes::BURNER_CLEANING, 0.0f), "D104=0 confirmed");
 }

@@ -341,9 +341,10 @@ template<typename StandIn> struct Bench {
   // Every "sent" line, in order.
   std::vector<std::string> sent_lines;
 
-  // `start_ms`: the clock's first reading, such as one just before the 32-bit millisecond wrap.
-  explicit Bench(uint32_t start_ms = 0)
-      : bus(ceza_modbus::bus_profile()), stove(bus, ceza_modbus::code_table()), now_ms(start_ms) {
+  // `start_ms`: the clock's first reading, such as one just before the 32-bit millisecond wrap. `profile`: the
+  // master's; it must outlive the bench.
+  explicit Bench(uint32_t start_ms = 0, const ceza_modbus::BusProfile &profile = ceza_modbus::bus_profile())
+      : bus(profile), stove(bus, ceza_modbus::code_table()), now_ms(start_ms) {
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);

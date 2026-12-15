@@ -72,8 +72,13 @@ Otherwise, like a Ceza Wi-Fi board:
 - With `send_board_info_to_stove: 'true'`, when the stove starts answering and every 15 minutes: its IP
   address, Wi-Fi name, Wi-Fi signal, the clock (in Home Assistant's time zone), and one state value. They wait
   for Wi-Fi and, like every write, for a known firmware code. The clock also waits for Home Assistant's time:
-  when that comes after the first send, the clock goes 15 minutes later. With `'false'` (the default) none of
-  them is sent.
+  when that comes after the first send, the clock goes alone as soon as it comes, then with the rest every 15
+  minutes. With `'false'` (the default) none of them is sent.
+- Each clock write is logged: at INFO "stove clock set to <date and time>" once the stove confirmed it, at
+  WARNING "stove clock not set to <date and time>: <why>" otherwise. After a confirmed one, an INFO line lists
+  input registers 0x006E to 0x0072. On firmware `480611_06` the stove confirms the clock, but the date and time
+  on its panel do not follow it (seen live 2026-12-14): set them on the panel. See
+  [Safety](safety.md#what-can-start-the-stove).
 - A command, when you change a control in Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.

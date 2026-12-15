@@ -27,8 +27,8 @@ substitutions:
   stove_target_temperature_min: '5'
   stove_target_temperature_max: '40'
   # E615 to E618: the stove's own limits for the combustion air offset and the pellet recipe, in its steps
-  stove_recipe_steps_min: '-10'
-  stove_recipe_steps_max: '10'
+  stove_steps_min: '-10'
+  stove_steps_max: '10'
   # C101: the stove's own upper limit for the service interval, hours
   stove_service_interval_max_hours: '50000'
 
@@ -59,7 +59,8 @@ sensor:
     update_interval: 15s
     lambda: 'return ceza_modbus::get_number_if_connected("D508");'
 
-  # D507: under 29 °C while running is alarm 2 (no flame), over 230 °C is alarm 4
+  # D507: over 230 °C is alarm 4 (the manual). The low limit of alarm 2 (no flame) is not confirmed: Ceza's
+  # E152 says 30 °C, the manual 40 to 45 °C.
   - platform: template
     id: device_sensor_fumes_temperature
     name: Fumes temperature
@@ -154,7 +155,7 @@ sensor:
     update_interval: 15s
     lambda: 'return ceza_modbus::get_number_if_connected("D152");'
 
-  # D154: the combustion airflow the stove asks for. The stove counts in cubic feet per minute.
+  # D154: the combustion airflow the stove asks for. Its unit is not confirmed: read as cubic feet per minute.
   - platform: template
     id: device_sensor_combustion_airflow
     name: Combustion airflow
@@ -209,14 +210,15 @@ sensor:
 
 # Unknown while disconnected or unread.
 binary_sensor:
-  # D012 above 0. Every alarm stops the stove, and it stays stopped until the alarm is cleared.
+  # D012 above 0. Alarm 5 stopped the fire until it was cleared (seen live); the other alarms per Ceza's tables.
   - platform: template
     id: device_binary_sensor_stove_alarm
     name: Stove alarm
     device_class: problem
     lambda: 'return ceza_modbus::get_bool_if_connected("D012", id(device_binary_sensor_stove_alarm));'
 
-  # D402: the service time (D005) passed its limit (C101). A notice only: the stove keeps working.
+  # D402: the service time (D005) passed its limit (C101). A notice only: the stove keeps working. The stove
+  # reports it only while it runs: off, it reads 0 even when the service is due.
   - platform: template
     id: device_binary_sensor_service_due
     name: Service due
@@ -231,7 +233,7 @@ text_sensor:
     name: Stove state
     icon: mdi:fireplace
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D009", ceza_modbus::state_to_string);'
+    lambda: 'return ceza_modbus::get_text_if_connected("D009", ceza_modbus::state_to_string);'
 
   # D006: the step the stove is in, finer than the five states of D009
   - platform: template
@@ -240,17 +242,17 @@ text_sensor:
     icon: mdi:state-machine
     entity_category: diagnostic
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D006");'
+    lambda: 'return ceza_modbus::get_text_if_connected("D006");'
 
   # D007: the level whose parameters the stove runs. While the fire is on, 16 to 20 is the effective power
-  # level, 1 to 5: after a new power level it moves one step about every 30 s.
+  # level, 1 to 5: after a new power level it moves one step about every 30 s going up, 10 s going down.
   - platform: template
     id: device_text_sensor_stove_execution_state_code
     name: Stove execution state code
     icon: mdi:state-machine
     entity_category: diagnostic
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D007");'
+    lambda: 'return ceza_modbus::get_text_if_connected("D007");'
 
   # D012: 0 when there is no alarm
   - platform: template
@@ -259,7 +261,7 @@ text_sensor:
     icon: mdi:alert-circle-outline
     entity_category: diagnostic
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D012");'
+    lambda: 'return ceza_modbus::get_text_if_connected("D012");'
 
   # D012 as text, none when there is no alarm
   - platform: template
@@ -267,7 +269,7 @@ text_sensor:
     name: Stove alarm message
     icon: mdi:alert-circle-outline
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D012", ceza_modbus::alarm_to_string);'
+    lambda: 'return ceza_modbus::get_text_if_connected("D012", ceza_modbus::alarm_to_string);'
 
   # D002: the controller's firmware code. Writes are refused unless the table was measured on it.
   - platform: template
@@ -276,7 +278,7 @@ text_sensor:
     icon: mdi:chip
     entity_category: diagnostic
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D002");'
+    lambda: 'return ceza_modbus::get_text_if_connected("D002");'
 
   # D011: the code of the parameter set the stove was given at the factory
   - platform: template
@@ -285,7 +287,7 @@ text_sensor:
     icon: mdi:chip
     entity_category: diagnostic
     update_interval: 15s
-    lambda: 'return ceza_modbus::get_string_if_connected("D011");'
+    lambda: 'return ceza_modbus::get_text_if_connected("D011");'
 
 #
 # CONTROLS
@@ -350,8 +352,8 @@ number:
     icon: mdi:weather-windy
     mode: box
     entity_category: config
-    min_value: ${stove_recipe_steps_min}
-    max_value: ${stove_recipe_steps_max}
+    min_value: ${stove_steps_min}
+    max_value: ${stove_steps_max}
     step: 1
     update_interval: 15s
     lambda: 'return ceza_modbus::get_number_if_connected("E616");'
@@ -366,8 +368,8 @@ number:
     icon: mdi:grain
     mode: box
     entity_category: config
-    min_value: ${stove_recipe_steps_min}
-    max_value: ${stove_recipe_steps_max}
+    min_value: ${stove_steps_min}
+    max_value: ${stove_steps_max}
     step: 1
     update_interval: 15s
     lambda: 'return ceza_modbus::get_number_if_connected("E618");'
@@ -392,7 +394,7 @@ number:
     set_action:
       - lambda: 'ceza_modbus::send_command("D005", x, "number Hours since service");'
 
-  # C101: the hours between two services. Service due (D402) turns on once D005 passes it.
+  # C101: the hours between two services. Service due (D402) turns on once D005 passes it, while the stove runs.
   - platform: template
     id: device_number_service_interval
     name: Service interval
@@ -409,8 +411,8 @@ number:
     set_action:
       - lambda: 'ceza_modbus::send_command("C101", x, "number Service interval");'
 
-# F001: who sets the power. Manual (0): the power level E600. Automatic (1): the target E001: the stove runs at
-# its highest power until 1 °C above the target, then at its lowest.
+# F001: who sets the power. Manual (0): the power level E600. Automatic (1): the target E001, or with the room
+# thermostat (F003) on, the THERM. terminal's contact (Ceza's manual). How it sets its power: not seen live.
 select:
   - platform: template
     id: device_select_stove_mode
@@ -432,7 +434,7 @@ select:
 switch:
   # F000: starts and stops the stove. With an alarm present "on" sends nothing: "Clear alarm and start" clears
   # the alarm and starts the stove. "off" during ignition takes effect only once the ignition ends, 6 to 9 min
-  # later; D009 reads extinguishing from the stop on (seen live 2026-12-14).
+  # later; D009 reads extinguishing from the stop on (seen live).
   - platform: template
     id: device_switch_stove
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -445,9 +447,11 @@ switch:
       - lambda: 'ceza_modbus::send_off("F000", "switch Stove");'
 
   # F004: the manual's "eco", for a stove with a room thermostat connected: at the target the stove goes to its
-  # lowest power for a while, then off, and on again when the room has cooled.
-  # With the room thermostat (F003) on and nothing wired to the stove's THERM. terminal, "on" turns the fire
-  # off at once.
+  # lowest power for a while, then off (the manual). Seen live: with the room thermostat (F003) off
+  # the stove does not keep "on". With F003 on and nothing wired to the stove's THERM. terminal, "on" started
+  # the shutdown about 2 s later, with no wait and no use of the room probe or the target, and the stove did not
+  # relight in 36 min; "off" then relit it within 3 s with no start command. Not seen live: a relight when a
+  # wired thermostat calls for heat, and "Room thermostat" off after an eco stop.
   - platform: template
     id: device_switch_eco_stop
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -460,8 +464,8 @@ switch:
       - lambda: 'ceza_modbus::send_off("F004", "switch Eco stop");'
 
   # F003: the manual's "TErA", the room thermostat on or off. Likely the THERM. terminal on the stove's board.
-  # With it on, eco stop (F004) turns the fire off at once when nothing is wired to that terminal (seen live
-  # 2026-12-14), and automatic mode follows the terminal's contact, not the target (Ceza's manual; not seen live).
+  # With it on, eco stop (F004) turns the fire off at once when nothing is wired to that terminal (seen live),
+  # and automatic mode follows the terminal's contact, not the target (Ceza's manual; not seen live).
   - platform: template
     id: device_switch_room_thermostat
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -475,8 +479,10 @@ switch:
       - lambda: 'ceza_modbus::send_off("F003", "switch Room thermostat");'
 
   # D100: the manual's "CApe". Runs the pellet feeder to fill its channel after it ran empty, so the next
-  # ignition does not fail. Only for a stove that is off: "on" is not sent otherwise; "off" only while it runs.
-  # While it loads, the stove runs the fumes extractor too. Shows the run (logic state 10), not the feeder motor.
+  # ignition does not fail. Only for a stove that is off: "on" is not sent otherwise, nor while either run is
+  # on or starting; "off" only while it runs or its "on" waits for the stove to show it.
+  # While it loads, the stove runs the fumes extractor too. Shows the run: logic state 10 with the feeder bit
+  # (D100) on. The stove did not end it within 124 s; it ended on "off" (seen live).
   - platform: template
     id: device_switch_pellet_loading
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -489,7 +495,12 @@ switch:
       - lambda: 'ceza_modbus::send_off("D100", "switch Pellet loading");'
 
   # D104: the manual's "liMp". Runs the fumes extractor to clean the burn pot. Only for a stove that is off: "on"
-  # is not sent otherwise; "off" only while it runs. Shows the run (logic state 10), not the extractor motor.
+  # is not sent otherwise, nor while either run is on or starting; "off" only while it runs or its "on" waits for
+  # the stove to show it. Shows the run: logic state 10 with the feeder bit (D100) off; after pellet loading, only
+  # once that bit has read off for 5 s, as the stove can turn it off before it leaves logic state 10
+  # (Stove::feeder_off_before_motor_run_end_ms).
+  # The stove did not end it within 11 min (seen live). A stove start during it ends it and runs a
+  # normal ignition (seen live).
   - platform: template
     id: device_switch_burner_cleaning
     restore_mode: DISABLED # a reboot of this board must not send a command
@@ -501,11 +512,12 @@ switch:
     turn_off_action:
       - lambda: 'ceza_modbus::send_off("D104", "switch Burner cleaning");'
 
-# "Clear alarm and start": D012 = 0 clears the alarm, then F000 = 1 starts the stove once the stove confirmed the
-# clear; a Stove command in between cancels that start. With no alarm it only starts. On firmware 480611_06 the
-# stove relights by itself after the clear (seen live), so the F000 = 1 is a backup there and may end "already set".
+# "Clear alarm and start": D012 = 0 clears the alarm, then F000 = 1 once the stove confirmed the clear; a Stove
+# command in between cancels that start. With no alarm it only starts. On firmware 480611_06 the stove keeps
+# F000 = 1 during the alarm and relights by itself after the clear (seen live): the F000 = 1 then ends "confirmed:
+# already set" and writes nothing. On a stove that does not relight, whether this button starts it is not seen live.
 # D005 (hours since the last service) = 0 resets the service time: the step after a service. The operating
-# hours (D004) are left as they are.
+# hours (D004) are left as they are. D005 = 0 was seen live: "confirmed", the operating hours unchanged.
 button:
   - platform: template
     id: device_button_clear_alarm
@@ -535,7 +547,7 @@ button:
 #   target   E001. Never changes the mode or the preset.
 #   fan      "1" to "5" are the room fan levels E601 1 to 5; auto is its automatic level.
 #   action   from D009: igniting and on map to heating, extinguishing to fan; nothing for a state out of the table.
-# One on_control lambda sends a change in this order: off, target, heat, fan, preset.
+# on_control hands each change to send_climate_change (ceza-stove-climate.h): off, target, heat, fan, preset.
 # https://esphome.io/components/climate/template/
 climate:
   - platform: template
@@ -571,49 +583,26 @@ climate:
       temperature_step: 1
     on_control:
       - lambda: |-
-          const char *const source = "thermostat";
+          ceza_modbus::ClimateChange change;
           const auto mode = x.get_mode();
-          if (mode.has_value() && *mode == climate::CLIMATE_MODE_OFF) {
-            ceza_modbus::send_off("F000", source);
-          }
+          change.is_off = mode.has_value() && *mode == climate::CLIMATE_MODE_OFF;
+          change.is_heat = mode.has_value() && *mode == climate::CLIMATE_MODE_HEAT;
           const auto target_temperature = x.get_target_temperature();
           if (target_temperature.has_value()) {
-            ceza_modbus::send_command("E001", *target_temperature, source);
+            change.target_temperature = *target_temperature;
           }
-          if (mode.has_value() && *mode == climate::CLIMATE_MODE_HEAT) {
-            ceza_modbus::send_start(source);
-          }
-
           const auto fan_mode = x.get_fan_mode();
-          if (fan_mode.has_value() && *fan_mode == climate::CLIMATE_FAN_AUTO) {
-            ceza_modbus::send_command("E601", ${stove_room_fan_automatic_level}, source);
-          } else if (x.has_custom_fan_mode()) {
-            const std::string custom_fan_mode(x.get_custom_fan_mode().c_str(), x.get_custom_fan_mode().size());
-            const int level = ceza_modbus::custom_fan_mode_to_room_fan_level(custom_fan_mode, ${stove_room_fan_automatic_level});
-            if (level == 0) {
-              ceza_modbus::report_not_sent("E601", 0.0f, ceza_modbus::CommandResult::INVALID_VALUE, source);
-            } else {
-              ceza_modbus::send_command("E601", static_cast<float>(level), source);
-            }
+          change.is_fan_auto = fan_mode.has_value() && *fan_mode == climate::CLIMATE_FAN_AUTO;
+          if (x.has_custom_fan_mode()) {
+            change.custom_fan_mode = std::string(x.get_custom_fan_mode().c_str(), x.get_custom_fan_mode().size());
           }
-
           const auto preset = x.get_preset();
-          if (preset.has_value() && *preset == climate::CLIMATE_PRESET_NONE) {
-            ceza_modbus::send_on("F001", source);
-          } else if (x.has_custom_preset()) {
-            const std::string custom_preset(x.get_custom_preset().c_str(), x.get_custom_preset().size());
-            const int power_level = ceza_modbus::preset_to_power_level(custom_preset, ${stove_highest_power_level});
-            if (power_level == 0) {
-              ceza_modbus::report_not_sent("E600", 0.0f, ceza_modbus::CommandResult::INVALID_VALUE, source);
-            } else {
-              // Manual only once the stove holds the level, or took the write for it
-              const bool is_level_held = ceza_modbus::get_number("E600") == static_cast<float>(power_level);
-              const bool is_level_sent = ceza_modbus::send_command("E600", static_cast<float>(power_level), source);
-              if (is_level_held || is_level_sent) {
-                ceza_modbus::send_off("F001", source);
-              }
-            }
+          change.is_preset_none = preset.has_value() && *preset == climate::CLIMATE_PRESET_NONE;
+          if (x.has_custom_preset()) {
+            change.custom_preset = std::string(x.get_custom_preset().c_str(), x.get_custom_preset().size());
           }
+          ceza_modbus::send_climate_change(ceza_modbus::stove(), change, ${stove_highest_power_level},
+                                           ${stove_room_fan_automatic_level}, esphome::millis(), "thermostat");
 
 # Publishes the values read from the stove to the climate entity, one property at a time, each only once read.
 script:
@@ -651,7 +640,8 @@ script:
                   - climate.template.publish:
                       id: device_climate_stove
                       custom_fan_mode: !lambda |-
-                        return ceza_modbus::room_fan_level_to_custom_fan_mode(static_cast<int>(ceza_modbus::get_number("E601")));
+                        const int level = static_cast<int>(ceza_modbus::get_number("E601"));
+                        return ceza_modbus::room_fan_level_to_custom_fan_mode(level);
       - if:
           condition:
             lambda: 'return ceza_modbus::has_value("F001") && ceza_modbus::is_on("F001");'
@@ -720,4 +710,3 @@ interval:
           id(device_number_service_interval).update();
           id(device_select_stove_mode).update();
           id(device_script_publish_climate).execute();
-

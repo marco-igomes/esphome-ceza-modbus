@@ -11,7 +11,7 @@ Only three paths send a start:
 | --- | --- | --- |
 | "Stove" on, or the thermostat's heat | `F000` = 1 | an alarm is present or not read yet |
 | "Clear alarm and start" | `D012` = 0, then `F000` = 1 once the stove confirmed the clear | the alarm is not read yet |
-| A chrono program on the stove | the stove itself | (the stove's own schedule) |
+| A chrono program on the stove: the panel's "Cro", or the controller's programs (`Z311` to `Z426`) | the stove itself | (the stove's own schedule) |
 
 The other dangerous commands are `D100` = 1 and `D104` = 1, a run of the pellet feeder or the fumes
 extractor. They start only with the stove off.
