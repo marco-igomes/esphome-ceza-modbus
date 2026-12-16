@@ -12,6 +12,9 @@
     a way in that sends commands
 """
 
+# Keeps the type hints as text: `str | None` then also runs on Python 3.9
+from __future__ import annotations
+
 import re
 import sys
 from collections.abc import Iterator
