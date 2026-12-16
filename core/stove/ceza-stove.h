@@ -1216,4 +1216,3 @@ inline std::string alarm_to_string(int alarm) {
 }
 
 }  // namespace ceza_modbus
-
