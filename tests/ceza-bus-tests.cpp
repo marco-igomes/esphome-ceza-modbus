@@ -690,10 +690,10 @@ TEST(the_clock_left_out_waits_for_every_board_info_condition) {
   send_board_info_without_clock(bench);
   bench.runs_stove_loop = false;
   bench.bus.set_board_info(example_board_info());
-  bench.bus.writes_blocked = true;
+  bench.bus.is_write_allowed = [] { return false; };
   bench.run(1000);
   CHECK_EQUAL(clock_write_count(bench), 0u);
-  bench.bus.writes_blocked = false;
+  bench.bus.is_write_allowed = [] { return true; };
   bench.bus.read_only = true;
   bench.run(1000);
   CHECK_EQUAL(clock_write_count(bench), 0u);
@@ -785,7 +785,7 @@ TEST(a_clock_write_dropped_before_it_went_out_is_logged_as_a_warning) {
   }
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
   bench.runs_stove_loop = false;
-  bench.bus.writes_blocked = true;
+  bench.bus.is_write_allowed = [] { return false; };
   bench.run(1000);
   CHECK_EQUAL(clock_write_count(bench), 0u);
   CHECK_EQUAL(log.lines.size(), 1u);

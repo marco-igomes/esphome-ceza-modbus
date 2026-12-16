@@ -25,8 +25,9 @@ device file            picks one stove file and one board file
 The type of a stove (air or water) and its model are values its controller holds, such as the stove type
 (`C000`), the number of power levels (`C003`) and of fans (`C002`), and hydro on or off (`F700`). They are not
 another program. So the checks, the commands and the thermostat in `core/` are meant to be the same for every
-stove, and a stove file only says which entities a stove has and in which ranges. Only one stove was measured
-([What is tested](tested.md)): on another one this is not proven.
+stove, and a stove file only says which entities a stove has, in which ranges, and which register table it
+reads by default (`stove_register_table`). Only one stove was measured ([What is tested](tested.md)): on
+another one this is not proven.
 
 `core/` is plain C++ with no ESPHome in it (the two `*-esphome.h` files and `ceza-stove-climate.h` aside), so
 it builds and runs on a computer. That is how the tests run.

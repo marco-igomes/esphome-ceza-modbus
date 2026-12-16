@@ -12,7 +12,7 @@
 // info is due; a round asks again for limits the stove has not given yet.
 //
 // A write ends unsent when it waited longer than command_max_age_ms, when more than max_waiting_writes wait,
-// or when the link goes down. Nothing is sent again by itself.
+// when the link goes down, or when is_write_allowed says no at its turn. Nothing is sent again by itself.
 #pragma once
 
 #include <algorithm>
@@ -122,7 +122,7 @@ enum class WriteResult {
   READ_ONLY,      // not sent: the master is set to read only
   EXPIRED,        // not sent: it waited longer than command_max_age_ms
   BUSY,           // not sent: max_waiting_writes writes already wait
-  BLOCKED,        // not sent: writes_blocked is set
+  BLOCKED,        // not sent: is_write_allowed said no, or is not set
 };
 
 using WriteHandler = std::function<void(WriteResult)>;
@@ -144,8 +144,9 @@ class Bus {
   bool read_only = false;
   // When true the board info and the clock are sent to the stove.
   bool sends_board_info = false;
-  // While true no write, command or board info is taken. Set by the layer above this one.
-  bool writes_blocked = false;
+  // Asked before a write, command or board info is taken and again at its turn on the wire: false ends it unsent.
+  // Set by the layer above this one; while unset no write goes.
+  std::function<bool()> is_write_allowed;
 
   // A valid answer must be complete this long after the request.
   uint32_t answer_timeout_ms = 500;
@@ -200,6 +201,13 @@ class Bus {
     }
     return true;
   }
+
+  // Times the link went down since boot.
+  uint32_t link_loss_count() const { return link_loss_count_; }
+
+  // The time given to the loop() call in progress, else to the last one: in a write handler called from loop(),
+  // when the master ended the write.
+  uint32_t loop_time_ms() const { return now_ms_; }
 
   // Goes up each time a polled value, a limit, a chrono program or the link state changes.
   uint32_t data_version() const { return data_version_; }
@@ -503,6 +511,8 @@ class Bus {
     return count;
   }
 
+  bool is_write_blocked() const { return !is_write_allowed || !is_write_allowed(); }
+
   bool accepts_write(uint32_t now_ms, const WriteHandler &on_done) const {
     if (read_only) {
       on_done(WriteResult::READ_ONLY);
@@ -512,7 +522,7 @@ class Bus {
       on_done(WriteResult::NOT_CONNECTED);
       return false;
     }
-    if (writes_blocked) {
+    if (is_write_blocked()) {
       on_done(WriteResult::BLOCKED);
       return false;
     }
@@ -543,7 +553,7 @@ class Bus {
   }
 
   void send(Request request, uint32_t now_ms) {
-    if ((read_only || writes_blocked) && request.is_write) {
+    if (request.is_write && (read_only || is_write_blocked())) {
       if (request.on_dropped) {
         request.on_dropped(read_only ? WriteResult::READ_ONLY : WriteResult::BLOCKED);
       }
@@ -834,8 +844,8 @@ class Bus {
     if (is_interval_over) {
       is_board_info_due_ = true;
     }
-    const bool can_send = sends_board_info && !read_only && !writes_blocked && is_connected(now_ms) &&
-                          board_info_.is_wifi_connected;
+    const bool can_send = sends_board_info && !read_only && is_connected(now_ms) && board_info_.is_wifi_connected &&
+                          !is_write_blocked();
     if (!can_send) {
       return;
     }

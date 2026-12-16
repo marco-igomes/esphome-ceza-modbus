@@ -35,8 +35,9 @@
 //     motor_run_after_stove_start_ms
 //   - the motor-run and stove-start rules refuse no stop: F000 = 0, D100 = 0 and D104 = 0 pass them all
 //   - every write is refused while the controller firmware (D002) is unread, or not one the table was measured
-//     on unless allow_unknown_firmware is set. F000 = 0 alone also goes out on the firmware code as last read
-//     since the link came up, once its block is stale: it reads no other input register
+//     on unless allow_unknown_firmware is set, and checked again at each write's turn. F000 = 0 alone also goes
+//     out on the firmware code as last read since the link came up, once its block is stale: it reads no other
+//     input register
 //   - a command that needs a state the stove has not reported yet (D002, D006, D009, D012, D100, F000) is not
 //     sent
 #pragma once
@@ -114,7 +115,7 @@ enum class CommandResult {
   BUSY,              // not sent: too many commands wait
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table was measured on
-  WRITES_BLOCKED,    // not sent: the bus blocked writes (Bus::writes_blocked) after it took the command
+  WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor run starts, and is stopped before a read showed it, only with the stove off
@@ -305,7 +306,15 @@ class Stove {
   std::string last_command_result;
   uint32_t command_result_count = 0;
 
-  Stove(Bus &bus, const CodeTable &table) : bus_(bus), table_(table) { bus_.writes_blocked = true; }
+  Stove(Bus &bus, const CodeTable &table) : bus_(bus), table_(table) {
+    // The bus asks this stove before each write and at its turn on the wire
+    bus_.is_write_allowed = [this]() { return is_write_allowed(); };
+  }
+  // The bus then takes no write.
+  ~Stove() { bus_.is_write_allowed = nullptr; }
+  // The bus holds this stove's address.
+  Stove(const Stove &) = delete;
+  Stove &operator=(const Stove &) = delete;
 
   const CodeTable &table() const { return table_; }
 
@@ -495,12 +504,10 @@ class Stove {
   }
 
   // To call every few milliseconds: ends the commands the stove reported, and those it did not report in time or
-  // before the link went down; blocks the bus's writes while the controller firmware, as last read since the
-  // link came up, is not one the table was measured on; notes when pellet loading was last seen, for
-  // is_motor_run_shown_on; forgets the starts whose rate limit or wait is over.
+  // before the link went down; notes when pellet loading was last seen, for is_motor_run_shown_on; forgets the
+  // starts whose rate limit or wait is over.
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
-    update_writes_blocked();
     // Forgotten once over: 49.7 days later the 32-bit clock reads the same time again
     for (StartRecord &start : starts_) {
       if (start.taken_ms.has_value() && now_ms - *start.taken_ms >= start_rate_limit_ms) {
@@ -527,8 +534,10 @@ class Stove {
     // A command still waiting when the link comes back must not confirm late, nor start the stove after a clear
     const bool is_link_down = !bus_.is_connected(now_ms);
     for (auto waiting = waiting_for_confirmation_.begin(); waiting != waiting_for_confirmation_.end();) {
-      const bool is_confirmed_now = !is_link_down && is_confirmed(*waiting);
-      const bool is_in_time = !is_link_down && now_ms - waiting->at_ms <= confirmation_timeout_ms;
+      // Also a link that went down and came back inside one master loop
+      const bool is_link_lost = is_link_down || bus_.link_loss_count() != waiting->link_losses_before;
+      const bool is_confirmed_now = !is_link_lost && is_confirmed(*waiting);
+      const bool is_in_time = !is_link_lost && now_ms - waiting->at_ms <= confirmation_timeout_ms;
       if (!is_confirmed_now && is_in_time) {
         ++waiting;
         continue;
@@ -536,7 +545,7 @@ class Stove {
       const Command command = *waiting;
       waiting = waiting_for_confirmation_.erase(waiting);
       if (is_confirmed_now) {
-        finish_confirmed(command);
+        finish_confirmed(command, now_ms);
       } else {
         finish(command, CommandResult::NOT_CONFIRMED);
       }
@@ -552,6 +561,8 @@ class Stove {
     std::string source;
     // For a clear (D012 = 0): power_command_count_ when it was asked for. A later F000 command cancels its start.
     uint32_t power_commands_before = 0;
+    // While it waits for the stove's report: Bus::link_loss_count() when it started to wait.
+    uint32_t link_losses_before = 0;
   };
 
   // Sends a command after every check: the path to the bus for each code, D012 included. Only
@@ -692,7 +703,8 @@ class Stove {
     }
     // The stove may act on a start that went out, whatever it answered
     if (command.code == codes::STOVE_POWER && is_frame_sent(result)) {
-      stove_start_went_out_ms_ = now_ms_;
+      // A result that sent a frame comes only from inside Bus::loop
+      stove_start_went_out_ms_ = bus_.loop_time_ms();
     }
   }
 
@@ -725,18 +737,14 @@ class Stove {
 
   // CHECKS
 
-  // Blocks the bus's writes while the controller firmware, as last read since the link came up, is not one the
-  // table was measured on, unless allow_unknown_firmware is set. A stale firmware code does not block: a stop
-  // taken before its block went stale still goes out.
-  void update_writes_blocked() {
-    bus_.writes_blocked = !allow_unknown_firmware && !is_firmware_measured_since_link_up();
-  }
+  // True while the controller firmware, as last read since the link came up, is one the table was measured on, or
+  // allow_unknown_firmware is set. A stale firmware code does not block: a stop taken before its block went stale
+  // still goes out.
+  bool is_write_allowed() const { return allow_unknown_firmware || is_firmware_measured_since_link_up(); }
 
   // The checks every command passes before its own: writable, not read only, connected, known firmware. The
   // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough.
   bool is_sendable(const CodeRow *row, const Command &command) {
-    // The bus must judge the command on the firmware code this check reads, not on the one of the last loop()
-    update_writes_blocked();
     if (row == nullptr || row->write == WriteMethod::NONE) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
@@ -948,7 +956,7 @@ class Stove {
       end_on_bus(command, result);
       // The stove may run a start that went out, whatever it answered: it waits for a read to show the run
       if (is_start && is_frame_sent(result)) {
-        waiting_for_confirmation_.push_back(command);
+        start_waiting(command);
         return;
       }
       wait_for_confirmation(command, result);
@@ -997,24 +1005,32 @@ class Stove {
       return;
     }
     if (is_confirmed(command)) {
-      finish_confirmed(command);
+      // CONFIRMED comes only from inside Bus::loop
+      finish_confirmed(command, bus_.loop_time_ms());
       return;
     }
-    waiting_for_confirmation_.push_back(command);
+    start_waiting(command);
   }
 
-  // Ends a function 0x42 or 0x43 command the stove reported. A clear (D012 = 0) is followed by its start.
-  void finish_confirmed(const Command &command) {
+  // Keeps the command until the stove reports it, confirmation_timeout_ms pass or the link goes down.
+  void start_waiting(Command command) {
+    command.link_losses_before = bus_.link_loss_count();
+    waiting_for_confirmation_.push_back(std::move(command));
+  }
+
+  // Ends a function 0x42 or 0x43 command the stove reported at `now_ms`. A clear (D012 = 0) is followed by its
+  // start.
+  void finish_confirmed(const Command &command, uint32_t now_ms) {
     finish(command, CommandResult::CONFIRMED);
     if (command.code == codes::ALARM) {
-      send_start_after_clear(command);
+      send_start_after_clear(command, now_ms);
     }
   }
 
-  // Starts the stove (F000 = 1) after a confirmed clear, unless an F000 command was asked for, sent or refused,
-  // since the clear was.
-  void send_start_after_clear(const Command &clear) {
-    const Command start = {codes::STOVE_POWER, 1.0f, now_ms_, clear.source};
+  // Starts the stove (F000 = 1) at `now_ms`, after a confirmed clear, unless an F000 command was asked for, sent
+  // or refused, since the clear was.
+  void send_start_after_clear(const Command &clear, uint32_t now_ms) {
+    const Command start = {codes::STOVE_POWER, 1.0f, now_ms, clear.source};
     if (power_command_count_ != clear.power_commands_before) {
       report(start, CommandResult::CANCELLED);
       return;
@@ -1200,3 +1216,4 @@ inline std::string alarm_to_string(int alarm) {
 }
 
 }  // namespace ceza_modbus
+

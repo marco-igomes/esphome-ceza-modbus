@@ -330,6 +330,9 @@ struct SimulatedStove {
 constexpr uint32_t STEP_MS = 5;
 // A late answer the master still takes: just under its answer timeout.
 constexpr uint32_t LATE_ANSWER_MS = 450;
+// The board's periods of the two loops (core/bus/ceza-bus.yaml, core/stove/ceza-stove.yaml).
+constexpr uint32_t BOARD_BUS_LOOP_INTERVAL_MS = 10;
+constexpr uint32_t BOARD_STOVE_LOOP_INTERVAL_MS = 50;
 
 // A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
 // answer_delay_ms after the request when that is set.
@@ -339,8 +342,14 @@ template<typename StandIn> struct Bench {
   ceza_modbus::Stove stove;
   uint32_t now_ms = 0;
   uint32_t answer_delay_ms = 0;
-  // False: step() runs only the master, so a test can set the master's flags that Stove::loop sets
+  // False: step() runs only the master
   bool runs_stove_loop = true;
+  // One step is one Bus::loop, this far after the last.
+  uint32_t bus_loop_interval_ms = STEP_MS;
+  // 0: Stove::loop runs in every step; else in the first step this long after its last run.
+  uint32_t stove_loop_interval_ms = 0;
+  // In a step where both loops run, Stove::loop runs first.
+  bool is_stove_loop_first = false;
   // Every frame the master sent, in order.
   std::vector<Frame> sent;
   // When each of them was sent.
@@ -367,22 +376,43 @@ template<typename StandIn> struct Bench {
     };
   }
 
-  void step(uint32_t step_ms = STEP_MS) {
-    now_ms += step_ms;
+  // The board's periods: Bus::loop every 10 ms, Stove::loop every 50 ms, the next one `stove_loop_phase_ms`
+  // from now.
+  void use_board_loop_timing(uint32_t stove_loop_phase_ms, bool stove_loop_first) {
+    bus_loop_interval_ms = BOARD_BUS_LOOP_INTERVAL_MS;
+    stove_loop_interval_ms = BOARD_STOVE_LOOP_INTERVAL_MS;
+    is_stove_loop_first = stove_loop_first;
+    last_stove_loop_ms_ = now_ms + stove_loop_phase_ms - BOARD_STOVE_LOOP_INTERVAL_MS;
+    next_stove_loop_late_ms_ = 0;
+  }
+
+  // The next Stove::loop runs `late_ms` after it is due; the later ones count from it, as an ESPHome interval
+  // does.
+  void delay_next_stove_loop(uint32_t late_ms) { next_stove_loop_late_ms_ = late_ms; }
+
+  // One Bus::loop, `step_ms` after the last; 0 means bus_loop_interval_ms, a larger value is one late loop.
+  void step(uint32_t step_ms = 0) {
+    now_ms += step_ms == 0 ? bus_loop_interval_ms : step_ms;
     while (!arriving_.empty() && now_ms >= arriving_.front().first) {
       for (const uint8_t byte : arriving_.front().second) {
         bus.feed_byte(byte, now_ms);
       }
       arriving_.erase(arriving_.begin());
     }
+    const bool is_stove_loop_due =
+        runs_stove_loop && (stove_loop_interval_ms == 0 ||
+                            now_ms - last_stove_loop_ms_ >= stove_loop_interval_ms + next_stove_loop_late_ms_);
+    if (is_stove_loop_due && is_stove_loop_first) {
+      run_stove_loop();
+    }
     bus.loop(now_ms);
-    if (runs_stove_loop) {
-      stove.loop(now_ms);
+    if (is_stove_loop_due && !is_stove_loop_first) {
+      run_stove_loop();
     }
   }
 
   void run(uint32_t duration_ms) {
-    for (uint32_t elapsed = 0; elapsed < duration_ms; elapsed += STEP_MS) {
+    for (uint32_t elapsed = 0; elapsed < duration_ms; elapsed += bus_loop_interval_ms) {
       step();
     }
   }
@@ -438,7 +468,7 @@ template<typename StandIn> struct Bench {
   // later, after the link timed out. The stove answers every request from then on. Returns with that request
   // on the wire. Ends the test when the link times out with no such request.
   void run_until_a_request_is_out_at_the_link_timeout() {
-    while (bus.is_connected(now_ms + STEP_MS)) {
+    while (bus.is_connected(now_ms + bus_loop_interval_ms)) {
       const bool is_answered_after_timeout = !bus.is_connected(now_ms + LATE_ANSWER_MS);
       wire.is_silent = !is_answered_after_timeout;
       answer_delay_ms = is_answered_after_timeout ? LATE_ANSWER_MS : 0;
@@ -478,8 +508,16 @@ template<typename StandIn> struct Bench {
   }
 
  private:
+  void run_stove_loop() {
+    stove.loop(now_ms);
+    last_stove_loop_ms_ = now_ms;
+    next_stove_loop_late_ms_ = 0;
+  }
+
   // Answers on their way, with the time each arrives.
   std::vector<std::pair<uint32_t, Frame>> arriving_;
+  uint32_t last_stove_loop_ms_ = 0;
+  uint32_t next_stove_loop_late_ms_ = 0;
 };
 
 }  // namespace test_support

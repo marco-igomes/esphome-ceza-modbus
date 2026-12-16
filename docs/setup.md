@@ -43,6 +43,7 @@ your ESPHome config folder
 | `stove_read_only` | `'true'` | nothing is ever written to the stove; `'false'`: the controls send commands |
 | `send_board_info_to_stove` | `'false'` | `'true'`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock is in the board's time zone (below) |
 | `stove_allow_unknown_firmware` | `'false'` | `'true'`: writes go out whatever the stove's firmware code (`D002`) reads |
+| `stove_register_table` | `ceza-ph2-registers.h`, set by the stove file | The register table, a file of `tables/`. Set another only for a controller of another family ([Add a kind of stove](how-it-works.md#add-a-kind-of-stove)) |
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
 
 Set by the stove file `stoves/air-pellet-insert.yaml`. Change them only if your stove's own limits differ:

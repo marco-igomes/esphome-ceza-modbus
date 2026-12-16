@@ -31,6 +31,9 @@ substitutions:
   stove_steps_max: '10'
   # C101: the stove's own upper limit for the service interval, hours
   stove_service_interval_max_hours: '50000'
+  # The register table of this stove's controller family, a file of tables/: a device file on another family sets
+  # its own
+  stove_register_table: ceza-ph2-registers.h
 
 packages:
   ceza_bus: !include ../core/bus/ceza-bus.yaml  # the link to the stove
@@ -39,8 +42,7 @@ packages:
 esphome:
   includes:
     - ${ceza_modbus_path}/core/stove/ceza-stove-climate.h
-    # The register table of this stove's controller family
-    - ${ceza_modbus_path}/tables/ceza-ph2-registers.h
+    - ${ceza_modbus_path}/tables/${stove_register_table}
 
 #
 # READINGS
