@@ -1,6 +1,6 @@
 # Entities
 
-What `stoves/air-pellet-insert.yaml` shows in Home Assistant.
+What `stoves/air-pellet-insert.yaml` shows to a client on the native API, such as Home Assistant.
 
 | Kind | Entities |
 | --- | --- |

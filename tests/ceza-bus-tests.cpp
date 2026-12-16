@@ -48,6 +48,9 @@ struct ClockLog {
   }
 };
 
+// The most steps a test waits for a frame to go out: 10 s of the bench's clock.
+constexpr int WAIT_STEPS_MAX = 2000;
+
 // The local time of example_board_info(), as the clock lines show it.
 static const std::string EXAMPLE_LOCAL_TIME = "2026-12-13 02:00:02";
 
@@ -473,6 +476,23 @@ TEST(clear_alarm_is_confirmed_when_the_stove_echoes_it) {
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
 }
 
+TEST(a_clear_and_a_motor_run_answered_from_another_address_are_not_confirmed) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  // The answers keep a valid checksum: only the address is wrong
+  bench.wire.answer_address = 2;
+  Results results;
+  bench.bus.clear_alarm(bench.now_ms, results.handler());
+  bench.run(1000);
+  bench.bus.run_motor(command_groups::PELLET_FEEDER, true, bench.now_ms, results.handler());
+  bench.run(1000);
+  CHECK_EQUAL(results.ended.size(), 2u);
+  for (const WriteResult result : results.ended) {
+    CHECK(result == WriteResult::NO_ANSWER);
+  }
+}
+
 TEST(a_motor_run_is_confirmed_by_the_full_and_by_the_short_answer) {
   SimulatedBench bench;
   load_stove_off(bench);
@@ -527,6 +547,42 @@ TEST(a_chrono_program_the_stove_does_not_take_is_refused) {
   bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
   bench.run(500);
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::REFUSED);
+}
+
+TEST(a_chrono_program_the_stove_answers_and_does_not_keep_is_not_kept) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  bench.wire.keeps_writes = false;
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  bench.run(500);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_KEPT);
+}
+
+TEST(a_chrono_program_whose_read_back_gets_no_answer_is_not_read_back) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  for (int steps = 0; steps < WAIT_STEPS_MAX && !bench.has_sent("0143130505", sent_before); steps++) {
+    bench.step();
+  }
+  // The write is answered; the stove answers nothing after it
+  bench.wire.is_silent = true;
+  bench.run(1000);
+  CHECK(bench.has_sent("0143130900", sent_before));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_READ_BACK);
 }
 
 // READ ONLY
@@ -780,7 +836,7 @@ TEST(a_clock_write_dropped_before_it_went_out_is_logged_as_a_warning) {
   bench.bus.sends_board_info = true;
   bench.bus.set_board_info(example_board_info());
   // The board info's first write goes out; the writes are blocked before the clock behind it
-  for (int steps = 0; steps < 2000 && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
+  for (int steps = 0; steps < WAIT_STEPS_MAX && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
     bench.step();
   }
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
@@ -799,7 +855,7 @@ TEST(the_stove_clock_registers_are_logged_from_the_first_poll_after_a_confirmed_
   load_stove_off(bench);
   bench.bus.sends_board_info = true;
   bench.bus.set_board_info(example_board_info());
-  for (int steps = 0; steps < 2000 && clock_write_count(bench) == 0; steps++) {
+  for (int steps = 0; steps < WAIT_STEPS_MAX && clock_write_count(bench) == 0; steps++) {
     bench.step();
   }
   CHECK_EQUAL(clock_write_count(bench), 1u);

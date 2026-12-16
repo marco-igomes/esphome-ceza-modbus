@@ -31,7 +31,8 @@ your ESPHome config folder
    level.
 4. Check "Stove firmware code". On a code the table was not measured on, every write is refused.
 5. Press "Log stove values". The log then lists every code of the table with the value your stove holds, and
-   the limits of its settings.
+   the limits of its settings. A code that holds a private value (the IP address and the Wi-Fi name of the
+   board info, the technical menu's password) logs "not logged: private".
 6. Only when the readings are right, set `stove_read_only: 'false'` and install again. On another firmware
    code, also `stove_allow_unknown_firmware: 'true'`.
 
@@ -47,8 +48,15 @@ your ESPHome config folder
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
 
 Set by the stove file `stoves/air-pellet-insert.yaml`. Change them only if your stove's own limits differ:
-"Log stove values" logs the limits. Change them in a copy of the stove file, not in the device file: the
-thermostat's presets and fan modes are listed by hand beside them (`tests/check-climate-lists.py`).
+"Log stove values" logs the limits. A device file's substitution wins over the stove file's (ESPHome), but
+change these in a copy of the stove file, not in the device file: the thermostat's presets and fan modes are
+listed by hand beside them (`tests/check-climate-lists.py`). The thermostat's presets and fan modes take one
+digit: power and room fan levels 1 to 9. Its fan modes are the room fan's levels below the automatic level.
+
+Some limits of the stove file are numbers, not substitutions: power level and room fan level from 1, "Hours
+since service" 0 to 65535, "Service interval" in steps of 100. Whatever an entity allows, the board also
+checks each setting against the limits the stove gives, and refuses a value outside them ("not sent: outside
+the stove's limits").
 
 | Substitution | Default | Meaning |
 | --- | --- | --- |
@@ -68,7 +76,7 @@ No file of this folder defines the board's time: the device file gives one `time
 - Any ESPHome time platform with `now()` works under that id: see
   [ESPHome's time platforms](https://esphome.io/components/time/). Without Home Assistant on the native API,
   use one of them. Read from ESPHome's source (2026.11.3), not built: only the example's platform was
-  compiled.
+  compiled. `platform: sntp` asks internet time servers unless its `servers:` are set.
 - Without a valid time the board sends no clock, and "Current on time" is unknown while the stove is on.
 
 The time zone is the board's:
@@ -98,7 +106,7 @@ Otherwise, like a Ceza Wi-Fi board:
   (seen live 2026-12-14): set them on the panel. Input registers 0x0070 and 0x0071, a clock in the controller, do
   not follow it either (seen live 2026-12-14 and 2026-12-15). What the stove uses it for is not known: the board
   sends it because a Ceza Wi-Fi board does. See [Safety](safety.md#what-can-start-the-stove).
-- A command, when you change a control in Home Assistant.
+- A command, when you change a control in a client, such as Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.
 

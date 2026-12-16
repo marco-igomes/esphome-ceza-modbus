@@ -1,12 +1,15 @@
 """Fails when a file of this folder holds a value that looks private.
 
-Run before publishing: `python3 check_private_data.py`. It reads every file of the folder and checks:
+Run before publishing: `python3 check-private-data.py`. It reads every file of the folder and checks:
   - an IP address outside the ranges kept for documentation (192.0.2.x, 198.51.100.x, 203.0.113.x)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
-  - a Wi-Fi name, password or key written out in a YAML file instead of `!secret`
+  - an entity id of the house the folder was built in: `custom_` or `esphome_` and a three-digit device number
+  - a Wi-Fi name, password, key, token, PSK or user name written out in a YAML file instead of `!secret`, also as
+    a list item; in secrets.example.yaml, a
+    value that is not a placeholder ("your ..." or "replace with ...")
   - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds
-    private values: the board's IP address (holding 0x2004), the Wi-Fi name (holding 0x2024) and the
-    technical menu's password (input 0x003E and 0x003F)
+    private values: the board's IP address, the Wi-Fi name and the technical menu's password (their registers
+    are read from the BUS_PROFILE of each table file, tables/*.h)
 """
 
 # Keeps the type hints as text: `list[int] | None` then also runs on Python 3.9
@@ -19,6 +22,7 @@ from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+TABLES = FOLDER / "tables"
 SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
 EXAMPLE_SECRETS = "secrets.example.yaml"
 
@@ -27,14 +31,52 @@ IP_ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 MAC_ADDRESS = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
 EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}")
 DEVICE_NUMBER = re.compile(r"\[\d{3}\]")
-SECRET_KEY = re.compile(r"^\s*(ssid|password|key|api_key|ap_password)\s*:\s*(\S.*)$")
+HOUSE_ENTITY_ID = re.compile(r"\b(?:custom|esphome)_\d{3}\b")
+SECRET_KEY = re.compile(r"^\s*(?:-\s+)?(\w*ssid|\w*password|\w*key|\w*token|\w*psk|\w*username)\s*:\s*(\S.*)$")
+# How every value of secrets.example.yaml starts
+EXAMPLE_PLACEHOLDERS = ("your ", "replace with")
+# The private registers of a table file's BUS_PROFILE, by field name
+IP_ADDRESS_REGISTER = re.compile(r"\.ip_address_register\s*=\s*(0x[0-9A-Fa-f]+)")
+SSID_REGISTER = re.compile(r"\.ssid_register\s*=\s*(0x[0-9A-Fa-f]+)")
+SSID_REGISTER_COUNT = re.compile(r"\.ssid_register_count\s*=\s*(\d+)")
+PASSWORD_REGISTERS = re.compile(
+    r"\.password_registers\s*=\s*\{RegisterKind::(HOLDING_REGISTER|INPUT_REGISTER),\s*(0x[0-9A-Fa-f]+),\s*(\d+)\}")
+# The read function of each register kind
+READ_FUNCTIONS = {"HOLDING_REGISTER": 0x03, "INPUT_REGISTER": 0x04}
 
-# Where a recording holds private values, and what a cleaned fixture holds there
-IP_ADDRESS_REGISTER = 0x2004
-SSID_REGISTER = 0x2024
-SSID_REGISTER_COUNT = 17
-PASSWORD_REGISTERS = (0x003E, 0x003F)
+# What a cleaned fixture holds where a recording holds the Wi-Fi name
 PLACEHOLDER_SSID = b"Example WiFi"
+
+
+def table_files() -> list[Path]:
+    found = sorted(TABLES.glob("*.h"))
+    if not found:
+        sys.exit("no table file in tables/: the check cannot run")
+    return found
+
+
+def board_info_registers() -> list[tuple[int, int, int]]:
+    """The IP address register, the Wi-Fi name register and its count, of every table file."""
+    found = []
+    for path in table_files():
+        text = path.read_text()
+        fields = [IP_ADDRESS_REGISTER.search(text), SSID_REGISTER.search(text), SSID_REGISTER_COUNT.search(text)]
+        if not all(fields):
+            sys.exit(f"tables/{path.name}: no board info registers found: the check cannot run")
+        found.append((int(fields[0].group(1), 16), int(fields[1].group(1), 16), int(fields[2].group(1))))
+    return found
+
+
+def password_registers() -> list[tuple[int, int]]:
+    """The read function and the address of each register of the technical menu's password, of every table file."""
+    found = []
+    for path in table_files():
+        match = PASSWORD_REGISTERS.search(path.read_text())
+        if match is None:
+            sys.exit(f"tables/{path.name}: no password registers found: the check cannot run")
+        first = int(match.group(2), 16)
+        found += [(READ_FUNCTIONS[match.group(1)], address) for address in range(first, first + int(match.group(3)))]
+    return found
 
 
 def folder_files() -> list[Path]:
@@ -50,14 +92,14 @@ def is_documentation_address(text: str) -> bool:
     return any(address in network for network in DOCUMENTATION_NETWORKS)
 
 
-def text_problems(path: Path) -> list[str]:
+def text_problems(path: Path, folder: Path = FOLDER) -> list[str]:
     try:
         lines = path.read_text().splitlines()
     except UnicodeDecodeError:
-        return [f"{path.relative_to(FOLDER)}: not a text file"]
+        return [f"{path.relative_to(folder)}: not a text file"]
     problems = []
     for number, line in enumerate(lines, start=1):
-        where = f"{path.relative_to(FOLDER)}:{number}"
+        where = f"{path.relative_to(folder)}:{number}"
         if any(not is_documentation_address(found) for found in IP_ADDRESS.findall(line)):
             problems.append(f"{where}: an IP address outside the documentation ranges")
         if MAC_ADDRESS.search(line):
@@ -66,9 +108,13 @@ def text_problems(path: Path) -> list[str]:
             problems.append(f"{where}: an e-mail address")
         if DEVICE_NUMBER.search(line):
             problems.append(f"{where}: a device number")
+        if HOUSE_ENTITY_ID.search(line):
+            problems.append(f"{where}: a house entity id")
         secret = SECRET_KEY.match(line)
-        is_written_out = secret and not secret.group(2).startswith(("!secret", "${", "#"))
-        if path.suffix == ".yaml" and path.name != EXAMPLE_SECRETS and is_written_out:
+        if secret and path.name == EXAMPLE_SECRETS:
+            if not secret.group(2).strip("'\"").lower().startswith(EXAMPLE_PLACEHOLDERS):
+                problems.append(f"{where}: {secret.group(1)} holds a value, not a placeholder")
+        elif secret and path.suffix == ".yaml" and not secret.group(2).startswith(("!secret", "${", "#")):
             problems.append(f"{where}: {secret.group(1)} is written out, not a !secret")
     return problems
 
@@ -113,21 +159,21 @@ def exchange_problems(request: bytes, answer: bytes) -> list[str]:
         data, is_read = answer[3:-2], True
     else:
         return problems
-    if function in (0x03, 0x10):
-        ip_address = registers_at(first, data, IP_ADDRESS_REGISTER, 2)
+    for ip_address_register, ssid_register, ssid_register_count in (board_info_registers() if function in (0x03, 0x10) else []):
+        ip_address = registers_at(first, data, ip_address_register, 2)
         if ip_address is not None and not is_placeholder_ip(ip_address, is_read):
             problems.append("the board's IP address is not a documentation address")
-        ssid = registers_at(first, data, SSID_REGISTER, SSID_REGISTER_COUNT)
+        ssid = registers_at(first, data, ssid_register, ssid_register_count)
         if ssid is not None and not is_placeholder_ssid(ssid):
             problems.append("the Wi-Fi name is not the placeholder")
-        touches_ssid = first < SSID_REGISTER + SSID_REGISTER_COUNT and first + len(data) // 2 > SSID_REGISTER
+        touches_ssid = first < ssid_register + ssid_register_count and first + len(data) // 2 > ssid_register
         if ssid is None and touches_ssid:
             problems.append("part of the Wi-Fi name's registers: cannot be checked")
-    if function == 0x04:
-        for address in PASSWORD_REGISTERS:
-            password = registers_at(first, data, address, 1)
-            if password is not None and password != [0]:
-                problems.append("the technical menu's password is not zero")
+    read_function = 0x03 if function == 0x10 else function
+    for password_function, address in password_registers():
+        password = registers_at(first, data, address, 1) if password_function == read_function else None
+        if password is not None and password != [0]:
+            problems.append("the technical menu's password is not zero")
     return problems
 
 

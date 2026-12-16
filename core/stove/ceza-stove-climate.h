@@ -20,8 +20,8 @@ constexpr const char *POWER_PRESET_PREFIX = "PL";
 // The climate custom fan mode of a fixed room fan level: 3 -> "3".
 inline std::string room_fan_level_to_custom_fan_mode(int level) { return std::to_string(level); }
 
-// The room fan level of a climate custom fan mode, "3" -> 3. 0 for anything but a level from 1 to below
-// `automatic_level`.
+// The room fan level of a climate custom fan mode, "3" -> 3. 0 for anything but one digit from 1 to below
+// `automatic_level`: levels 1 to 9.
 inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int automatic_level) {
   const bool is_one_digit = fan_mode.size() == 1 && fan_mode[0] >= '1' && fan_mode[0] <= '9';
   const int level = is_one_digit ? fan_mode[0] - '0' : 0;
@@ -44,7 +44,8 @@ inline esphome::climate::ClimateAction to_climate_action(int state) {
 // The climate custom preset of a power level: 3 -> "PL3".
 inline std::string power_level_to_preset(int power_level) { return POWER_PRESET_PREFIX + std::to_string(power_level); }
 
-// Converts a climate custom preset to a power level, "PL3" -> 3. 0 for a preset outside 1 to `highest_level`.
+// Converts a climate custom preset to a power level, "PL3" -> 3. 0 for a preset outside 1 to `highest_level`,
+// or with more than one digit: levels 1 to 9.
 inline int preset_to_power_level(const std::string &preset, int highest_level) {
   const std::string prefix = POWER_PRESET_PREFIX;
   const bool has_one_digit = preset.size() == prefix.size() + 1 && preset.compare(0, prefix.size(), prefix) == 0 &&

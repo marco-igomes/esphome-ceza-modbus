@@ -16,10 +16,11 @@
 > - What the firmware does on each fault, and what it relies on: [Safety](docs/safety.md).
 
 An ESP32 board that talks to a pellet stove's Ceza controller directly, over Modbus RTU, and shows the stove
-in Home Assistant: readings, controls and one thermostat. No cloud, and no Ceza Wi-Fi board.
+to a client on ESPHome's native API, such as Home Assistant: readings, controls and one thermostat. No cloud,
+and no Ceza Wi-Fi board. (A time from `platform: sntp` asks internet time servers: [Setup](docs/setup.md).)
 
 ```
-Home Assistant ──Wi-Fi──▶ ESP32 board ──Modbus RTU, 5 V──▶ stove controller (Ceza)
+client, such as Home Assistant ──Wi-Fi, native API──▶ ESP32 board ──Modbus RTU, 5 V──▶ stove controller (Ceza)
 ```
 
 The board takes the place of the stove's Ceza Wi-Fi board on the same four wires. It asks the stove for its
@@ -69,8 +70,9 @@ Compare yours with this list before you trust a register.
 | Adapter board in the stove | label `FSECZ051P0`, print `ECSWMZ051V4`: a THERM. terminal, an RJ socket and a four-pin header, J4 |
 | Ceza Wi-Fi board it had | `ECSWCZ102V3` |
 
-The two codes say which program and which factory values the controller holds. A stove that reads the same
-two codes likely keeps every value in the same place. With other codes, some values may sit elsewhere: start
+The firmware code (`D002`) says where the controller keeps each value, and the parameters code (`D011`) which
+factory values it holds: both assumed from one stove. A stove that reads the same two codes likely keeps every
+value in the same place. With other codes, some values may sit elsewhere: start
 read-only and compare each reading with the stove's panel.
 
 What each part depends on:
@@ -83,7 +85,8 @@ What each part depends on:
 | `tests/fixtures/` | recorded values, such as the feeder, extractor and fan settings of each power level | the factory values of a 9 kW stove, `D011` |
 
 No code here is tied to 9 kW; only the recorded values are. A stove of another power holds other factory
-values, which the board reads from the stove itself.
+values, which the board reads from the stove itself. The ranges of the stove file are written by hand: set them
+from what "Log stove values" logs ([Setup](docs/setup.md#settings-of-a-device-file)).
 
 ## Boards
 
@@ -93,7 +96,7 @@ values, which the board reads from the stove itself.
 | M5StickC Plus | `boards/m5stickc-plus.yaml` | G32 | G33 | its red LED is lit; its screen stays dark |
 | Plain ESP32 development board | `boards/esp32-devkit.yaml` | GPIO17 | GPIO16 | nothing shows on the board |
 
-Every board also has a "Stove connected" entity in Home Assistant. Another board is a file of eight lines:
+Every board also has a "Stove connected" entity. Another board is a file of eight lines:
 see [Add a board](docs/how-it-works.md#add-a-board).
 
 ## Set it up
@@ -104,7 +107,7 @@ see [Add a board](docs/how-it-works.md#add-a-board).
 
 2. **Install it, read-only.** Copy this folder and the example, and start with `stove_read_only: 'true'`:
    [Setup](docs/setup.md).
-3. **Compare.** The readings in Home Assistant must equal what the stove's panel shows.
+3. **Compare.** The readings a client such as Home Assistant shows must equal what the stove's panel shows.
 4. **Turn writes on.** Only then set `stove_read_only: 'false'`.
 
 ## Test it
@@ -121,7 +124,8 @@ What ran on a real stove: [What is tested](docs/tested.md).
 - No automatic stop on any fault. The board is passive by design.
 - Switches, the select and the thermostat keep their last state while the stove is not reached: ESPHome cannot
   show them as unknown.
-- One stove per board. The clock the board sends the stove comes only from Home Assistant's time. The stove
+- One stove per board.
+- The chrono programs are read, but no entity shows or sets them. The clock the board sends the stove comes only from Home Assistant's time. The stove
   confirms it, but the date and time on its panel do not follow it (seen live 2026-12-14): set them on the
   panel.
 - ESP-IDF framework only. ESPHome 2026.11.3 or newer.
@@ -133,7 +137,7 @@ What ran on a real stove: [What is tested](docs/tested.md).
 | --- | --- |
 | [Wiring](docs/wiring.md) | The four wires, the resistors, the cable, the pins of each board |
 | [Setup](docs/setup.md) | Install, the first start, the settings of a device file, what the board sends to the stove |
-| [Entities](docs/entities.md) | What shows in Home Assistant, and what to know before you press things |
+| [Entities](docs/entities.md) | What a client shows, and what to know before you press things |
 | [Safety](docs/safety.md) | What the firmware does on each fault, what it relies on, who can reach it, the live tests |
 | [How it works](docs/how-it-works.md) | The layers, the protocol, how to add a stove or a board, the tests |
 | [What is tested](docs/tested.md) | What ran on a real stove, and what did not |

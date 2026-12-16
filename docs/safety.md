@@ -32,7 +32,7 @@ Nothing stops a feeder or extractor run by itself. Turn it off yourself, or from
 
 On every fault the board is passive: it sends nothing, and the stove runs under its own controller.
 
-| Fault | What the board does | What Home Assistant shows |
+| Fault | What the board does | What a client such as Home Assistant shows |
 | --- | --- | --- |
 | The stove stops answering (cable, controller off) | after 10 s: not connected; every waiting command ends "not sent: no link to the stove"; new commands are refused; once it answers again only reads go out | "Stove connected" off; sensors and numbers unknown; "Stove alarm" and "Service due" unknown; switches, select and thermostat keep their last state |
 | One block of registers stops answering | after 5 s its values read nothing | its entities unknown |
@@ -72,7 +72,8 @@ Check each in your stove's manual: they were not checked on every stove.
 
 Run them yourself: the stove cold and off unless a test says otherwise, its panel in reach, the log open.
 
-1. Validate and compile the device file. Expect no error.
+1. Validate and compile the device file (`esphome config <file>`, then `esphome compile <file>`). Expect no
+   error.
 2. Install. Expect "Stove connected" on within 10 s, "Stove firmware code" and "Stove parameters code" read, and
    no write in the log after boot.
 3. Read-only: set `stove_read_only: 'true'`, install, turn "Stove" on. Expect "not sent: the board is set to

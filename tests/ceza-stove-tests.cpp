@@ -57,8 +57,9 @@ static std::string clear_alarm_and_start(SimulatedBench &bench) {
 // The F000 register with the stove's power bit (bit 0) cleared, so a start writes it.
 constexpr uint16_t POWER_REGISTER = 0x0007;
 constexpr uint16_t POWER_BIT = 1;
-// The D009 register, an input register.
+// The D009 register, an input register, and its value for "extinguishing".
 constexpr uint16_t STATE_REGISTER = 0x0013;
+constexpr uint16_t STATE_EXTINGUISHING = 4;
 
 // The F000 writes that set the power bit, from the frame with this index on.
 static size_t start_writes(const SimulatedBench &bench, size_t first_index = 0) {
@@ -586,6 +587,15 @@ TEST(a_motor_run_takes_only_0_or_1) {
   CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 confirmed");
 }
 
+TEST(a_chrono_value_over_255_is_not_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  // Z313: byte 3 of the first program
+  CHECK_TEXT(send(bench, "Z313", 256.0f), "Z313=256 not sent: not a valid value");
+  bench.run(1500);
+  CHECK(!bench.has_sent("01431305"));
+}
+
 TEST(a_chrono_day_takes_only_0_or_1) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
@@ -668,6 +678,57 @@ TEST(a_start_repeated_within_the_rate_limit_is_refused) {
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: repeated too soon");
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
   bench.run(bench.stove.start_rate_limit_ms);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
+TEST(a_start_is_refused_until_the_rate_limit_has_passed_to_the_millisecond) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const uint32_t start_taken_ms = bench.now_ms;
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  while (bench.now_ms - start_taken_ms < bench.stove.start_rate_limit_ms - test_support::STEP_MS) {
+    bench.step();
+  }
+  CHECK(!bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent: repeated too soon");
+  // No Stove::loop in this step: the check of the command alone decides, not the loop that ends the limit
+  bench.runs_stove_loop = false;
+  bench.step();
+  CHECK_EQUAL(bench.now_ms - start_taken_ms, bench.stove.start_rate_limit_ms);
+  const size_t results_before = bench.results.size();
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
+  bench.runs_stove_loop = true;
+  run_until_result(bench, results_before);
+  CHECK_TEXT(bench.last_result(), "F000=1 confirmed");
+}
+
+TEST(the_rate_limit_does_not_read_the_wait_before_a_motor_run) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  bench.stove.motor_run_after_stove_start_ms = 2 * bench.stove.start_rate_limit_ms;
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  bench.run(bench.stove.start_rate_limit_ms);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
+TEST(a_value_other_than_0_or_1_for_the_stove_within_the_rate_limit_is_not_a_valid_value) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 7.0f), "F000=7 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
+}
+
+TEST(a_start_while_the_stove_is_extinguishing_is_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  // D009 = 4: extinguishing. The start has no check on the stove state
+  bench.wire.input[STATE_REGISTER] = STATE_EXTINGUISHING;
+  bench.run(1500);
+  CHECK_EQUAL(bench.stove.get_number(codes::STATE), 4.0f);
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
 }
 
@@ -844,6 +905,23 @@ TEST(clear_alarm_and_start_clears_the_alarm_then_writes_the_start) {
   CHECK(bench.has_sent("0110000700010200", sent_before));
   CHECK_EQUAL(start_writes(bench, sent_before), 1u);
   CHECK(bench.stove.is_on(codes::STOVE_POWER));
+}
+
+TEST(clear_alarm_and_start_writes_the_start_after_a_clear_the_stove_reports_late) {
+  SimulatedBench bench;
+  start_with_the_power_bit_off(bench, "poll-round-alarm.txt");
+  bench.wire.keeps_alarm = true;
+  const size_t sent_before = bench.sent.size();
+  bench.stove.send_clear_alarm_and_start(bench.now_ms, "button Clear alarm and start");
+  // The stove clears its alarm 6 s after the press: past the age a command may wait, within the confirmation
+  bench.run(6000);
+  CHECK_EQUAL(bench.results.size(), 0u);
+  bench.wire.input[test_support::ALARM_REGISTER] = 0;
+  bench.run(3000);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "D012=0 confirmed");
+  CHECK_TEXT(bench.result(1), "F000=1 confirmed");
+  CHECK_EQUAL(start_writes(bench, sent_before), 1u);
 }
 
 TEST(clear_alarm_and_start_pressed_twice_starts_once) {
@@ -1092,14 +1170,7 @@ TEST(a_setting_asked_for_right_after_the_first_firmware_read_is_taken) {
 // was not measured on. A command asked for now is taken on the code read before, and waits behind that read.
 static void read_another_firmware_code_behind_a_request_in_flight(SimulatedBench &bench) {
   bench.wire.input[0x0003] = 7;
-  const size_t sent_before = bench.sent.size();
-  const auto is_input_read_out = [&bench, sent_before]() {
-    return bench.sent.size() > sent_before && bench.sent.back()[1] == functions::READ_INPUT_REGISTERS;
-  };
-  for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && !is_input_read_out(); steps++) {
-    bench.step();
-  }
-  CHECK(is_input_read_out());
+  run_until_an_input_read_is_out(bench);
   CHECK(bench.stove.is_firmware_measured());
 }
 
@@ -1142,97 +1213,136 @@ TEST(a_stove_stop_taken_before_the_firmware_code_read_another_code_is_not_sent) 
   CHECK_EQUAL(power_writes(bench, false, sent_before), 0u);
 }
 
+TEST(a_chrono_write_taken_before_the_firmware_code_read_another_code_is_not_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  read_another_firmware_code_behind_a_request_in_flight(bench);
+  const size_t sent_before = bench.sent.size();
+  CHECK(bench.stove.send_command("Z312", 120.0f, bench.now_ms, "test"));
+  bench.run(bench.bus.command_max_age_ms);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "Z312=120 not sent: controller firmware unread or unknown");
+  CHECK(!bench.has_sent("01431305", sent_before));
+}
+
 using test_support::BOARD_BUS_LOOP_INTERVAL_MS;
 using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
 
-// At the board's periods, with the next Stove::loop `late_ms` late: for every place a 50 ms stove loop can fall
-// between two 10 ms master loops, in both orders, a fresh bench runs `ask` while the read that shows another
-// firmware code is out. The command must end `expected_result` with `is_written` false.
-static void for_every_board_loop_timing(const char *round, uint32_t late_ms,
-                                        const std::function<void(SimulatedBench &)> &ask,
+// How late the stove loop after the command runs: on time, one period, four periods.
+constexpr uint32_t STOVE_LOOP_LATE_MS[] = {0, 50, 200};
+// How long the two loops run at the board's periods before a test begins.
+constexpr uint32_t BOARD_TIMING_FIRST_RUN_MS = 200;
+
+// At the board's periods: for every place a 50 ms stove loop can fall after a 10 ms master loop, in both orders,
+// and with the next Stove::loop late by each of STOVE_LOOP_LATE_MS, a fresh bench runs `ask` while the read that
+// shows another firmware code is out. The command must end `expected_result` with `is_written` false.
+static void for_every_board_loop_timing(const char *round, const std::function<void(SimulatedBench &)> &ask,
                                         const std::string &expected_result,
                                         const std::function<bool(const SimulatedBench &, size_t)> &is_written) {
-  for (uint32_t phase_ms = 0; phase_ms < BOARD_STOVE_LOOP_INTERVAL_MS; phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
-    for (const bool stove_loop_first : {false, true}) {
-      SimulatedBench bench;
-      start(bench, round);
-      bench.use_board_loop_timing(phase_ms, stove_loop_first);
-      bench.run(200);
-      read_another_firmware_code_behind_a_request_in_flight(bench);
-      const size_t sent_before = bench.sent.size();
-      const size_t results_before = bench.results.size();
-      ask(bench);
-      bench.delay_next_stove_loop(late_ms);
-      bench.run(2500);
-      CHECK_EQUAL(bench.results.size(), results_before + 1);
-      CHECK_TEXT(bench.result(results_before), expected_result);
-      CHECK(!is_written(bench, sent_before));
+  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
+    for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
+         phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
+      for (const bool stove_loop_first : {false, true}) {
+        SimulatedBench bench;
+        start(bench, round);
+        bench.use_board_loop_timing(phase_ms, stove_loop_first);
+        bench.run(BOARD_TIMING_FIRST_RUN_MS);
+        read_another_firmware_code_behind_a_request_in_flight(bench);
+        const size_t sent_before = bench.sent.size();
+        const size_t results_before = bench.results.size();
+        ask(bench);
+        bench.delay_next_stove_loop(late_ms);
+        bench.run(2500);
+        CHECK_EQUAL(bench.results.size(), results_before + 1);
+        CHECK_TEXT(bench.result(results_before), expected_result);
+        CHECK(!is_written(bench, sent_before));
+      }
     }
   }
 }
 
-// How late the stove loop after the command runs: on time, one period, four periods.
-constexpr uint32_t STOVE_LOOP_LATE_MS[] = {0, 50, 200};
-
-static bool has_written_registers(const SimulatedBench &bench, size_t sent_before) {
-  return bench.has_sent("0110", sent_before);
+TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_line_up) {
+  // On time, one period, four periods, and long enough for the link to go down and come back between two
+  // stove loops
+  for (const uint32_t late_ms : {0u, 50u, 200u, 1000u}) {
+    for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
+         phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
+      for (const bool stove_loop_first : {false, true}) {
+        SimulatedBench bench;
+        // The link times out well within the confirmation time
+        bench.bus.connection_timeout_ms = 3000;
+        start_with_the_power_bit_off(bench, "poll-round-alarm.txt");
+        bench.use_board_loop_timing(phase_ms, stove_loop_first);
+        bench.run(BOARD_TIMING_FIRST_RUN_MS);
+        const uint32_t clear_ms = send_a_clear_that_waits(bench);
+        CHECK(bench.has_sent("0142"));
+        bench.wire.is_silent = true;
+        while (bench.bus.is_connected(bench.now_ms + BOARD_BUS_LOOP_INTERVAL_MS)) {
+          bench.step();
+        }
+        bench.delay_next_stove_loop(late_ms);
+        bench.step();
+        CHECK(!bench.bus.is_connected(bench.now_ms));
+        // The stove answers again with the alarm gone, within the confirmation time of the clear
+        bench.wire.is_silent = false;
+        bench.wire.input[test_support::ALARM_REGISTER] = 0;
+        bench.run(3000);
+        CHECK(bench.bus.is_connected(bench.now_ms));
+        CHECK(bench.now_ms - clear_ms < bench.stove.confirmation_timeout_ms);
+        CHECK_EQUAL(bench.results.size(), 1u);
+        CHECK_TEXT(bench.result(0), "D012=0 not confirmed by the stove");
+        CHECK_EQUAL(start_writes(bench), 0u);
+      }
+    }
+  }
 }
 
 TEST(a_setting_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    for_every_board_loop_timing(
-        "poll-round-off.txt", late_ms,
-        [](SimulatedBench &bench) { CHECK(bench.stove.send_command("E001", 23.0f, bench.now_ms, "test")); },
-        "E001=23 not sent: controller firmware unread or unknown", has_written_registers);
-  }
+  for_every_board_loop_timing(
+      "poll-round-off.txt",
+      [](SimulatedBench &bench) { CHECK(bench.stove.send_command("E001", 23.0f, bench.now_ms, "test")); },
+      "E001=23 not sent: controller firmware unread or unknown",
+      [](const SimulatedBench &bench, size_t sent_before) { return bench.has_sent("0110", sent_before); });
 }
 
 TEST(a_pellet_loading_start_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    for_every_board_loop_timing(
-        "poll-round-off.txt", late_ms,
-        [](SimulatedBench &bench) {
-          CHECK(bench.stove.send_command(codes::PELLET_LOADING, 1.0f, bench.now_ms, "test"));
-        },
-        "D100=1 not sent: controller firmware unread or unknown",
-        [](const SimulatedBench &bench, size_t sent_before) { return bench.has_sent("01430501", sent_before); });
-  }
+  for_every_board_loop_timing(
+      "poll-round-off.txt",
+      [](SimulatedBench &bench) {
+        CHECK(bench.stove.send_command(codes::PELLET_LOADING, 1.0f, bench.now_ms, "test"));
+      },
+      "D100=1 not sent: controller firmware unread or unknown",
+      [](const SimulatedBench &bench, size_t sent_before) { return bench.has_sent("01430501", sent_before); });
 }
 
 TEST(a_clear_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    for_every_board_loop_timing(
-        "poll-round-alarm.txt", late_ms,
-        [](SimulatedBench &bench) {
-          CHECK(bench.stove.send_clear_alarm_and_start(bench.now_ms, "button Clear alarm and start"));
-        },
-        "D012=0 not sent: controller firmware unread or unknown",
-        [](const SimulatedBench &bench, size_t sent_before) {
-          return bench.has_sent("0142", sent_before) || start_writes(bench, sent_before) != 0;
-        });
-  }
+  for_every_board_loop_timing(
+      "poll-round-alarm.txt",
+      [](SimulatedBench &bench) {
+        CHECK(bench.stove.send_clear_alarm_and_start(bench.now_ms, "button Clear alarm and start"));
+      },
+      "D012=0 not sent: controller firmware unread or unknown",
+      [](const SimulatedBench &bench, size_t sent_before) {
+        return bench.has_sent("0142", sent_before) || start_writes(bench, sent_before) != 0;
+      });
 }
 
 TEST(a_stove_start_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    for_every_board_loop_timing(
-        "poll-round-off.txt", late_ms,
-        [](SimulatedBench &bench) { CHECK(bench.stove.send_start(bench.now_ms, "switch Stove")); },
-        "F000=1 not sent: controller firmware unread or unknown",
-        [](const SimulatedBench &bench, size_t sent_before) { return start_writes(bench, sent_before) != 0; });
-  }
+  for_every_board_loop_timing(
+      "poll-round-off.txt",
+      [](SimulatedBench &bench) { CHECK(bench.stove.send_start(bench.now_ms, "switch Stove")); },
+      "F000=1 not sent: controller firmware unread or unknown",
+      [](const SimulatedBench &bench, size_t sent_before) { return start_writes(bench, sent_before) != 0; });
 }
 
 TEST(a_stove_stop_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    for_every_board_loop_timing(
-        "poll-round-on.txt", late_ms,
-        [](SimulatedBench &bench) {
-          CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
-        },
-        "F000=0 not sent: controller firmware unread or unknown",
-        [](const SimulatedBench &bench, size_t sent_before) { return power_writes(bench, false, sent_before) != 0; });
-  }
+  for_every_board_loop_timing(
+      "poll-round-on.txt",
+      [](SimulatedBench &bench) {
+        CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
+      },
+      "F000=0 not sent: controller firmware unread or unknown",
+      [](const SimulatedBench &bench, size_t sent_before) { return power_writes(bench, false, sent_before) != 0; });
 }
 
 TEST(a_stove_that_is_gone_leaves_the_master_taking_no_write) {
@@ -1290,9 +1400,8 @@ static size_t first_sent(const SimulatedBench &bench, const std::string &prefix_
   return bench.sent.size();
 }
 
-// How long the stand-in stove takes to answer while a test holds a command behind a request in flight, and how
-// long after that request went out the input registers go stale.
-constexpr uint32_t SLOW_ANSWER_MS = 300;
+// While a test holds a command behind a request in flight: how long after that request went out the input
+// registers go stale.
 constexpr uint32_t STALE_AFTER_REQUEST_MS = 100;
 
 // Leaves the input registers unanswered and makes their block go stale STALE_AFTER_REQUEST_MS from now, at a
@@ -1324,6 +1433,26 @@ static void run_until_the_input_registers_are_stale(SimulatedBench &bench) {
   }
   CHECK(!bench.stove.has_value(codes::FIRMWARE));
   CHECK(bench.bus.is_connected(bench.now_ms));
+}
+
+TEST(the_board_info_goes_out_while_the_input_registers_are_stale) {
+  SimulatedBench bench;
+  bench.bus.sends_board_info = true;
+  BoardInfo info;
+  info.is_wifi_connected = true;
+  info.ssid = "Example WiFi";
+  info.local_time = 0x6B1DFC22;
+  bench.bus.set_board_info(info);
+  bench.bus.board_info_interval_ms = 10000;
+  start(bench, "poll-round-off.txt");
+  let_the_input_registers_go_stale(bench);
+  // D002 was read since the link came up: the firmware is known
+  CHECK(bench.stove.is_firmware_measured_since_link_up());
+  const size_t sent_before = bench.sent.size();
+  bench.run(bench.bus.board_info_interval_ms);
+  CHECK(bench.has_sent("01102004", sent_before));
+  CHECK(bench.has_sent("01102002", sent_before));
+  CHECK(bench.has_sent("0143130a", sent_before));
 }
 
 TEST(the_stove_is_turned_off_while_the_input_registers_are_stale) {
@@ -1678,6 +1807,9 @@ TEST(the_start_type_commands_are_the_ones_that_can_start_or_relight_the_stove_or
   CHECK(!is_start_command(codes::PELLET_LOADING, 0.0f));
   CHECK(!is_start_command(codes::BURNER_CLEANING, 0.0f));
   CHECK(!is_start_command("E600", 1.0f));
+  // Room thermostat and eco stop off: not start-type
+  CHECK(!is_start_command("F003", 0.0f));
+  CHECK(!is_start_command("F004", 0.0f));
 }
 
 // ON TIME

@@ -22,6 +22,27 @@ Everything here was measured on one stove: see [the stove it was measured on](..
 
 All of it through the three resistors of [Wiring](wiring.md), with USB powering the board.
 
+Each entity that writes, from the rows above:
+
+| Entity | Code | Written live by this board |
+| --- | --- | --- |
+| Stove | `F000` | yes, start and stop (2026-12-14) |
+| Thermostat | `F000`, `E001`, `E600`, `F001`, `E601` | presets only (2026-12-14, test 17); heat, off, target and fan modes from the thermostat: no |
+| Stove mode | `F001` | yes, through the presets (2026-12-14) |
+| Target temperature | `E001` | yes (2026-12-15) |
+| Power level | `E600` | yes, through the presets (2026-12-14) |
+| Room fan level | `E601` | yes (2026-12-15) |
+| Combustion air offset | `E615`+`E616` | yes (2026-12-15) |
+| Pellet recipe | `E617`+`E618` | yes (2026-12-14) |
+| Hours since service | `D005` | yes (2026-12-14) |
+| Reset service time | `D005` = 0 | yes (2026-12-14) |
+| Service interval | `C101` | yes (2026-12-14) |
+| Room thermostat | `F003` | yes (2026-12-14 and 2026-12-15) |
+| Eco stop | `F004` | yes (2026-12-14) |
+| Pellet loading | `D100` | yes (2026-12-14 and 2026-12-15) |
+| Burner cleaning | `D104` | yes (2026-12-14 and 2026-12-15) |
+| Clear alarm and start | `D012` = 0, then `F000` = 1 | the clear alone, on a firmware before 2026-12-14's review changes (2026-12-14); as built now: no (tests 11 and 12) |
+
 ## Not tested
 
 - **Every write but the target temperature, the start and the stop.** Each other command, the board's

@@ -219,31 +219,13 @@ class Bus {
 
   // The last value read from a register. False when no poll block holds it, or its block is unread or stale.
   bool read_register(RegisterKind kind, uint16_t address, uint16_t &value) const {
-    for (size_t index = 0; index < blocks_.size(); index++) {
-      const RegisterBlock &block = profile_.poll_blocks[index];
-      const bool is_inside = block.kind == kind && address >= block.first_register &&
-                             address < block.first_register + block.count;
-      if (is_inside && blocks_[index].is_read) {
-        value = blocks_[index].values[address - block.first_register];
-        return true;
-      }
-    }
-    return false;
+    return read_block_value(kind, address, &BlockImage::is_read, value);
   }
 
   // Like read_register, but a stale block still gives the last value it held. False when no poll block holds
   // the register, or its block was not read since the link came up.
   bool read_register_since_link_up(RegisterKind kind, uint16_t address, uint16_t &value) const {
-    for (size_t index = 0; index < blocks_.size(); index++) {
-      const RegisterBlock &block = profile_.poll_blocks[index];
-      const bool is_inside = block.kind == kind && address >= block.first_register &&
-                             address < block.first_register + block.count;
-      if (is_inside && blocks_[index].is_read_since_link_up) {
-        value = blocks_[index].values[address - block.first_register];
-        return true;
-      }
-    }
-    return false;
+    return read_block_value(kind, address, &BlockImage::is_read_since_link_up, value);
   }
 
   // The limits the stove gave for a holding register. False when it gave none yet.
@@ -481,6 +463,20 @@ class Bus {
     bool is_read_since_link_up = false;
   };
 
+  // The register's value from the first poll block that holds it and has `is_held` set.
+  bool read_block_value(RegisterKind kind, uint16_t address, bool BlockImage::*is_held, uint16_t &value) const {
+    for (size_t index = 0; index < blocks_.size(); index++) {
+      const RegisterBlock &block = profile_.poll_blocks[index];
+      const bool is_inside = block.kind == kind && address >= block.first_register &&
+                             address < block.first_register + block.count;
+      if (is_inside && blocks_[index].*is_held) {
+        value = blocks_[index].values[address - block.first_register];
+        return true;
+      }
+    }
+    return false;
+  }
+
   static WriteResult to_write_result(AnswerStatus status) {
     return status == AnswerStatus::REFUSED ? WriteResult::REFUSED : WriteResult::NO_ANSWER;
   }
@@ -636,6 +632,9 @@ class Bus {
 
   // LINK STATE
 
+  // When the link changes: at link-up asks the stove's limits and makes the board info due; at link-down counts
+  // the loss, forgets every value, limit and chrono program read, ends the poll round and drops the writes and
+  // requests of urgent_ (each on_dropped gets NOT_CONNECTED).
   void update_link_state(uint32_t now_ms) {
     const bool is_connected_now = is_connected(now_ms);
     if (is_connected_now == was_connected_) {
@@ -913,8 +912,10 @@ class Bus {
     }
     // local_time as "YYYY-MM-DD hh:mm:ss"
     const std::time_t time = local_time;
+    std::tm parts{};
+    gmtime_r(&time, &parts);
     char time_text[20];
-    std::strftime(time_text, sizeof(time_text), "%Y-%m-%d %H:%M:%S", std::gmtime(&time));
+    std::strftime(time_text, sizeof(time_text), "%Y-%m-%d %H:%M:%S", &parts);
     const std::string write = std::string("clock write ") + time_text;
     on_clock_result(is_confirmed, is_confirmed ? write + " confirmed" : write + " not confirmed: " + why);
   }
@@ -977,7 +978,6 @@ class Bus {
   uint32_t data_version_ = 0;
   uint8_t last_exception_code_ = 0;
   bool is_after_failed_request_ = false;
-  // The time of the loop() call in progress, for the answer handlers.
   uint32_t now_ms_ = 0;
 
   // Writes, their read-backs and the limits requests: sent before the poll round goes on.
@@ -998,7 +998,6 @@ class Bus {
   bool has_answer_ = false;
   uint32_t last_answer_ms_ = 0;
   bool was_connected_ = false;
-  // Times the link went down since boot.
   uint32_t link_loss_count_ = 0;
 
   BoardInfo board_info_;

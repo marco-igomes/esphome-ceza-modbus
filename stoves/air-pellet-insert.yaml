@@ -1,5 +1,5 @@
-# An air pellet insert (9 kW, no water circuit) as Home Assistant entities: its readings, its controls and one
-# thermostat.
+# An air pellet insert (9 kW, no water circuit) as ESPHome entities for a client on the native API, such as Home
+# Assistant: its readings, its controls and one thermostat.
 #
 # Each entity names the Ceza code it reads or sends, and the menu name of the stove's manual where it has one.
 # Another kind of stove is another file like this one: its own entities, over the same two packages and a table
@@ -19,9 +19,10 @@
 # levels changes these two values in a copy of this file, not in the device file, so both stay in step
 # (tests/check-climate-lists.py).
 substitutions:
-  # E601: the room fan level that means automatic
+  # E601: the room fan level that means automatic; the fixed levels are 1 to the level below it. One digit, 1 to
+  # 9: the thermostat reads one digit
   stove_room_fan_automatic_level: '6'
-  # E600: the highest power level
+  # E600: the highest power level. One digit, 1 to 9: the thermostat reads one digit
   stove_highest_power_level: '5'
   # E001: the stove's own limits for the target temperature, °C
   stove_target_temperature_min: '5'
@@ -247,7 +248,8 @@ text_sensor:
     lambda: 'return ceza_modbus::get_text_if_connected("D006");'
 
   # D007: the level whose parameters the stove runs. While the fire is on, 16 to 20 is the effective power
-  # level, 1 to 5: after a new power level it moves one step about every 30 s going up, 10 s going down.
+  # level, 1 to stove_highest_power_level: after a new power level it moves one step about every 30 s going up,
+  # 10 s going down.
   - platform: template
     id: device_text_sensor_stove_execution_state_code
     name: Stove execution state code
@@ -315,8 +317,8 @@ number:
     set_action:
       - lambda: 'ceza_modbus::send_command("E001", x, "number Target temperature");'
 
-  # E600: the power level in manual mode (F001 = 0), 1 (lowest) to 5 (highest).
-  # The stove's display shows pL1 to pL5.
+  # E600: the power level in manual mode (F001 = 0), 1 (lowest) to stove_highest_power_level (highest).
+  # The stove's display shows pL1, pL2 and so on.
   - platform: template
     id: device_number_power_level
     name: Power level
@@ -331,7 +333,7 @@ number:
     set_action:
       - lambda: 'ceza_modbus::send_command("E600", x, "number Power level");'
 
-  # E601: the room fan's level, 1 to 5, or 6 for automatic
+  # E601: the room fan's level, from 1 to below stove_room_fan_automatic_level, or that level for automatic
   - platform: template
     id: device_number_room_fan_level
     name: Room fan level
@@ -551,10 +553,10 @@ button:
 # after a reboot of this board it shows "off" until the stove is read.
 #   modes    off (F000 = 0), heat (F000 = 1, sent by send_start: nothing while an alarm is present, or pellet
 #            loading or burner cleaning is on or starting).
-#   presets  none: the stove follows the target (automatic, F001 = 1). PL1 to PL5: manual at that power level
-#            (E600, then F001 = 0).
+#   presets  none: the stove follows the target (automatic, F001 = 1). PL1 up to PL<stove_highest_power_level>:
+#            manual at that power level (E600, then F001 = 0).
 #   target   E001. Never changes the mode or the preset.
-#   fan      "1" to "5" are the room fan levels E601 1 to 5; auto is its automatic level.
+#   fan      "1" and up are the room fan levels E601 below stove_room_fan_automatic_level; auto is that level.
 #   action   from D009: igniting and on map to heating, extinguishing to fan; nothing for a state out of the table.
 # on_control hands each change to send_climate_change (ceza-stove-climate.h): off, target, heat, fan, preset.
 # https://esphome.io/components/climate/template/

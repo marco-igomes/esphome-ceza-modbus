@@ -139,18 +139,19 @@ struct SimulatedStove {
   std::array<std::array<uint8_t, 7>, 6> chrono = {};
   uint32_t clock = 0;
 
-  // What a test can break.
-  bool is_silent = false;         // answers nothing
-  uint8_t silent_function = 0;    // answers nothing to requests with this function code, and does not act on them
-  uint8_t unanswered_function = 0;  // acts on requests with this function code and answers nothing
-  bool refuses_writes = false;    // answers a write with an exception
-  bool keeps_writes = true;       // false: confirms a write and keeps its old value
-  bool keeps_alarm = false;       // true: confirms "clear alarm" and keeps the alarm
-  bool refuses_clear_alarm = false;  // true: answers "clear alarm" with an exception and keeps the alarm
-  bool ignores_motor_runs = false;  // true: answers a motor run and leaves the logic state and the motors as they were
-  bool refuses_motor_runs = false;  // true: answers a motor run with an exception and does not run it
-  bool refuses_clock = false;     // true: answers a clock write with the short 01 43 and keeps its clock
-  bool corrupts_answers = false;  // changes the last byte of every answer
+  // What a test can break. Each comment says what the stand-in does when the field is set.
+  bool is_silent = false;            // answers nothing
+  uint8_t silent_function = 0;       // a request with this function code: neither acted on nor answered
+  uint8_t unanswered_function = 0;   // a request with this function code: acted on, not answered
+  bool refuses_writes = false;       // answers a write with an exception
+  bool keeps_writes = true;          // false: confirms a write and keeps its old value
+  bool keeps_alarm = false;          // confirms "clear alarm" and keeps the alarm
+  bool refuses_clear_alarm = false;  // answers "clear alarm" with an exception and keeps the alarm
+  bool ignores_motor_runs = false;   // answers a motor run and leaves the logic state and the motors as they were
+  bool refuses_motor_runs = false;   // answers a motor run with an exception and does not run it
+  bool refuses_clock = false;        // answers a clock write with the short 01 43 and keeps its clock
+  bool corrupts_answers = false;     // changes the last byte of every answer
+  uint8_t answer_address = 0;        // not 0: answers from this address, with a valid checksum
 
   // Every request received, in order.
   std::vector<Frame> requests;
@@ -193,6 +194,9 @@ struct SimulatedStove {
     Frame body = answer_body(request);
     if (request[1] == unanswered_function) {
       return Frame();
+    }
+    if (answer_address != 0 && !body.empty()) {
+      body[0] = answer_address;
     }
     ceza_modbus::append_crc(body);
     if (corrupts_answers) {
@@ -313,7 +317,7 @@ struct SimulatedStove {
         if (!is_taken) {
           return {address, 0x43};
         }
-        for (size_t byte = 0; byte < 7; byte++) {
+        for (size_t byte = 0; keeps_writes && byte < 7; byte++) {
           chrono[index][byte] = request[4 + byte];
         }
         return {address, 0x43, 0x13, 0x05, index};
@@ -376,8 +380,8 @@ template<typename StandIn> struct Bench {
     };
   }
 
-  // The board's periods: Bus::loop every 10 ms, Stove::loop every 50 ms, the next one `stove_loop_phase_ms`
-  // from now.
+  // The board's periods: Bus::loop every BOARD_BUS_LOOP_INTERVAL_MS, Stove::loop every
+  // BOARD_STOVE_LOOP_INTERVAL_MS, the next one in the first master loop `stove_loop_phase_ms` or more from now.
   void use_board_loop_timing(uint32_t stove_loop_phase_ms, bool stove_loop_first) {
     bus_loop_interval_ms = BOARD_BUS_LOOP_INTERVAL_MS;
     stove_loop_interval_ms = BOARD_STOVE_LOOP_INTERVAL_MS;
