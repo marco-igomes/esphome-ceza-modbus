@@ -56,11 +56,12 @@ TEST(the_action_follows_the_stove_state) {
 
 // THERMOSTAT CHANGE
 
-// The holding registers of F000, F001 (bit 0 of 0x0006), E001 and E600
+// The holding registers of F000, F001 (bit 0 of 0x0006), E001, E600 and E601
 constexpr uint16_t POWER_REGISTER = 0x0007;
 constexpr uint16_t MODE_REGISTER = 0x0006;
 constexpr uint16_t TARGET_REGISTER = 0x0008;
 constexpr uint16_t POWER_LEVEL_REGISTER = 0x0430;
+constexpr uint16_t ROOM_FAN_LEVEL_REGISTER = 0x0431;
 
 // Loads a recorded round into the stand-in stove; the test may change its registers before the master reads them.
 static void load(SimulatedBench &bench, const char *round) {
@@ -105,9 +106,9 @@ TEST(target_and_heat_in_one_change_write_the_target_before_the_start) {
   change.is_heat = true;
   change.target_temperature = 25.0f;
   send_change(bench, change);
-  CHECK_EQUAL(bench.sent_lines.size(), 2u);
-  CHECK_TEXT(bench.sent_lines[0], "E001=25 from thermostat: taken");
-  CHECK_TEXT(bench.sent_lines[1], "F000=1 from thermostat: taken");
+  CHECK_EQUAL(bench.taken_lines.size(), 2u);
+  CHECK_TEXT(bench.taken_lines[0], "E001=25 from thermostat: taken");
+  CHECK_TEXT(bench.taken_lines[1], "F000=1 from thermostat: taken");
   const size_t target_write = first_write_to(bench, TARGET_REGISTER);
   const size_t start_write = first_write_to(bench, POWER_REGISTER);
   CHECK(start_write < bench.sent.size());
@@ -122,8 +123,8 @@ TEST(off_and_target_in_one_change_write_the_stop_first) {
   change.is_off = true;
   change.target_temperature = 25.0f;
   send_change(bench, change);
-  CHECK_EQUAL(bench.sent_lines.size(), 2u);
-  CHECK_TEXT(bench.sent_lines[0], "F000=0 from thermostat: taken");
+  CHECK_EQUAL(bench.taken_lines.size(), 2u);
+  CHECK_TEXT(bench.taken_lines[0], "F000=0 from thermostat: taken");
   const size_t stop_write = first_write_to(bench, POWER_REGISTER);
   const size_t target_write = first_write_to(bench, TARGET_REGISTER);
   CHECK(stop_write < bench.sent.size());
@@ -181,6 +182,129 @@ TEST(a_preset_the_stove_already_holds_sends_only_manual_mode) {
   CHECK(first_write_to(bench, MODE_REGISTER) < bench.sent.size());
 }
 
+TEST(preset_none_sets_automatic_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] &= static_cast<uint16_t>(~1u);
+  bench.run_until_ready();
+  ClimateChange change;
+  change.is_preset_none = true;
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "F001=1 confirmed");
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & 1u, 1u);
+  CHECK_EQUAL(first_write_to(bench, POWER_LEVEL_REGISTER), bench.sent.size());
+}
+
+TEST(a_power_preset_writes_the_level_then_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= 1u;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E600=3 confirmed");
+  CHECK_TEXT(bench.result(1), "F001=0 confirmed");
+  CHECK(first_write_to(bench, MODE_REGISTER) < bench.sent.size());
+  CHECK(first_write_to(bench, POWER_LEVEL_REGISTER) < first_write_to(bench, MODE_REGISTER));
+  CHECK_EQUAL(bench.wire.holding[POWER_LEVEL_REGISTER], 3);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & 1u, 0u);
+}
+
+TEST(a_power_preset_the_stove_does_not_keep_still_sends_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= 1u;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  bench.wire.keeps_writes = false;
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E600=3 not kept by the stove");
+  CHECK_TEXT(bench.result(1), "F001=0 not kept by the stove");
+  const size_t mode_write = first_write_to(bench, MODE_REGISTER);
+  CHECK(mode_write < bench.sent.size());
+  CHECK_EQUAL(bench.sent[mode_write][8] & 1u, 0u);
+}
+
+TEST(a_power_preset_the_stove_refuses_still_sends_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= 1u;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  bench.wire.refuses_writes = true;
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E600=3 refused by the stove (exception 3)");
+  CHECK_TEXT(bench.result(1), "F001=0 refused by the stove (exception 3)");
+  CHECK(first_write_to(bench, MODE_REGISTER) < bench.sent.size());
+}
+
+TEST(a_preset_that_is_no_power_level_sends_nothing) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= 1u;
+  bench.run_until_ready();
+  const size_t sent_before = bench.sent.size();
+  ClimateChange change;
+  change.custom_preset = "PL9";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E600=0 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
+  // Not even the read that begins a mode change
+  CHECK(!bench.has_sent("010300060001", sent_before));
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & 1u, 1u);
+}
+
+TEST(fan_auto_writes_the_automatic_room_fan_level) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.is_fan_auto = true;
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E601=6 confirmed");
+  CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 6);
+}
+
+TEST(a_fan_mode_writes_its_room_fan_level) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_fan_mode = "3";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E601=3 confirmed");
+  CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 3);
+}
+
+TEST(a_fan_mode_that_is_no_room_fan_level_sends_nothing) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_fan_mode = "turbo";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E601=0 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
+  CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 2);
+}
+
 // THE AGE OF THE ALARM READ AT THE WIRE'S SPEED
 
 // A stove's own delay before it answers a request.
@@ -212,7 +336,7 @@ TEST(the_oldest_alarm_read_after_one_thermostat_change_at_the_wire_speed) {
       CHECK(bench.bus.read_time_ms(RegisterKind::INPUT_REGISTER, test_support::ALARM_REGISTER, read_ms));
       oldest_read_age_ms = std::max(oldest_read_age_ms, bench.now_ms - read_ms);
     }
-    CHECK_EQUAL(bench.sent_lines.size(), 4u);
+    CHECK_EQUAL(bench.taken_lines.size(), 4u);
   }
   std::printf("oldest alarm read after one thermostat change: %u ms\n", static_cast<unsigned>(oldest_read_age_ms));
   CHECK_EQUAL(oldest_read_age_ms, OLDEST_ALARM_READ_AFTER_A_CHANGE_MS);

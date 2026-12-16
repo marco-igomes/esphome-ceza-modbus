@@ -141,10 +141,12 @@ struct SimulatedStove {
 
   // What a test can break.
   bool is_silent = false;         // answers nothing
-  uint8_t silent_function = 0;    // answers nothing to requests with this function code
+  uint8_t silent_function = 0;    // answers nothing to requests with this function code, and does not act on them
+  uint8_t unanswered_function = 0;  // acts on requests with this function code and answers nothing
   bool refuses_writes = false;    // answers a write with an exception
   bool keeps_writes = true;       // false: confirms a write and keeps its old value
   bool keeps_alarm = false;       // true: confirms "clear alarm" and keeps the alarm
+  bool refuses_clear_alarm = false;  // true: answers "clear alarm" with an exception and keeps the alarm
   bool ignores_motor_runs = false;  // true: answers a motor run and leaves the logic state and the motors as they were
   bool refuses_motor_runs = false;  // true: answers a motor run with an exception and does not run it
   bool refuses_clock = false;     // true: answers a clock write with the short 01 43 and keeps its clock
@@ -189,6 +191,9 @@ struct SimulatedStove {
       return Frame();
     }
     Frame body = answer_body(request);
+    if (request[1] == unanswered_function) {
+      return Frame();
+    }
     ceza_modbus::append_crc(body);
     if (corrupts_answers) {
       body.back() ^= 0xFF;
@@ -252,6 +257,9 @@ struct SimulatedStove {
         return body;
       }
       case 0x42:
+        if (refuses_clear_alarm) {
+          return exception(request, 0x01);
+        }
         if (!keeps_alarm) {
           input[ALARM_REGISTER] = 0;
         }
@@ -320,6 +328,8 @@ struct SimulatedStove {
 
 // How far the clock moves per step.
 constexpr uint32_t STEP_MS = 5;
+// A late answer the master still takes: just under its answer timeout.
+constexpr uint32_t LATE_ANSWER_MS = 450;
 
 // A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
 // answer_delay_ms after the request when that is set.
@@ -338,8 +348,8 @@ template<typename StandIn> struct Bench {
   // Every command result and the source of its command, in order.
   std::vector<std::string> results;
   std::vector<std::string> sources;
-  // Every "sent" line, in order.
-  std::vector<std::string> sent_lines;
+  // Every "taken" line, in order.
+  std::vector<std::string> taken_lines;
 
   // `start_ms`: the clock's first reading, such as one just before the 32-bit millisecond wrap. `profile`: the
   // master's; it must outlive the bench.
@@ -350,7 +360,7 @@ template<typename StandIn> struct Bench {
       sent_at_ms.push_back(now_ms);
       arriving_.push_back({now_ms + answer_delay_ms, wire.answer(request)});
     };
-    stove.on_command_sent = [this](const std::string &line) { sent_lines.push_back(line); };
+    stove.on_command_taken = [this](const std::string &line) { taken_lines.push_back(line); };
     stove.on_command_result = [this](const std::string &result, const std::string &source) {
       results.push_back(result);
       sources.push_back(source);
@@ -394,6 +404,54 @@ template<typename StandIn> struct Bench {
       std::exit(1);
     }
     run(1500);
+  }
+
+  // The stove answers the first holding read of the next poll round and nothing after it. The round's other
+  // requests follow with no pause, so one of them is out when the link times out. Ends the test when no round
+  // starts.
+  void silence_the_stove_in_a_poll_round() {
+    const uint8_t holding_read = ceza_modbus::functions::READ_HOLDING_REGISTERS;
+    for (int steps = 0; steps < 2000; steps++) {
+      const size_t sent_before = sent.size();
+      step();
+      const bool is_first_holding_read = sent.size() > sent_before && sent.back()[1] == holding_read &&
+                                         sent_before > 0 && sent[sent_before - 1][1] != holding_read;
+      if (is_first_holding_read) {
+        wire.is_silent = true;
+        return;
+      }
+    }
+    std::fprintf(stderr, "no poll round started\n");
+    std::exit(1);
+  }
+
+  // For a stove that went silent: runs until a write taken now is the request on the wire when the link times
+  // out. The request sent before it ends first, unanswered.
+  void run_until_a_write_taken_now_is_out_at_the_link_timeout() {
+    const uint32_t unanswered_request_ms = bus.answer_timeout_ms + bus.late_answer_wait_ms;
+    while (bus.is_connected(now_ms + unanswered_request_ms)) {
+      step();
+    }
+  }
+
+  // For a stove that went silent: runs until the master sends a request that the stove answers LATE_ANSWER_MS
+  // later, after the link timed out. The stove answers every request from then on. Returns with that request
+  // on the wire. Ends the test when the link times out with no such request.
+  void run_until_a_request_is_out_at_the_link_timeout() {
+    while (bus.is_connected(now_ms + STEP_MS)) {
+      const bool is_answered_after_timeout = !bus.is_connected(now_ms + LATE_ANSWER_MS);
+      wire.is_silent = !is_answered_after_timeout;
+      answer_delay_ms = is_answered_after_timeout ? LATE_ANSWER_MS : 0;
+      const size_t sent_before = sent.size();
+      step();
+      const bool has_answer_on_its_way = sent.size() > sent_before && !arriving_.back().second.empty();
+      if (is_answered_after_timeout && has_answer_on_its_way) {
+        answer_delay_ms = 0;
+        return;
+      }
+    }
+    std::fprintf(stderr, "no request was out when the link timed out\n");
+    std::exit(1);
   }
 
   // The result with this index, or "(no result)": a missing result fails the test's check, never crashes it.

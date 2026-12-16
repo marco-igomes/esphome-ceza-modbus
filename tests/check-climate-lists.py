@@ -6,6 +6,9 @@ stove_room_fan_automatic_level, or a level the stove has would be missing from t
 would be offered.
 """
 
+# Keeps the type hints as text: `list[str] | None` then also runs on Python 3.9
+from __future__ import annotations
+
 import re
 import sys
 from pathlib import Path

@@ -77,8 +77,9 @@ What each part depends on:
 
 | Part | Holds | Depends on |
 | --- | --- | --- |
+| `core/` | the checks, the commands and the thermostat | the Ceza protocol, not the kind of stove (measured on one stove) |
 | `tables/` | where each value is kept | the controller board and its program, `D002` |
-| `stoves/air-pellet-insert.yaml` | the entities and their ranges: 5 power levels, fan levels 1 to 6, target 5 to 40 °C | the kind of stove |
+| `stoves/air-pellet-insert.yaml` | the entities and their ranges: 5 power levels, fan levels 1 to 6, target 5 to 40 °C | the kind of stove: its type and model |
 | `tests/fixtures/` | recorded values, such as the feeder, extractor and fan settings of each power level | the factory values of a 9 kW stove, `D011` |
 
 No code here is tied to 9 kW; only the recorded values are. A stove of another power holds other factory

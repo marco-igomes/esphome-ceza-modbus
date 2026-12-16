@@ -33,17 +33,22 @@ api:
   encryption:
     key: !secret api_encryption_key
 
+# Encrypted with the API key: ESPHome refuses another key here
 ota:
   - platform: esphome
     encryption:
-      key: !secret ota_encryption_key
 
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# The clock, from Home Assistant in its time zone; the stove and bus packages read it by this id
+# The board's time, here from Home Assistant in its time zone; the stove file and both packages read it by this
+# id. Any ESPHome time platform with now() works under the same id: https://esphome.io/components/time/
 time:
   - platform: homeassistant
     id: device_time_homeassistant
+  # Without Home Assistant: one other time platform in place of the two lines above, with your time zone
+  # - platform: <time platform>
+  #   id: device_time_homeassistant
+  #   timezone: <your time zone>
 

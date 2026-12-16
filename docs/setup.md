@@ -9,9 +9,9 @@ Read [Safety](safety.md) first. Then wire the board: [Wiring](wiring.md).
    - `ceza_modbus_path: ceza-modbus`
    - the `!include` lines, to `ceza-modbus/stoves/…` and `ceza-modbus/boards/…`
    - the board line, to your board. `board_led` goes with the Atom Lite only: remove it for another board
-3. Put your Wi-Fi name, Wi-Fi password, an API key and an OTA key in your `secrets.yaml`.
-   `examples/secrets.example.yaml` lists the keys. Make each key with `openssl rand -base64 32`, a new one for
-   each.
+3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`.
+   `examples/secrets.example.yaml` lists them. Make the key with `openssl rand -base64 32`. OTA uploads are
+   encrypted with the same key: ESPHome refuses an OTA key that differs from the API key.
 4. Keep `stove_read_only: 'true'` and install.
 
 Your config folder then holds:
@@ -41,7 +41,7 @@ your ESPHome config folder
 | --- | --- | --- |
 | `ceza_modbus_path` | `ceza-modbus` | This folder, from the device file's folder |
 | `stove_read_only` | `'true'` | nothing is ever written to the stove; `'false'`: the controls send commands |
-| `send_board_info_to_stove` | `'false'` | `'true'`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock follows Home Assistant's time zone |
+| `send_board_info_to_stove` | `'false'` | `'true'`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock is in the board's time zone (below) |
 | `stove_allow_unknown_firmware` | `'false'` | `'true'`: writes go out whatever the stove's firmware code (`D002`) reads |
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
 
@@ -59,9 +59,24 @@ thermostat's presets and fan modes are listed by hand beside them (`tests/check-
 
 The example device file also sets `name` and `friendly_name`.
 
-The board takes its time from Home Assistant, in Home Assistant's time zone. The package defines no clock: the
-device file gives `time: - platform: homeassistant` with `id: device_time_homeassistant`, as
-`examples/fireplace.yaml` does. Give it once: ESPHome stops on a second one with the same id.
+No file of this folder defines the board's time: the device file gives one `time:` entry with
+`id: device_time_homeassistant`. Give it once: ESPHome stops on a second one with the same id.
+
+- `examples/fireplace.yaml` gives `platform: homeassistant`: the time comes from Home Assistant over the native
+  API.
+- Any ESPHome time platform with `now()` works under that id: see
+  [ESPHome's time platforms](https://esphome.io/components/time/). Without Home Assistant on the native API,
+  use one of them. Read from ESPHome's source (2026.11.3), not built: only the example's platform was
+  compiled.
+- Without a valid time the board sends no clock, and "Current on time" is unknown while the stove is on.
+
+The time zone is the board's:
+
+| The `time:` entry | Time zone |
+| --- | --- |
+| has a `timezone:` | that zone |
+| `platform: homeassistant`, no `timezone:`, Home Assistant 2026.3.0 or newer | Home Assistant's |
+| anything else | the zone of the computer that built the firmware |
 
 ## What the board sends to the stove
 
@@ -70,15 +85,18 @@ With `stove_read_only: 'true'`: only reads.
 Otherwise, like a Ceza Wi-Fi board:
 
 - With `send_board_info_to_stove: 'true'`, when the stove starts answering and every 15 minutes: its IP
-  address, Wi-Fi name, Wi-Fi signal, the clock (in Home Assistant's time zone), and one state value. They wait
-  for Wi-Fi and, like every write, for a known firmware code. The clock also waits for Home Assistant's time:
-  when that comes after the first send, the clock goes alone as soon as it comes, then with the rest every 15
-  minutes. With `'false'` (the default) none of them is sent.
-- Each clock write is logged: at INFO "stove clock set to <date and time>" once the stove confirmed it, at
-  WARNING "stove clock not set to <date and time>: <why>" otherwise. After a confirmed one, an INFO line lists
-  input registers 0x006E to 0x0072. On firmware `480611_06` the stove confirms the clock, but the date and time
-  on its panel do not follow it (seen live 2026-12-14): set them on the panel. See
-  [Safety](safety.md#what-can-start-the-stove).
+  address, Wi-Fi name, Wi-Fi signal, the clock (in the board's time zone:
+  [Settings of a device file](#settings-of-a-device-file)), and one state value. They wait for Wi-Fi and, like
+  every write, for a known firmware code. The clock also waits for the board to have a valid time: when that
+  comes after the first send, the clock goes alone as soon as it comes, then with the rest every 15 minutes.
+  With `'false'` (the default) none of them is sent.
+- Each clock write is logged: at INFO "clock write <date and time> confirmed" once the stove confirmed it, at
+  WARNING "clock write <date and time> not confirmed: <why>" otherwise. After a confirmed one, an INFO line lists
+  input registers 0x006E to 0x0072 from the next poll that reads them, unless the link goes down first. On
+  firmware `480611_06` the stove confirms the clock write, but the date and time on its panel do not follow it
+  (seen live 2026-12-14): set them on the panel. Input registers 0x0070 and 0x0071, a clock in the controller, do
+  not follow it either (seen live 2026-12-14 and 2026-12-15). What the stove uses it for is not known: the board
+  sends it because a Ceza Wi-Fi board does. See [Safety](safety.md#what-can-start-the-stove).
 - A command, when you change a control in Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.

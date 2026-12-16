@@ -1,19 +1,27 @@
-# Builds and runs the host tests, then the checks of the folder. Needs a C++17 compiler and python3.
+# Builds and runs the host tests, then the checks of the folder. Needs a C++20 compiler and python3 (3.9 or
+# newer).
 #
-#   make          every test program and every check
-#   make clean    removes the built programs
+#   make                                   every test program and every check
+#   make TABLE=ceza-<family>-registers.h   builds them against another table file of ../tables; the tests assert
+#                                          Ph2 values, so another table needs its own fixtures and stand-in values
+#   make clean                             removes the built programs
 
 CXX ?= c++
-CXXFLAGS ?= -std=c++17 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
-INCLUDES := -I../core/bus -I../core/stove -I../tables
+# The same include folders and standard as __LOCAL__/tests/esphome/ceza_modbus/test_ceza_modbus.py in the
+# repo this folder was built in: a change here goes there too
+CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
+TABLE ?= ceza-ph2-registers.h
+INCLUDES := -Istubs -I../core/bus -I../core/stove -I../tables -DCEZA_TABLE_HEADER='"$(TABLE)"'
 BUILD := build
 PROGRAMS := $(patsubst %.cpp,$(BUILD)/%,$(wildcard *-tests.cpp))
 HEADERS := $(wildcard *.h ../core/bus/*.h ../core/stove/*.h ../tables/*.h)
 
 .PHONY: test checks clean
 
-test: $(PROGRAMS) checks
+# The checks run last: a check that fails then hides no test result
+test: $(PROGRAMS)
 	@for program in $(PROGRAMS); do echo "$$program"; ./$$program || exit 1; done
+	@$(MAKE) --no-print-directory checks
 
 # The full path of the source lets a test program find fixtures/ from wherever it runs
 $(BUILD)/%: %.cpp $(HEADERS)
@@ -21,8 +29,10 @@ $(BUILD)/%: %.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ $(CURDIR)/$<
 
 checks:
-	python3 check_private_data.py
-	python3 check_refresh_list.py
+	python3 check-private-data.py
+	python3 check-refresh-list.py
+	python3 check-climate-lists.py
+	python3 check-stove-safety.py
 
 clean:
 	rm -rf $(BUILD)

@@ -10,7 +10,7 @@ What `stoves/air-pellet-insert.yaml` shows in Home Assistant.
 | Numbers | target temperature, power level, room fan level, combustion air offset, pellet recipe, hours since service, service interval |
 | Switches | stove, eco stop, room thermostat, pellet loading, burner cleaning |
 | Other | stove mode (manual / automatic), clear alarm, reset service time |
-| Diagnostics | stove connected, request count, failed request count, commands sent count, last command result, dump stove statuses |
+| Diagnostics | stove connected, request count, failed request count, command count, last command result, dump stove statuses |
 
 ## Good to know before you press things
 

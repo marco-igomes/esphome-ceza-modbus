@@ -12,7 +12,7 @@
 #   stove_uart_tx_pin   the pin that sends to the stove
 #   stove_uart_rx_pin   the pin that receives from the stove
 # Requires: a table file from tables/ in the includes (the stove file lists it), and a Wi-Fi board (wifi_info)
-# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
+# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
 # Optional substitutions:
 #   ceza_modbus_path        default ceza-modbus: this folder, from the device file's folder
 #   stove_read_only           default 'true': nothing is ever written to the stove, the board only reads.

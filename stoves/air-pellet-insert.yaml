@@ -12,7 +12,7 @@
 #   climate (template)                   - https://esphome.io/components/climate/template/
 #
 # Requires: a board file from boards/ (the device file picks it)
-# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
+# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
 # https://esphome.io/components/packages/
 
 # The thermostat lists its presets and fan modes by hand (climate, below): a stove with other power or room fan
@@ -490,6 +490,7 @@ switch:
     restore_mode: DISABLED # a reboot of this board must not send a command
     name: Pellet loading
     icon: mdi:grain
+    entity_category: config
     lambda: 'return ceza_modbus::get_motor_run_bool("D100");'
     turn_on_action:
       - lambda: 'ceza_modbus::send_on("D100", "switch Pellet loading");'
@@ -509,6 +510,7 @@ switch:
     restore_mode: DISABLED # a reboot of this board must not send a command
     name: Burner cleaning
     icon: mdi:broom
+    entity_category: config
     lambda: 'return ceza_modbus::get_motor_run_bool("D104");'
     turn_on_action:
       - lambda: 'ceza_modbus::send_on("D104", "switch Burner cleaning");'

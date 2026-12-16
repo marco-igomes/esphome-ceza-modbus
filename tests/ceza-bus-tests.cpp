@@ -72,6 +72,21 @@ static void send_board_info_without_clock(SimulatedBench &bench) {
   CHECK_EQUAL(clock_write_count(bench), 0u);
 }
 
+// TIMINGS
+
+TEST(the_timings_and_the_queue_size_of_the_master_are_the_approved_ones) {
+  const Bus bus(bus_profile());
+  CHECK_EQUAL(bus.poll_interval_ms, 1000u);
+  CHECK_EQUAL(bus.answer_timeout_ms, 500u);
+  CHECK_EQUAL(bus.silent_interval_ms, 50u);
+  CHECK_EQUAL(bus.late_answer_wait_ms, 200u);
+  CHECK_EQUAL(bus.stale_block_ms, 5000u);
+  CHECK_EQUAL(bus.connection_timeout_ms, 10000u);
+  CHECK_EQUAL(bus.command_max_age_ms, 2000u);
+  CHECK_EQUAL(bus.max_waiting_writes, 8u);
+  CHECK_EQUAL(bus.board_info_interval_ms, 15u * 60u * 1000u);
+}
+
 // POLL ROUND
 
 TEST(the_first_requests_are_the_recorded_poll_round_in_its_order) {
@@ -372,6 +387,24 @@ TEST(a_write_with_no_answer_ends_with_no_answer_and_is_not_sent_again) {
   bench.bus.write_registers(0x0430, {2}, bench.now_ms, results.handler());
   bench.run(3000);
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
+}
+
+TEST(a_write_the_stove_answered_whose_read_back_gets_no_answer_ends_not_read_back) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  bench.bus.write_registers(0x0430, {2}, bench.now_ms, results.handler());
+  for (int steps = 0; steps < 400 && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
+  // The stove took the write; from here it answers no read of a holding register
+  bench.wire.silent_function = functions::READ_HOLDING_REGISTERS;
+  bench.run(bench.bus.answer_timeout_ms + bench.bus.late_answer_wait_ms + 100);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_READ_BACK);
+  CHECK_EQUAL(bench.wire.holding[0x0430], 2);
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
 }
 

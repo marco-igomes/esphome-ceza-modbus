@@ -14,13 +14,19 @@ device file            picks one stove file and one board file
   └── boards/          one file per board: chip and UART pins, and what only that board has
 ```
 
-| Layer | Files | Knows |
-| --- | --- | --- |
-| Bus | `core/bus/` | Modbus RTU, Ceza's own functions, pacing. No Ceza code, no kind of stove. |
-| Stove | `core/stove/` | Ceza codes, commands and their results, states and alarms. No register address. |
-| Table | `tables/` | Code → register, type, scale, bit. Data only. |
-| Kind of stove | `stoves/` | The entities of one kind of stove. |
-| Board | `boards/` | Board type, framework, pins. |
+| Layer | Files | Holds | Never holds |
+| --- | --- | --- | --- |
+| Bus | `core/bus/` | Modbus RTU, Ceza's own functions, pacing, the link | a Ceza code, a register address |
+| Stove | `core/stove/` | Ceza codes, commands and their checks, results, states and alarms, the thermostat: the same for every stove | a register address, a value of one stove |
+| Table | `tables/` | code → register, type, scale, bit, and the values of one controller family. Data only | logic, a value of one stove |
+| Kind of stove | `stoves/` | what one type and model has: its entities, their names and their ranges. YAML only | a rule about a command, C++ |
+| Board | `boards/` | board type, framework, pins, the board's own parts | a command, a Ceza code |
+
+The type of a stove (air or water) and its model are values its controller holds, such as the stove type
+(`C000`), the number of power levels (`C003`) and of fans (`C002`), and hydro on or off (`F700`). They are not
+another program. So the checks, the commands and the thermostat in `core/` are meant to be the same for every
+stove, and a stove file only says which entities a stove has and in which ranges. Only one stove was measured
+([What is tested](tested.md)): on another one this is not proven.
 
 `core/` is plain C++ with no ESPHome in it (the two `*-esphome.h` files and `ceza-stove-climate.h` aside), so
 it builds and runs on a computer. That is how the tests run.

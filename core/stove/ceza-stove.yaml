@@ -5,8 +5,14 @@
 #   sensor, text_sensor, button - command diagnostics
 #
 # Requires: core/bus/ceza-bus.yaml, and a table file from tables/ in the includes (the stove file lists it)
-# Requires: a Home Assistant time with id device_time_homeassistant, from the device file
+# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
+# Optional substitutions:
+#   stove_allow_unknown_firmware  default 'false': every write is refused while the controller's firmware code
+#                                 (D002) is not one the table was measured on. 'true': writes go out anyway.
 # https://esphome.io/components/packages/
+
+substitutions:
+  stove_allow_unknown_firmware: 'false'
 
 esphome:
   includes:
@@ -16,69 +22,60 @@ esphome:
   on_boot:
     - priority: 590
       then:
-        - lambda: 'ceza_modbus::setup_stove();'
+        - lambda: |-
+            ceza_modbus::setup_stove(${stove_allow_unknown_firmware}, [](const std::string &result) {
+              id(device_text_sensor_stove_last_command_result).publish_state(result);
+            });
 
 #
 # COMMAND DIAGNOSTICS
 #
 
 sensor:
-  # Commands sent to the stove since boot
+  # Commands the bus took since boot: each counts, sent or not (Stove::commands_taken_count)
   - platform: template
-    id: device_sensor_stove_commands_sent_count
-    name: Stove commands sent count
+    id: device_sensor_stove_command_count
+    name: Stove command count
     icon: mdi:counter
     state_class: total_increasing
     accuracy_decimals: 0
     entity_category: diagnostic
     update_interval: 60s
-    lambda: 'return ceza_modbus::stove().commands_sent_count;'
+    lambda: 'return ceza_modbus::stove().commands_taken_count;'
 
 button:
-  # Logs every code of the table with its value, 100 codes per press, wrapping after the last. Sends nothing
-  # to the stove.
+  # Logs every code of the table with its value, and the limits of the settings, at INFO. Sends nothing to the
+  # stove.
   - platform: template
-    id: device_button_dump_stove_statuses
-    name: Dump stove statuses
+    id: device_button_log_stove_values
+    name: Log stove values
     icon: mdi:text-box-search-outline
     entity_category: diagnostic
     on_press:
-      - lambda: 'ceza_modbus::dump_statuses_page();'
+      - lambda: 'ceza_modbus::start_logging_values();'
 
 text_sensor:
-  # Result of the last command: confirmed, or why not
+  # Result of the last command: "<code>=<value> confirmed", or why not. Published as each command ends.
   - platform: template
     id: device_text_sensor_stove_last_command_result
     name: Stove last command result
     icon: mdi:message-check-outline
     entity_category: diagnostic
     update_interval: never
-    lambda: |-
-      if (ceza_modbus::stove().last_command_result.empty()) {
-        return {};
-      }
-      return ceza_modbus::stove().last_command_result;
 
 #
 # COMMANDS AND ON TIME
 #
 
 interval:
-  # Ends the commands the stove reported, and shows each result
+  # Ends the commands the stove reported, and logs the next values while "Log stove values" runs
   - interval: 50ms
     then:
-      - lambda: |-
-          ceza_modbus::loop_stove();
-
-          static uint32_t shown_command_result_count = 0;
-          if (ceza_modbus::stove().command_result_count != shown_command_result_count) {
-            shown_command_result_count = ceza_modbus::stove().command_result_count;
-            id(device_text_sensor_stove_last_command_result).update();
-          }
+      - lambda: 'ceza_modbus::loop_stove();'
 
   # Follows the stove turning on and off, for the current on time
   - interval: 1s
     then:
       - lambda: |-
-          const ESPTime now = id(device_time_sntp).now();
+          const ESPTime now = id(device_time_homeassistant).now();
           ceza_modbus::update_on_time(now.is_valid() ? static_cast<uint32_t>(now.timestamp) : 0);

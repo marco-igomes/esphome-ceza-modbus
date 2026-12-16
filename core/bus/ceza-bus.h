@@ -288,7 +288,8 @@ class Bus {
   }
 
   // Changes the bits of `mask` in one holding register to those of `bits`: reads the register, writes it with
-  // the new bits and reads it back. The other bits keep what the stove holds at that moment.
+  // the new bits and reads it back. The other bits keep what the stove holds at that moment. Ends NOT_CONNECTED,
+  // with nothing written, when the link went down while the first read was out.
   bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
       return false;
@@ -297,10 +298,17 @@ class Bus {
     request.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, address, 1);
     request.written_first = address;
     request.written_count = 1;
-    request.on_done = [this, address, mask, bits, now_ms, on_done](AnswerStatus status, const Frame &answer) {
+    const uint32_t link_losses_before = link_loss_count_;
+    request.on_done = [this, address, mask, bits, now_ms, on_done, link_losses_before](AnswerStatus status,
+                                                                                      const Frame &answer) {
       std::vector<uint16_t> current;
       if (!is_read_answered(status, answer, functions::READ_HOLDING_REGISTERS, 1, current)) {
         on_done(to_write_result(status));
+        return;
+      }
+      // This answer can be the one that brings the link back: no write follows a link loss
+      if (link_loss_count_ != link_losses_before) {
+        on_done(WriteResult::NOT_CONNECTED);
         return;
       }
       store_register(RegisterKind::HOLDING_REGISTER, address, current[0]);
@@ -395,10 +403,12 @@ class Bus {
     last_byte_ms_ = now_ms;
   }
 
-  // To call every few milliseconds: ends the request in flight when its answer is complete or late, then sends
-  // the next one once the line was silent.
+  // To call every few milliseconds: takes the link down once it timed out, ends the request in flight when its
+  // answer is complete or late, then sends the next one once the line was silent.
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
+    // Before an answer is taken: a link that timed out during a request still goes down
+    update_link_state(now_ms);
     if (is_in_flight_) {
       finish_in_flight_request(now_ms);
     }
@@ -407,7 +417,6 @@ class Bus {
     }
     stray_byte_count += static_cast<uint32_t>(receive_buffer_.size());
     receive_buffer_.clear();
-    update_link_state(now_ms);
     expire_stale_blocks(now_ms);
     if (has_exchange_ && now_ms - last_exchange_ms_ < request_gap_ms) {
       return;
@@ -631,12 +640,17 @@ class Bus {
       is_board_info_due_ = true;
       return;
     }
+    link_loss_count_ += 1;
     has_answer_ = false;
     has_chrono_ = false;
     is_stove_clock_read_due_ = false;
     for (BlockImage &block : blocks_) {
       block.is_read = false;
       block.is_read_since_link_up = false;
+    }
+    // Asked again at link-up: the stove on the wire may not be the one that gave them
+    for (std::vector<RegisterLimits> &limits : limits_) {
+      limits.clear();
     }
     polls_.clear();
     std::deque<Request> dropped;
@@ -974,6 +988,8 @@ class Bus {
   bool has_answer_ = false;
   uint32_t last_answer_ms_ = 0;
   bool was_connected_ = false;
+  // Times the link went down since boot.
+  uint32_t link_loss_count_ = 0;
 
   BoardInfo board_info_;
   bool is_board_info_due_ = false;

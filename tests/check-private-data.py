@@ -9,6 +9,9 @@ Run before publishing: `python3 check_private_data.py`. It reads every file of t
     technical menu's password (input 0x003E and 0x003F)
 """
 
+# Keeps the type hints as text: `list[int] | None` then also runs on Python 3.9
+from __future__ import annotations
+
 import ipaddress
 import re
 import sys
