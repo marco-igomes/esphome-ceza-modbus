@@ -4,9 +4,11 @@
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of ../tables; the tests assert
 #                                          Ph2 values, so another table needs its own fixtures and stand-in values
+#   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make clean                             removes the built programs
 
 CXX ?= c++
+PYTHON ?= python3
 # The same include folders and standard as __LOCAL__/tests/esphome/ceza_modbus/test_ceza_modbus.py in the
 # repo this folder was built in: a change here goes there too
 CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
@@ -29,10 +31,10 @@ $(BUILD)/%: %.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ $(CURDIR)/$<
 
 checks:
-	python3 check-private-data.py
-	python3 check-refresh-list.py
-	python3 check-climate-lists.py
-	python3 check-stove-safety.py
+	$(PYTHON) check-private-data.py
+	$(PYTHON) check-refresh-list.py
+	$(PYTHON) check-climate-lists.py
+	$(PYTHON) check-stove-safety.py
 
 clean:
 	rm -rf $(BUILD)

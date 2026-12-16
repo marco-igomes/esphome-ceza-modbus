@@ -52,13 +52,14 @@ def entities(text: str) -> Iterator[tuple[str | None, int, list[str]]]:
     domain, entity_line, lines = None, None, []
     for number, line in enumerate(text.splitlines(), start=1):
         top_level = TOP_LEVEL_KEY.match(line)
-        if top_level or ENTITY_START.match(line):
+        entity_start = ENTITY_START.match(line)
+        if top_level or entity_start:
             if entity_line is not None:
                 yield domain, entity_line, lines
             entity_line, lines = None, []
         if top_level:
             domain = top_level.group(1)
-        elif ENTITY_START.match(line):
+        elif entity_start:
             entity_line = number
         lines.append(line)
     if entity_line is not None:
@@ -98,7 +99,7 @@ def command_problems(relative: Path, text: str) -> list[str]:
         if ALARM_COMMAND.search(line):
             problems.append(f"{relative}:{number}: D012 sent other than through send_clear_alarm_and_start")
         if not line.lstrip().startswith("#") and WRITE_CONTROL.search(line):
-            problems.append(f"{relative}:{number}: a lambda touches a check of the board; "
+            problems.append(f"{relative}:{number}: a lambda names a check of the board; "
                             "only setup_bus and setup_stove may")
     return problems
 
@@ -113,7 +114,7 @@ def problems(folder: Path = FOLDER) -> list[str]:
     if not sorted((folder / "stoves").glob("*.yaml")):
         sys.exit("no stove file found in stoves/: the check cannot run")
     for path in folder_yaml_files(folder):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         relative = path.relative_to(folder)
         found += restore_mode_problems(relative, text)
         found += motor_run_category_problems(relative, text)

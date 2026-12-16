@@ -384,8 +384,8 @@ class Stove {
   // True once both values is_motor_run_on reads were read: the logic state (D006) and the feeder bit (D100).
   bool is_motor_run_read() const { return has_value(codes::LOGIC_STATE) && has_value(codes::PELLET_LOADING); }
 
-  // The three _if_connected readers: with the link down the bus reads nothing once its loop has run; these readers
-  // also cover the time before that loop.
+  // The three _if_connected readers: once the bus loop marks the link down, read_register gives nothing; these
+  // readers give unknown from the moment the link is down.
 
   // The code's value as a number while the stove answers. NAN (unknown) while it does not, or while unread.
   float get_number_if_connected(const char *code, uint32_t now_ms) const {
@@ -538,7 +538,7 @@ class Stove {
     // A command still waiting when the link comes back must not confirm late, nor start the stove after a clear
     const bool is_link_down = !bus_.is_connected(now_ms);
     for (auto waiting = waiting_for_confirmation_.begin(); waiting != waiting_for_confirmation_.end();) {
-      // Also a link that went down and came back inside one master loop
+      // Also a link that went down and came back inside one bus loop
       const bool is_link_lost = is_link_down || bus_.link_loss_count() != waiting->link_losses_before;
       const bool is_confirmed_now = !is_link_lost && is_confirmed(*waiting);
       const bool is_in_time = !is_link_lost && now_ms - waiting->at_ms <= confirmation_timeout_ms;
@@ -747,8 +747,8 @@ class Stove {
   // still goes out.
   bool is_write_allowed() const { return allow_unknown_firmware || is_firmware_measured_since_link_up(); }
 
-  // The checks every command passes before its own: writable, not read only, connected, known firmware. The
-  // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough.
+  // The checks every command passes before its own: writable, not read only, connected, known firmware. Reports
+  // why not. The firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough.
   bool is_sendable(const CodeRow *row, const Command &command) {
     if (row == nullptr || row->write == WriteMethod::NONE) {
       return report(command, CommandResult::NOT_WRITABLE);
@@ -775,7 +775,7 @@ class Stove {
     return true;
   }
 
-  // A start goes out only with the alarm read and none present.
+  // A start goes out only with the alarm read and none present. Reports why not.
   bool is_free_of_alarm(const Command &command) {
     if (!has_value(codes::ALARM)) {
       return report(command, CommandResult::ALARM_UNKNOWN);
@@ -812,7 +812,7 @@ class Stove {
 
   // A motor run starts only with the stove off and not turned on (F000 reads 0, no stove start on the bus, none
   // that went out in the last motor_run_after_stove_start_ms), no motor run on and no motor-run start
-  // unfinished. Nothing is sent while a value that decides it is unread.
+  // unfinished. Nothing is sent while a value that decides it is unread. Reports why not.
   bool is_motor_run_start_sendable(const Command &command) {
     if (!is_stove_off(command)) {
       return false;
@@ -832,7 +832,7 @@ class Stove {
   }
 
   // A motor run's stop is sent while that run is on, or while its own start is unfinished with the stove off.
-  // Nothing is sent while a value that decides it is unread.
+  // Nothing is sent while a value that decides it is unread. Reports why not.
   bool is_motor_run_stop_sendable(const Command &command) {
     if (!is_motor_run_read()) {
       return report(command, CommandResult::STATE_UNKNOWN);

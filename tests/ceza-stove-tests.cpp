@@ -1231,20 +1231,20 @@ using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
 
 // How late the stove loop after the command runs: on time, one period, four periods.
 constexpr uint32_t STOVE_LOOP_LATE_MS[] = {0, 50, 200};
-// The same, and long enough for the link to go down and come back between two stove loops.
+// The same, plus one long enough for the link to go down and come back between two stove loops.
 constexpr uint32_t LINK_LOSS_STOVE_LOOP_LATE_MS[] = {0, 50, 200, 1000};
 // How long the two loops run at the board's periods before a test begins.
 constexpr uint32_t BOARD_TIMING_FIRST_RUN_MS = 200;
 
-// Runs `run_one` for each late time of `stove_loop_late_ms`, every place a 50 ms stove loop can fall after a
-// 10 ms master loop, and both orders.
+// Runs `run_one` for each late time of `stove_loop_late_ms`, every place the stove loop can fall after a bus
+// loop, and both orders.
 static void for_every_board_loop_line_up(std::span<const uint32_t> stove_loop_late_ms,
-                                         const std::function<void(uint32_t, bool, uint32_t)> &run_one) {
+                                         const std::function<void(uint32_t, uint32_t, bool)> &run_one) {
   for (const uint32_t late_ms : stove_loop_late_ms) {
     for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
          phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
       for (const bool stove_loop_first : {false, true}) {
-        run_one(phase_ms, stove_loop_first, late_ms);
+        run_one(late_ms, phase_ms, stove_loop_first);
       }
     }
   }
@@ -1256,7 +1256,7 @@ static void for_every_board_loop_line_up(std::span<const uint32_t> stove_loop_la
 static void for_every_board_loop_timing(const char *round, const std::function<void(SimulatedBench &)> &ask,
                                         const std::string &expected_result,
                                         const std::function<bool(const SimulatedBench &, size_t)> &is_written) {
-  for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t phase_ms, bool stove_loop_first, uint32_t late_ms) {
+  for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
     SimulatedBench bench;
     start(bench, round);
     bench.use_board_loop_timing(phase_ms, stove_loop_first);
@@ -1275,7 +1275,7 @@ static void for_every_board_loop_timing(const char *round, const std::function<v
 
 TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_line_up) {
   for_every_board_loop_line_up(
-      LINK_LOSS_STOVE_LOOP_LATE_MS, [](uint32_t phase_ms, bool stove_loop_first, uint32_t late_ms) {
+      LINK_LOSS_STOVE_LOOP_LATE_MS, [](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
         SimulatedBench bench;
         // The link times out well within the confirmation time
         bench.bus.connection_timeout_ms = 3000;

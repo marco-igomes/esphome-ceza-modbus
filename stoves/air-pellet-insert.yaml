@@ -19,8 +19,8 @@
 # levels changes these two values in a copy of this file, not in the device file, so both stay in step
 # (tests/check-climate-lists.py).
 substitutions:
-  # E601: the room fan level that means automatic; the fixed levels are 1 to the one below it;
-  # 1 to 9 (the thermostat reads one digit)
+  # E601: the room fan level that means automatic, 1 to 9 (the thermostat reads one digit);
+  # the fixed levels are 1 to the level below it
   stove_room_fan_automatic_level: '6'
   # E600: the highest power level; 1 to 9 (the thermostat reads one digit)
   stove_highest_power_level: '5'

@@ -381,7 +381,7 @@ template<typename StandIn> struct Bench {
   }
 
   // The board's periods: Bus::loop every BOARD_BUS_LOOP_INTERVAL_MS, Stove::loop every
-  // BOARD_STOVE_LOOP_INTERVAL_MS, the next one in the first master loop `stove_loop_phase_ms` or more from now.
+  // BOARD_STOVE_LOOP_INTERVAL_MS, the next one in the first bus loop `stove_loop_phase_ms` or more from now.
   void use_board_loop_timing(uint32_t stove_loop_phase_ms, bool stove_loop_first) {
     bus_loop_interval_ms = BOARD_BUS_LOOP_INTERVAL_MS;
     stove_loop_interval_ms = BOARD_STOVE_LOOP_INTERVAL_MS;

@@ -836,8 +836,9 @@ TEST(a_clock_write_dropped_before_it_went_out_is_logged_as_a_warning) {
   bench.bus.sends_board_info = true;
   bench.bus.set_board_info(example_board_info());
   // The board info's first write goes out; the writes are blocked before the clock behind it
-  for (int steps = 0;
-       steps < FRAME_WAIT_STEPS_MAX && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX &&
+                      bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty();
+       steps++) {
     bench.step();
   }
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);

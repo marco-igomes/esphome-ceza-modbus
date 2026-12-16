@@ -36,7 +36,7 @@ def listed(text: str, key: str) -> list[str] | None:
 def problems() -> list[str]:
     found = []
     for path in sorted(STOVES.glob("*.yaml")):
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         if "\nclimate:" not in text:
             continue
         substitutions = dict(SUBSTITUTION.findall(text))

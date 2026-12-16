@@ -72,8 +72,8 @@ Compare yours with this list before you trust a register.
 
 The firmware code (`D002`) says where the controller keeps each value, and the parameters code (`D011`) which
 factory values it holds: both assumed from one stove. A stove that reads the same two codes likely keeps every
-value in the same place. With other codes, some values may sit elsewhere: start
-read-only and compare each reading with the stove's panel.
+value in the same place. With other codes, some values may sit elsewhere: start read-only and compare each
+reading with the stove's panel.
 
 What each part depends on:
 

@@ -59,7 +59,7 @@ def board_info_registers() -> list[tuple[int, int, int]]:
     """The IP address register, the Wi-Fi name register and its count, of every table file."""
     found = []
     for path in table_files():
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         fields = [IP_ADDRESS_REGISTER.search(text), SSID_REGISTER.search(text), SSID_REGISTER_COUNT.search(text)]
         if not all(fields):
             sys.exit(f"tables/{path.name}: no board info registers found: the check cannot run")
@@ -71,7 +71,7 @@ def password_registers() -> list[tuple[int, int]]:
     """The read function and the address of each register of the technical menu's password, of every table file."""
     found = []
     for path in table_files():
-        match = PASSWORD_REGISTERS.search(path.read_text())
+        match = PASSWORD_REGISTERS.search(path.read_text(encoding="utf-8"))
         if match is None:
             sys.exit(f"tables/{path.name}: no password registers found: the check cannot run")
         first = int(match.group(2), 16)
@@ -94,7 +94,7 @@ def is_documentation_address(text: str) -> bool:
 
 def text_problems(path: Path, folder: Path = FOLDER) -> list[str]:
     try:
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except UnicodeDecodeError:
         return [f"{path.relative_to(folder)}: not a text file"]
     problems = []
@@ -179,7 +179,7 @@ def exchange_problems(request: bytes, answer: bytes) -> list[str]:
 
 def fixture_problems(path: Path) -> list[str]:
     problems = []
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line or line.startswith("#"):
             continue
         try:
