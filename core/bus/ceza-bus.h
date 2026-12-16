@@ -463,13 +463,13 @@ class Bus {
     bool is_read_since_link_up = false;
   };
 
-  // The register's value from the first poll block that holds it and has `is_held` set.
-  bool read_block_value(RegisterKind kind, uint16_t address, bool BlockImage::*is_held, uint16_t &value) const {
+  // The register's value from the first poll block that holds it and has `read_flag` set.
+  bool read_block_value(RegisterKind kind, uint16_t address, bool BlockImage::*read_flag, uint16_t &value) const {
     for (size_t index = 0; index < blocks_.size(); index++) {
       const RegisterBlock &block = profile_.poll_blocks[index];
       const bool is_inside = block.kind == kind && address >= block.first_register &&
                              address < block.first_register + block.count;
-      if (is_inside && blocks_[index].*is_held) {
+      if (is_inside && blocks_[index].*read_flag) {
         value = blocks_[index].values[address - block.first_register];
         return true;
       }

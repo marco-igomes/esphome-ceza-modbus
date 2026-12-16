@@ -49,7 +49,7 @@ struct ClockLog {
 };
 
 // The most steps a test waits for a frame to go out: 10 s of the bench's clock.
-constexpr int WAIT_STEPS_MAX = 2000;
+constexpr int FRAME_WAIT_STEPS_MAX = 2000;
 
 // The local time of example_board_info(), as the clock lines show it.
 static const std::string EXAMPLE_LOCAL_TIME = "2026-12-13 02:00:02";
@@ -575,7 +575,7 @@ TEST(a_chrono_program_whose_read_back_gets_no_answer_is_not_read_back) {
   const size_t sent_before = bench.sent.size();
   Results results;
   bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
-  for (int steps = 0; steps < WAIT_STEPS_MAX && !bench.has_sent("0143130505", sent_before); steps++) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && !bench.has_sent("0143130505", sent_before); steps++) {
     bench.step();
   }
   // The write is answered; the stove answers nothing after it
@@ -836,7 +836,8 @@ TEST(a_clock_write_dropped_before_it_went_out_is_logged_as_a_warning) {
   bench.bus.sends_board_info = true;
   bench.bus.set_board_info(example_board_info());
   // The board info's first write goes out; the writes are blocked before the clock behind it
-  for (int steps = 0; steps < WAIT_STEPS_MAX && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
+  for (int steps = 0;
+       steps < FRAME_WAIT_STEPS_MAX && bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty(); steps++) {
     bench.step();
   }
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
@@ -855,7 +856,7 @@ TEST(the_stove_clock_registers_are_logged_from_the_first_poll_after_a_confirmed_
   load_stove_off(bench);
   bench.bus.sends_board_info = true;
   bench.bus.set_board_info(example_board_info());
-  for (int steps = 0; steps < WAIT_STEPS_MAX && clock_write_count(bench) == 0; steps++) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && clock_write_count(bench) == 0; steps++) {
     bench.step();
   }
   CHECK_EQUAL(clock_write_count(bench), 1u);

@@ -4,6 +4,7 @@
 #include "test-support.h"
 
 #include <cmath>
+#include <span>
 
 #include CEZA_TABLE_HEADER
 #include "ceza-stove.h"
@@ -1230,44 +1231,51 @@ using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
 
 // How late the stove loop after the command runs: on time, one period, four periods.
 constexpr uint32_t STOVE_LOOP_LATE_MS[] = {0, 50, 200};
+// The same, and long enough for the link to go down and come back between two stove loops.
+constexpr uint32_t LINK_LOSS_STOVE_LOOP_LATE_MS[] = {0, 50, 200, 1000};
 // How long the two loops run at the board's periods before a test begins.
 constexpr uint32_t BOARD_TIMING_FIRST_RUN_MS = 200;
 
-// At the board's periods: for every place a 50 ms stove loop can fall after a 10 ms master loop, in both orders,
-// and with the next Stove::loop late by each of STOVE_LOOP_LATE_MS, a fresh bench runs `ask` while the read that
-// shows another firmware code is out. The command must end `expected_result` with `is_written` false.
-static void for_every_board_loop_timing(const char *round, const std::function<void(SimulatedBench &)> &ask,
-                                        const std::string &expected_result,
-                                        const std::function<bool(const SimulatedBench &, size_t)> &is_written) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
+// Runs `run_one` for each late time of `stove_loop_late_ms`, every place a 50 ms stove loop can fall after a
+// 10 ms master loop, and both orders.
+static void for_every_board_loop_line_up(std::span<const uint32_t> stove_loop_late_ms,
+                                         const std::function<void(uint32_t, bool, uint32_t)> &run_one) {
+  for (const uint32_t late_ms : stove_loop_late_ms) {
     for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
          phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
       for (const bool stove_loop_first : {false, true}) {
-        SimulatedBench bench;
-        start(bench, round);
-        bench.use_board_loop_timing(phase_ms, stove_loop_first);
-        bench.run(BOARD_TIMING_FIRST_RUN_MS);
-        read_another_firmware_code_behind_a_request_in_flight(bench);
-        const size_t sent_before = bench.sent.size();
-        const size_t results_before = bench.results.size();
-        ask(bench);
-        bench.delay_next_stove_loop(late_ms);
-        bench.run(2500);
-        CHECK_EQUAL(bench.results.size(), results_before + 1);
-        CHECK_TEXT(bench.result(results_before), expected_result);
-        CHECK(!is_written(bench, sent_before));
+        run_one(phase_ms, stove_loop_first, late_ms);
       }
     }
   }
 }
 
+// At the board's periods: for every line-up of the two loops, with the next Stove::loop late by each of
+// STOVE_LOOP_LATE_MS, a fresh bench runs `ask` while the read that shows another firmware code is out. The
+// command must end `expected_result` with `is_written` false.
+static void for_every_board_loop_timing(const char *round, const std::function<void(SimulatedBench &)> &ask,
+                                        const std::string &expected_result,
+                                        const std::function<bool(const SimulatedBench &, size_t)> &is_written) {
+  for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t phase_ms, bool stove_loop_first, uint32_t late_ms) {
+    SimulatedBench bench;
+    start(bench, round);
+    bench.use_board_loop_timing(phase_ms, stove_loop_first);
+    bench.run(BOARD_TIMING_FIRST_RUN_MS);
+    read_another_firmware_code_behind_a_request_in_flight(bench);
+    const size_t sent_before = bench.sent.size();
+    const size_t results_before = bench.results.size();
+    ask(bench);
+    bench.delay_next_stove_loop(late_ms);
+    bench.run(2500);
+    CHECK_EQUAL(bench.results.size(), results_before + 1);
+    CHECK_TEXT(bench.result(results_before), expected_result);
+    CHECK(!is_written(bench, sent_before));
+  });
+}
+
 TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_line_up) {
-  // On time, one period, four periods, and long enough for the link to go down and come back between two
-  // stove loops
-  for (const uint32_t late_ms : {0u, 50u, 200u, 1000u}) {
-    for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
-         phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
-      for (const bool stove_loop_first : {false, true}) {
+  for_every_board_loop_line_up(
+      LINK_LOSS_STOVE_LOOP_LATE_MS, [](uint32_t phase_ms, bool stove_loop_first, uint32_t late_ms) {
         SimulatedBench bench;
         // The link times out well within the confirmation time
         bench.bus.connection_timeout_ms = 3000;
@@ -1292,9 +1300,7 @@ TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_
         CHECK_EQUAL(bench.results.size(), 1u);
         CHECK_TEXT(bench.result(0), "D012=0 not confirmed by the stove");
         CHECK_EQUAL(start_writes(bench), 0u);
-      }
-    }
-  }
+      });
 }
 
 TEST(a_setting_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {

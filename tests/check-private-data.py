@@ -5,11 +5,11 @@ Run before publishing: `python3 check-private-data.py`. It reads every file of t
   - a MAC address, an e-mail address, a three-digit device number in square brackets
   - an entity id of the house the folder was built in: `custom_` or `esphome_` and a three-digit device number
   - a Wi-Fi name, password, key, token, PSK or user name written out in a YAML file instead of `!secret`, also as
-    a list item; in secrets.example.yaml, a
-    value that is not a placeholder ("your ..." or "replace with ...")
+    a list item; in secrets.example.yaml, a value that is not a placeholder ("your ..." or "replace with ...")
   - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds
     private values: the board's IP address, the Wi-Fi name and the technical menu's password (their registers
-    are read from the BUS_PROFILE of each table file, tables/*.h)
+    are read from the BUS_PROFILE of each table file, tables/*.h). The chrono answers (function 0x43) are not
+    checked
 """
 
 # Keeps the type hints as text: `list[int] | None` then also runs on Python 3.9

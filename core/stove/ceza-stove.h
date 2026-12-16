@@ -384,7 +384,8 @@ class Stove {
   // True once both values is_motor_run_on reads were read: the logic state (D006) and the feeder bit (D100).
   bool is_motor_run_read() const { return has_value(codes::LOGIC_STATE) && has_value(codes::PELLET_LOADING); }
 
-  // The three _if_connected readers: with the link down the bus already reads nothing; kept as a second check.
+  // The three _if_connected readers: with the link down the bus reads nothing once its loop has run; these readers
+  // also cover the time before that loop.
 
   // The code's value as a number while the stove answers. NAN (unknown) while it does not, or while unread.
   float get_number_if_connected(const char *code, uint32_t now_ms) const {
@@ -786,7 +787,7 @@ class Stove {
   }
 
   // A stove start, the clear before one and a motor-run start go out only with the logic state read, no motor run
-  // on and no motor-run start unfinished.
+  // on and no motor-run start unfinished. Reports why not.
   bool is_free_of_motor_run(const Command &command) {
     if (!has_value(codes::LOGIC_STATE)) {
       return report(command, CommandResult::STATE_UNKNOWN);

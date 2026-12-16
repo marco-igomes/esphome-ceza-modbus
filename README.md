@@ -85,8 +85,8 @@ What each part depends on:
 | `tests/fixtures/` | recorded values, such as the feeder, extractor and fan settings of each power level | the factory values of a 9 kW stove, `D011` |
 
 No code here is tied to 9 kW; only the recorded values are. A stove of another power holds other factory
-values, which the board reads from the stove itself. The ranges of the stove file are written by hand: set them
-from what "Log stove values" logs ([Setup](docs/setup.md#settings-of-a-device-file)).
+values, which the board reads and logs but does not use. The ranges of the stove file are written by hand: set
+them from what "Log stove values" logs ([Setup](docs/setup.md#settings-of-a-device-file)).
 
 ## Boards
 
@@ -139,7 +139,7 @@ What ran on a real stove: [What is tested](docs/tested.md).
 | [Setup](docs/setup.md) | Install, the first start, the settings of a device file, what the board sends to the stove |
 | [Entities](docs/entities.md) | What a client shows, and what to know before you press things |
 | [Safety](docs/safety.md) | What the firmware does on each fault, what it relies on, who can reach it, the live tests |
-| [How it works](docs/how-it-works.md) | The layers, the protocol, how to add a stove or a board, the tests |
+| [How it works](docs/how-it-works.md) | The layers, the protocol, how to add a stove or a board, the board's timings and limits, the tests |
 | [What is tested](docs/tested.md) | What ran on a real stove, and what did not |
 | [Examples](examples/README.md) | The example device file and its secrets file |
 

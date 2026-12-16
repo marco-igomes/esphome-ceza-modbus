@@ -53,11 +53,6 @@ change these in a copy of the stove file, not in the device file: the thermostat
 listed by hand beside them (`tests/check-climate-lists.py`). The thermostat's presets and fan modes take one
 digit: power and room fan levels 1 to 9. Its fan modes are the room fan's levels below the automatic level.
 
-Some limits of the stove file are numbers, not substitutions: power level and room fan level from 1, "Hours
-since service" 0 to 65535, "Service interval" in steps of 100. Whatever an entity allows, the board also
-checks each setting against the limits the stove gives, and refuses a value outside them ("not sent: outside
-the stove's limits").
-
 | Substitution | Default | Meaning |
 | --- | --- | --- |
 | `stove_room_fan_automatic_level` | `'6'` | `E601`: the room fan level that means automatic |
@@ -65,6 +60,11 @@ the stove's limits").
 | `stove_target_temperature_min`, `stove_target_temperature_max` | `'5'`, `'40'` | `E001`: the target temperature limits, °C |
 | `stove_steps_min`, `stove_steps_max` | `'-10'`, `'10'` | `E615` to `E618`: the limits of the combustion air offset and the pellet recipe, in steps |
 | `stove_service_interval_max_hours` | `'50000'` | `C101`: the upper limit of the service interval, hours |
+
+Some limits of the stove file are numbers, not substitutions: power level and room fan level from 1, "Hours
+since service" 0 to 65535, "Service interval" in steps of 100. Whatever an entity allows, the board also
+checks each setting against the limits the stove gives, and refuses a value outside them ("not sent: outside
+the stove's limits").
 
 The example device file also sets `name` and `friendly_name`.
 
