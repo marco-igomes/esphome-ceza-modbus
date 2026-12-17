@@ -33,25 +33,28 @@ PLANTED_PRIVATE_VALUES = {
     "device.yaml": "api:\n  encryption:\n    api_encryption_key: 'planted-not-a-secret='\n",
     "secrets.example.yaml": "wifi_ssid: your Wi-Fi name\nota_encryption_key: 'planted-not-a-secret='\n",
     "flow_mapping.yaml": "wifi: {ssid: Planted, password: planted}\n",
+    "second_key_of_a_flow_mapping.yaml": "wifi: {ssid: !secret wifi_ssid, password: planted}\n",
     "quoted_key.yaml": '"password": "planted"\n',
     "client_secret.yaml": "client_secret: planted\n",
-    "byte_order_mark.yaml": "﻿password: planted\n",
+    "byte_order_mark.yaml": "\N{BYTE ORDER MARK}password: planted\n",
     # Built from parts: the check also reads this file
     "ipv6_address.yaml": "use_address: " + ":".join(["fd12", "3456", "789a", "", "23"]) + "\n",
 }
-# A file the private data check must pass: forms near a rule that break none
-PRIVATE_DATA_NEAR_MISS = (
-    "use_address: 2001:db8::23\nlambda: 'return ceza_modbus::codes::STOVE_POWER;'\nat: 12:30:00\n"
-    "password: !secret wifi_password\n"
-)
+# The planted files of the private data check that hold more than one private value, and how many
+PLANTED_PRIVATE_VALUE_COUNTS = {"flow_mapping.yaml": 2}
+# Planted files the private data check must pass: forms near a rule that break none
+PLANTED_PRIVATE_DATA_PASSES = {
+    "device.yaml": "use_address: 2001:db8::23\nlambda: 'return ceza_modbus::codes::STOVE_POWER;'\nat: 12:30:00\n"
+                   "password: !secret wifi_password\n",
+}
 
 # Planted files of the stove safety check: each breaks one rule once
 PLANTED_BREAKS = {
     "switch_with_id_first": "switch:\n  - id: device_switch_x\n    platform: template\n",
     "switch_before_a_good_one": "switch:\n  - platform: template\n  - platform: template\n    restore_mode: DISABLED\n",
     "switch_after_a_good_one": "switch:\n  - platform: template\n    restore_mode: DISABLED\n  - platform: template\n",
-    "switch_after_a_byte_order_mark": "﻿switch:\n  - platform: template\n",
-    "climate_in_an_example":"climate:\n  - platform: thermostat\n    restore_mode: RESTORE_DEFAULT_OFF\n",
+    "switch_after_a_byte_order_mark": "\N{BYTE ORDER MARK}switch:\n  - platform: template\n",
+    "climate_in_an_example": "climate:\n  - platform: thermostat\n    restore_mode: RESTORE_DEFAULT_OFF\n",
     "plain_start": button_lambda('ceza_modbus::send_on("F000", "x");'),
     "plain_start_as_a_number": button_lambda('ceza_modbus::send_command("F000", 1.0f, "x");'),
     "plain_start_as_a_variable": "number:\n  - platform: template\n    set_action:\n"
@@ -175,6 +178,10 @@ PLANTED_TIME_ID_BREAKS = {
         "return id(${time_id}).now()", "auto &time = *id(device_time); return time.now()")},
     "space_before_now": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
         "${time_id}).now()", "device_time) .now()")},
+    "space_before_the_parentheses": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}).now()", "device_time).now ()")},
+    "space_inside_the_parentheses": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}).now()", "device_time).now( )")},
     "yaml_time_id_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
                                      + "text_sensor:\n  - platform: template\n    time_id: device_time\n"},
 }
@@ -192,21 +199,38 @@ PLANTED_TIME_ID_PASSES = {
 
 # The board file with the status LED, and the bus package whose sensor it extends
 STATUS_LED_BOARD = TESTS.parent / "boards" / "m5stack-atom-lite.yaml"
-BUS_PACKAGE = TESTS.parent / "core" / "bus" / "ceza-bus.yaml"
+BUS_PACKAGE_FILE = TESTS.parent / load_check("check-status-led").BUS_PACKAGE
 # The one action of the board file's default script for the connected state
 DEFAULT_SCRIPT_LINE = "      - light.turn_off: device_status_led\n"
 # The LED's id line, with the end of the line before it: the id is written deeper in the board's actions too
 LED_ID_LINE = "\n    id: device_status_led\n"
 
 
-def led_effect_action(effect: str) -> str:
-    """A script action that turns the LED on with `effect`."""
-    return f"      - light.turn_on:\n          id: device_status_led\n          effect: {effect}\n"
+def led_effect_action(effect: str, light_id: str = "device_status_led") -> str:
+    """A script action that turns the light `light_id` on with `effect`."""
+    return f"      - light.turn_on:\n          id: {light_id}\n          effect: {effect}\n"
 
 
 def extra_led_script(effect: str) -> str:
-    """A script added at the end of the board file that turns the LED on with `effect`."""
-    return "  - id: device_script_test\n    then:\n" + led_effect_action(effect)
+    """A script added at the end of the board file that turns another light on with `effect`."""
+    return "  - id: device_script_test\n    then:\n" + led_effect_action(effect, "device_light_test")
+
+
+def led_off_action(item_indent: int) -> str:
+    """An action at `item_indent` that turns the LED off, in two lines so it is not DEFAULT_SCRIPT_LINE."""
+    return f"{' ' * item_indent}- light.turn_off:\n{' ' * (item_indent + 4)}id: device_status_led\n"
+
+
+def added_interval(action: str) -> tuple[str, str]:
+    """A change that adds, after the board file's last line, an interval that runs `action` every second."""
+    return DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + "interval:\n  - interval: 1s\n    then:\n" + action
+
+
+# The end of "Blink blue", and of "Blink yellow" with the light
+BLINK_BLUE_END = "            - state: false\n              duration: 250ms\n      - strobe:"
+LIGHT_END = "              duration: 250ms\n\nbinary_sensor:"
+# The end of device_script_show_status's lambda
+SHOW_STATUS_END = "              id(device_script_show_when_connected).execute();\n            }\n          }\n"
 
 
 # One change of the board file per rule of the status LED check, as (old text, new text): each breaks it once
@@ -244,6 +268,29 @@ PLANTED_STATUS_LED_BREAKS = {
     "when_connected_without_the_stove": ("              - lambda: 'return ceza_modbus::is_connected();'\n", ""),
     "connected_script_run_elsewhere": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + "  - id: device_script_test\n"
                                        "    then:\n      - script.execute: ${status_led_when_connected_script}\n"),
+    "show_status_then_off": (SHOW_STATUS_END, SHOW_STATUS_END + led_off_action(6)),
+    "when_connected_else_off": ("            - script.execute: ${status_led_when_connected_script}\n",
+                                "            - script.execute: ${status_led_when_connected_script}\n"
+                                "          else:\n" + led_off_action(12)),
+    "link_release_off": ("    on_state:\n      - script.execute: device_script_show_status\n",
+                         "    on_state:\n      - script.execute: device_script_show_status\n"
+                         "    on_release:\n" + led_off_action(6)),
+    "second_boot_item_off": ("        - script.execute: device_script_show_status\n",
+                             "        - script.execute: device_script_show_status\n"
+                             "    - priority: -100\n      then:\n" + led_off_action(8)),
+    "blink_blue_red_step": (BLINK_BLUE_END, BLINK_BLUE_END.replace(
+        "      - strobe:", "            - state: true\n              red: 100%\n              duration: 250ms\n"
+                           "      - strobe:")),
+    "blink_yellow_dark_step": (LIGHT_END, LIGHT_END.replace(
+        "\n\n", "\n            - state: false\n              duration: 1000ms\n\n")),
+    "interval_turns_off": added_interval(led_off_action(6)),
+    "interval_runs_the_turn_off_script": added_interval("      - script.execute: device_script_turn_off_status_led\n"),
+    "interval_shows_wifi_connected": added_interval("      - script.execute: device_script_show_wifi_connected\n"),
+    "light_turn_on_runs_the_turn_off_script": ("    channel_colors: GRB\n", "    channel_colors: GRB\n    on_turn_on:\n"
+                                               "      - script.execute: device_script_turn_off_status_led\n"),
+    "partition_light_on_the_led": (LIGHT_END, LIGHT_END.replace(
+        "\n\n", "\n  - platform: partition\n    name: \"LED\"\n    segments:\n      - id: device_status_led\n"
+                "        from: 0\n        to: 0\n\n")),
 }
 # Changes of the board file the status LED check must pass: forms near a rule that break none
 PLANTED_STATUS_LED_PASSES = {
@@ -269,24 +316,24 @@ def status_led_folder(folder: Path, change: tuple[str, str] | None, bus_package:
         if board.count(old) != 1:
             raise AssertionError(f"the board file holds {old!r} {board.count(old)} times, not once")
         board = board.replace(old, new)
-    bus = BUS_PACKAGE.read_text(encoding="utf-8") if bus_package is None else bus_package
+    bus = BUS_PACKAGE_FILE.read_text(encoding="utf-8") if bus_package is None else bus_package
     return files_folder(folder, {"boards/m5stack-atom-lite.yaml": board, "core/bus/ceza-bus.yaml": bus})
 
 
 def planted_folder(folder: Path, extra_file: str | None, extra_path: str = "examples/device.yaml") -> Path:
     """A folder with a clean stove file, and `extra_file` at `extra_path` when given."""
     (folder / "stoves").mkdir(parents=True)
-    (folder / "stoves" / "stove.yaml").write_text(CLEAN_STOVE_FILE)
+    (folder / "stoves" / "stove.yaml").write_text(CLEAN_STOVE_FILE, encoding="utf-8")
     if extra_file is not None:
         (folder / extra_path).parent.mkdir(parents=True, exist_ok=True)
-        (folder / extra_path).write_text(extra_file)
+        (folder / extra_path).write_text(extra_file, encoding="utf-8")
     return folder
 
 
 def stove_file_problems(check_name: str, folder: Path, stove_file: str) -> list[str]:
     """The problems a check that reads only stoves/ finds in one planted stove file."""
     (folder / "stoves").mkdir()
-    (folder / "stoves" / "stove.yaml").write_text(stove_file)
+    (folder / "stoves" / "stove.yaml").write_text(stove_file, encoding="utf-8")
     check = load_check(check_name)
     check.STOVES = folder / "stoves"
     return check.problems()
@@ -311,13 +358,24 @@ class PrivateDataCheckTest(CheckTest):
                 folder = self.folder(file_name.replace(".", "_"))
                 planted = folder / file_name
                 planted.write_text(text, encoding="utf-8")
-                self.assertEqual(len(load_check("check-private-data").text_problems(planted, folder)), 1)
+                self.assertEqual(len(load_check("check-private-data").text_problems(planted, folder)),
+                                 PLANTED_PRIVATE_VALUE_COUNTS.get(file_name, 1))
 
-    def test_passes_the_near_miss(self):
-        folder = self.folder("near_miss")
-        planted = folder / "device.yaml"
-        planted.write_text(PRIVATE_DATA_NEAR_MISS, encoding="utf-8")
-        self.assertEqual(load_check("check-private-data").text_problems(planted, folder), [])
+    def test_passes_each_planted_near_miss(self):
+        for file_name, text in PLANTED_PRIVATE_DATA_PASSES.items():
+            with self.subTest(file_name):
+                folder = self.folder(file_name.replace(".", "_"))
+                planted = folder / file_name
+                planted.write_text(text, encoding="utf-8")
+                self.assertEqual(load_check("check-private-data").text_problems(planted, folder), [])
+
+    def test_reads_a_fixture_saved_with_a_byte_order_mark(self):
+        folder = self.folder("fixture")
+        fixture = folder / "poll-round.txt"
+        fixture.write_text("\N{BYTE ORDER MARK}# A planted fixture with no exchange\n", encoding="utf-8")
+        check = load_check("check-private-data")
+        check.FOLDER = folder
+        self.assertEqual(check.fixture_problems(fixture), [])
 
 
 class StoveSafetyCheckTest(CheckTest):
@@ -425,7 +483,7 @@ class StatusLedCheckTest(CheckTest):
         self.assertEqual(load_check("check-status-led").problems(folder), [])
 
     def test_stops_without_the_board_file(self):
-        bus_package = BUS_PACKAGE.read_text(encoding="utf-8")
+        bus_package = BUS_PACKAGE_FILE.read_text(encoding="utf-8")
         folder = files_folder(self.folder("no_board"), {"core/bus/ceza-bus.yaml": bus_package})
         with self.assertRaises(SystemExit):
             load_check("check-status-led").problems(folder)
@@ -438,3 +496,4 @@ class StatusLedCheckTest(CheckTest):
 
 if __name__ == "__main__":
     unittest.main()
+

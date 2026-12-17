@@ -133,11 +133,15 @@ constexpr uint16_t FEEDER_MOTOR_BIT = 5;
 constexpr uint16_t LOGIC_STATE_REGISTER = 0x0029;
 constexpr uint16_t LOGIC_STATE_OFF = 2;
 constexpr uint16_t LOGIC_STATE_MOTOR_RUN = 10;
-// The F000 register, a holding register, and its power bit.
+// The F000 register, a holding register, and the mask of its power bit.
 constexpr uint16_t POWER_REGISTER = 0x0007;
-constexpr uint16_t POWER_BIT = 1;
-// The frame of the input block's poll.
-inline const std::string INPUT_POLL_HEX = "010400000074";
+constexpr uint16_t POWER_MASK = 1;
+
+// The first bytes of frames the tests look for, as hex: the input block's poll, a write of the target
+// temperature (E001), and the board info's first write.
+inline const std::string INPUT_POLL_PREFIX_HEX = "010400000074";
+inline const std::string TARGET_WRITE_PREFIX_HEX = "01100008";
+inline const std::string BOARD_INFO_WRITE_PREFIX_HEX = "01102004";
 
 struct SimulatedStove {
   std::map<uint16_t, uint16_t> holding;
@@ -356,8 +360,8 @@ constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STO
 constexpr uint32_t CLIENT_COMMAND_AFTER_BUS_LOOP_MS = BOARD_BUS_LOOP_INTERVAL_MS - 1;
 // Longer than a poll round: every block that answers is read in it.
 constexpr uint32_t POLL_ROUND_WAIT_MS = 1500;
-// The most steps the bench waits for the master before it ends the test.
-constexpr int BENCH_WAIT_STEPS_MAX = 2000;
+// The most steps the bench waits for the master before it ends the test: 10 s at STEP_MS.
+constexpr int MASTER_WAIT_STEPS_MAX = 2000;
 
 // A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
 // answer_delay_ms after the request when that is set, or at the wire's speed after use_wire_speed.
@@ -376,7 +380,7 @@ template<typename StandIn> struct Bench {
   // In a step where both loops run, Stove::loop runs first.
   bool is_stove_loop_first = false;
   // The time of every run of the stove loop.
-  std::vector<uint32_t> stove_loop_ms;
+  std::vector<uint32_t> stove_loop_at_ms;
   // Every frame the master sent, in order.
   std::vector<Frame> sent;
   // When each of them was sent.
@@ -484,7 +488,7 @@ template<typename StandIn> struct Bench {
 
   // Runs until every poll block was read and the limits asked for. Ends the test when that takes too long.
   void run_until_ready() {
-    for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {
+    for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {
       step();
     }
     if (!bus.is_ready()) {
@@ -499,7 +503,7 @@ template<typename StandIn> struct Bench {
   // starts.
   void silence_the_stove_in_a_poll_round() {
     const uint8_t holding_read = ceza_modbus::functions::READ_HOLDING_REGISTERS;
-    for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX; steps++) {
+    for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX; steps++) {
       const size_t sent_before = sent.size();
       step();
       const bool is_first_holding_read = sent.size() > sent_before && sent.back()[1] == holding_read &&
@@ -559,7 +563,7 @@ template<typename StandIn> struct Bench {
   // True when a frame starting with these bytes was sent from `first_index` on.
   bool has_sent(const std::string &prefix_hex, size_t first_index = 0) const {
     for (const std::string &hex : sent_hex(first_index)) {
-      if (hex.compare(0, prefix_hex.size(), prefix_hex) == 0) {
+      if (hex.starts_with(prefix_hex)) {
         return true;
       }
     }
@@ -569,7 +573,9 @@ template<typename StandIn> struct Bench {
   // When the master sent the last read with an answer that holds the register: function 0x03 for a holding
   // register, 0x04 for an input register. False when none did.
   bool read_request_ms(ceza_modbus::RegisterKind kind, uint16_t address, uint32_t &request_ms) const {
-    const uint8_t function = kind == ceza_modbus::RegisterKind::HOLDING_REGISTER ? 0x03 : 0x04;
+    const uint8_t function = kind == ceza_modbus::RegisterKind::HOLDING_REGISTER
+                                 ? ceza_modbus::functions::READ_HOLDING_REGISTERS
+                                 : ceza_modbus::functions::READ_INPUT_REGISTERS;
     for (size_t index = sent.size(); index-- > 0;) {
       const Frame &frame = sent[index];
       if (!is_answered[index] || frame[1] != function) {
@@ -588,7 +594,7 @@ template<typename StandIn> struct Bench {
  private:
   void run_stove_loop() {
     stove.loop(now_ms);
-    stove_loop_ms.push_back(now_ms);
+    stove_loop_at_ms.push_back(now_ms);
     last_stove_loop_ms_ = now_ms;
     next_stove_loop_late_ms_ = 0;
   }
@@ -615,7 +621,7 @@ inline size_t power_writes(const Bench<SimulatedStove> &bench, bool is_on, size_
     const Frame &frame = bench.sent[index];
     const bool is_power_write =
         frame[1] == ceza_modbus::functions::WRITE_REGISTERS && (frame[2] << 8 | frame[3]) == POWER_REGISTER;
-    count += is_power_write && ((frame[8] & POWER_BIT) != 0) == is_on ? 1 : 0;
+    count += is_power_write && ((frame[8] & POWER_MASK) != 0) == is_on ? 1 : 0;
   }
   return count;
 }
@@ -649,7 +655,7 @@ inline bool ask_a_start_at_the_alarm_read_age(Bench<SimulatedStove> &bench, uint
   const auto is_alarm_read_too_long_ago = [&bench]() {
     return alarm_read_age_ms(bench, bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS) > START_STATE_MAX_AGE_MS;
   };
-  for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX && is_alarm_read_too_long_ago(); steps++) {
+  for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX && is_alarm_read_too_long_ago(); steps++) {
     bench.step();
   }
   CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
@@ -658,8 +664,8 @@ inline bool ask_a_start_at_the_alarm_read_age(Bench<SimulatedStove> &bench, uint
   return false;
 }
 
-// For each offset of a poll round: finds on a probe bench, after `set_up`, the bus loop of the next `loop_count`
-// where the alarm read is oldest, then asks a start there on a second bench with the same set-up. True when the
+// For each offset of a poll round: finds on a probe bench, after `set_up`, the one of the next `loop_count` bus
+// loops where the alarm read is oldest, then asks a start there on a second bench with the same set-up. True when the
 // start was taken at every offset.
 inline bool ask_a_start_where_the_alarm_read_is_oldest(
     uint32_t round_ms, uint32_t loop_count,

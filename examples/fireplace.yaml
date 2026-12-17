@@ -39,7 +39,7 @@ wifi:
 time:
   - platform: sntp
     id: device_time
-    # timezone: Asia/Tokyo # unset: the time zone of the computer that builds the firmware
+    # timezone: Asia/Tokyo # your time zone; unset: the zone of the computer that builds the firmware
 
   # With Home Assistant on the native API, in place of the item above: its time (Setup says which time zone)
   # - platform: homeassistant

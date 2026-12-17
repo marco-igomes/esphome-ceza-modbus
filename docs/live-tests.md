@@ -8,7 +8,8 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
    error.
 2. Install. Expect "Stove connected" on within 10 s, "Stove firmware code" and "Stove parameters code" read, and
    no write in the log after boot (with `send_board_info_to_stove: "true"`: only the board info and the clock, and
-   the line `clock write <date and time> confirmed` with your local date and time).
+   the line `clock write <date and time> confirmed` with your local date and time). On an M5Stack Atom Lite,
+   expect no light for its LED among the device's entities.
 3. Read-only: set `stove_read_only: "true"`, install, turn "Stove" on. Expect "not sent: the board is set to
    read only" and no write in the log. Set it back.
 4. Link loss: stove off, unplug the answer wire. Expect after 10 s "Stove connected" off and "Stove alarm"

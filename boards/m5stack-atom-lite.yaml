@@ -1,6 +1,6 @@
 # Board: M5Stack Atom Lite (ESP32-PICO-D4, 4 MB flash)
 # https://docs.m5stack.com/en/core/ATOM%20Lite
-# The stove's wires go to the Grove port: G26 (yellow) sends, G32 (white) receives.
+# The stove's wires go to the Grove port, on the pins below.
 # Requires: core/bus/ceza-bus.yaml (the stove file pulls it in), with device_binary_sensor_stove_connected
 # https://esphome.io/components/packages/
 

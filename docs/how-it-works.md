@@ -120,8 +120,11 @@ are Ceza's; the names beside them in the comments of the stove file and the tabl
 - "Ph2" is Ceza's name for the controller family of the table (`tables/ceza-ph2-registers.h`). Another family
   keeps its codes in other registers and gets a table of its own. That another family uses the same codes is not
   checked: no other family was read.
-- The stove file's entities and the comments of some table rows say what a code is. Most codes have no meaning
-  written in this folder: Ceza's own code list is not published ([Sources](tested.md#sources)).
+- Most codes have no meaning written in this folder: Ceza's own code list is not published
+  ([Sources](tested.md#sources)).
+- To add a code to a table, write its row with the fields the table's first comment names, keep the rows sorted by
+  code, and prove the row on the stove, read only against its panel, before an entity sends it. The tests check
+  the order and that its registers sit in a poll block.
 - A code not in the table reads unknown and sends nothing ("not sent: the code cannot be written").
 - A code is written as Ceza writes it: `F000`, `D012`. A value is `code` = value: `F000` = 1.
 - A start is `F000` = 1. A start-type command is one that can light the stove or start a motor run:
@@ -136,13 +139,15 @@ are Ceza's; the names beside them in the comments of the stove file and the tabl
 2. Keep, remove or add entities. An entity names a Ceza code as text:
    `ceza_modbus::get_number_if_connected("D508")`, `ceza_modbus::send_command("E001", x, "number Target
    temperature")`. The last argument names who sent the command, for the log. A stove file holds entities, names
-   and ranges only. A rule about when a command may go belongs in `core/stove/`, for every stove.
+   and ranges only. A rule about when a command may go belongs in `core/stove/`, for every stove. The core
+   packages read none of the stove file's substitutions: they need only the table it lists in its `includes:`
+   (`stove_register_table`). Its ranges and levels are read by its own entities and thermostat.
 3. Keep the refresh list in step with the entities (`tests/check-refresh-list.py` checks it). It is the
    `interval:` entry under "REFRESH" at the end of the stove file. It runs every 20 ms and calls `update()` on
    every polled entity when `is_refresh_due()`: at once after a command's result, and at most once per
-   `REFRESH_INTERVAL_MS` (1 s) for a new reading. Each stove file keeps its own list. Keep also
-   the thermostat's presets and fan modes in step with the substitutions (`tests/check-climate-lists.py`). A stove
-   file with a climate entity lists `core/stove/ceza-stove-climate.h` in its own includes.
+   `REFRESH_INTERVAL_MS` (1 s) for a new reading. Each stove file keeps its own list. Keep also the thermostat's
+   presets and fan modes in step with the substitutions (`tests/check-climate-lists.py`). A stove file with a
+   climate entity lists `core/stove/ceza-stove-climate.h` in its own includes.
 4. Start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
    of the table with the value your stove holds.
 
@@ -155,10 +160,10 @@ Nothing in `core/` changes.
    (`STOVE_PROFILE` there) and the firmware codes it lists. Keep the rows sorted by code. Prove its `D002` row on
    the stove first: the firmware check reads it. Keep the firmware code, the alarm, the logic state, the stove
    state and the feeder bit (`D002`, `D012`, `D006`, `D009`, `D100`) in the first input block of `POLL_BLOCKS`,
-   and give no other input block that block's count: the tests check both. A start asked more than
-   `Stove::start_state_max_age_ms` after the request of that block's last read is refused, so a round plus the
-   block's answer time must stay under it. Even then a start asked right after the board info or a change of
-   several values can be refused.
+   and give no other input block that block's count: a read answer carries no address, so an answer of the same
+   count would pass for that block's. The tests check both. A start asked more than `Stove::start_state_max_age_ms`
+   after the request of that block's last read is refused, so a round plus the block's answer time must stay under
+   it. Even then a start asked right after the board info or a change of several values can be refused.
 2. End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does; their fields
    are in `struct BusProfile` (`core/bus/ceza-bus.h`) and `struct StoveProfile` (`core/stove/ceza-stove.h`).
 3. Give it a file name no other include of the device uses: ESPHome copies an included file under its name only.
@@ -167,7 +172,8 @@ Nothing in `core/` changes.
    `stove_register_table: ceza-<family>-registers.h`.
 5. Build the tests against it: `make -C tests TABLE=<file>`. They expect the Ph2 values, so they fail until that
    family's values are written into them: the recorded rounds and limits of `tests/fixtures/`, the registers of
-   the stand-in stove in `tests/test-support.h`, and the register constants of the test programs.
+   the stand-in stove in `tests/test-support.h`, the register constants of the test programs, and the frames the
+   tests compare, written as hex.
 
 A name that is not a file of `tables/` stops `esphome config`. A table of another family than the stove's shows
 wrong readings, and by default refuses every write while the stove's `D002` is not in its firmware list.

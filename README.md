@@ -46,9 +46,7 @@ registers about once a second, writes a setting when you change one, and reads i
 
 | Entity | Does |
 | --- | --- |
-| Thermostat, mode `off` | stops the stove |
-| Thermostat, mode `heat`, preset `none` | starts the stove in automatic mode: it follows the target temperature; with "Room thermostat" on, the thermostat terminal instead |
-| Thermostat, mode `heat`, a preset `PL1` up to the highest power level (`stove_highest_power_level`) | starts the stove in manual mode, at that power level |
+| Thermostat | mode `heat` starts the stove, in automatic mode with preset `none`, in manual mode at a power level with a preset `PL1` and up; mode `off` stops it: [Entities](docs/entities.md) |
 | "Clear alarm" | clears the stove's alarm and sends nothing after it: [Safety](docs/safety.md#clear-alarm) |
 | Sensors, numbers, switches, selects | every other reading and setting: [Entities](docs/entities.md) |
 
@@ -81,16 +79,16 @@ In the device file, as `substitutions:`:
 | `time_id` | `device_time`, set by the bus package | The id of the device file's `time:` entry ([Setup](docs/setup.md#the-boards-time)) |
 | `stove_register_table` | `ceza-ph2-registers.h`, set by the stove file | The register table, a file of `tables/`. Set another only for a controller of another family ([Add a register table](docs/how-it-works.md#add-a-register-table)) |
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
-| `status_led_when_connected_script` | `device_script_turn_off_status_led` (turns the LED off), set by `boards/m5stack-atom-lite.yaml` | The id of the script that sets the LED once Wi-Fi is up and the stove answers. The board has turned the LED on with no effect: the script sets its colour or turns it off. On a change in the device file (such as a sensor's `on_value`), call the board file's `device_script_show_when_connected` to set the LED again: it runs the script only in that state |
+| `status_led_when_connected_script` | `device_script_turn_off_status_led` (turns the LED off), set by `boards/m5stack-atom-lite.yaml` | The id of the script that sets the LED once Wi-Fi is up and the stove answers. The script turns the LED on in its colour, or turns it off. On a change in the device file (such as a sensor's `on_value`), call the board file's `device_script_show_when_connected` to set the LED again: it runs the script only in that state |
 
 The example device file also sets `name` and `friendly_name`. The serial settings are fixed: 19200 baud, 8N1.
 
-The options below are set in the stove file `stoves/air-pellet-insert.yaml`. Change them only if your stove's own
-limits differ ("Log stove values" logs the limits; the ranges of the stove file are written by hand), and change
-them in a copy of the stove file, not in the device file: a device file's substitution would win over the stove
-file's (ESPHome), but the thermostat's presets and fan modes are listed by hand beside them
-(`tests/check-climate-lists.py`). The thermostat's presets and fan modes take one digit: power and room fan levels
-1 to 9. Its fan modes are the room fan's levels below the automatic level.
+The options below are set in the stove file `stoves/air-pellet-insert.yaml`. Change them in a copy of the stove
+file, not in the device file, and only if your stove's own limits differ ("Log stove values" logs the limits; the
+ranges of the stove file are written by hand). A device file's substitution would win over the stove file's
+(ESPHome's package rule), but the thermostat's presets and fan modes, listed by hand in the stove file, would not
+follow it (`tests/check-climate-lists.py`). The thermostat's presets and fan modes take one digit: power and room
+fan levels 1 to 9. Its fan modes are the room fan's levels below the automatic level.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -129,7 +127,6 @@ limits").
 - The chrono programs are read, but no entity shows or sets them.
 - The date and time on the stove's panel do not follow the clock the board sends:
   [Entities](docs/entities.md#chrono-programs-and-the-clock).
-- A time from `platform: sntp` asks internet time servers: [Setup](docs/setup.md#the-boards-time).
 - Wi-Fi boards only: the bus package reads the board's Wi-Fi, so a board on Ethernet does not build.
 - ESP-IDF framework only. ESPHome 2026.11.3 or newer.
 

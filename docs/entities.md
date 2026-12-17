@@ -56,10 +56,9 @@ Home Assistant, and what to know before you press things. When a command is refu
 ## Chrono programs and the clock
 
 - The chrono programs (`Z311` to `Z426`) are read, but no entity shows or sets them.
-- On the measured stove's line (its maker's manual: [Sources](tested.md#sources)), the panel's "Cro" picks preset
-  programs on a whole-hour grid (0 to 23): 10 weekly ones, P01 to P10, for weekdays
-  and the weekend, or 60 daily ones chosen with "Prog"; only one of weekly or daily is active. It writes nothing
-  the board reads.
+- On stoves of the measured stove's model (its maker's manual: [Sources](tested.md#sources)), the panel's "Cro"
+  picks preset programs on a whole-hour grid (0 to 23): 10 weekly ones, P01 to P10, for weekdays and the weekend,
+  or 60 daily ones chosen with "Prog"; only one of weekly or daily is active. It writes nothing the board reads.
 - On firmware `480611_06` the panel keeps its own date, time and weekday: the board's clock write does not set
   them.
 - So for "Cro", set the date, the time and the weekday on the stove's panel, and read them there: on the panel's

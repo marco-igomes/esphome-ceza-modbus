@@ -120,12 +120,12 @@ def text_problems(path: Path, folder: Path = FOLDER) -> list[str]:
             problems.append(f"{where}: a device number")
         if DEVICE_ENTITY_ID.search(line):
             problems.append(f"{where}: an entity id with a device number")
-        secret = SECRET_KEY.search(line)
-        if secret and path.name == EXAMPLE_SECRETS:
-            if not secret.group(2).strip("'\"").lower().startswith(EXAMPLE_PLACEHOLDERS):
-                problems.append(f"{where}: {secret.group(1)} holds a value, not a placeholder")
-        elif secret and path.suffix == ".yaml" and not secret.group(2).startswith(("!secret", "${", "#")):
-            problems.append(f"{where}: {secret.group(1)} is written out, not a !secret")
+        for secret in SECRET_KEY.finditer(line):
+            if path.name == EXAMPLE_SECRETS:
+                if not secret.group(2).strip("'\"").lower().startswith(EXAMPLE_PLACEHOLDERS):
+                    problems.append(f"{where}: {secret.group(1)} holds a value, not a placeholder")
+            elif path.suffix == ".yaml" and not secret.group(2).startswith(("!secret", "${", "#")):
+                problems.append(f"{where}: {secret.group(1)} is written out, not a !secret")
     return problems
 
 

@@ -10,7 +10,11 @@ the device file: [README, Options](../README.md#options).
 2. Copy `examples/fireplace.yaml` beside that folder and change, in the copy:
    - `ceza_modbus_path: ceza-modbus`
    - the `!include` lines, to `ceza-modbus/stoves/…` and `ceza-modbus/boards/…`
-   - the board line, to your board
+   - the board line, to your board: move the `#` in the `packages` block
+
+   An `!include` path counts from the file that holds it; `ceza_modbus_path` counts from the config folder, where
+   ESPHome looks for the files of `includes:`. Write an `on_boot`, `on_connect` or `on_disconnect` of your own as a
+   list, so it adds to the board file's: written as a mapping, it replaces them.
 3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`. `examples/secrets.example.yaml`
    lists them. Make the key with `openssl rand -base64 32`. OTA uploads are encrypted with the same key: ESPHome
    refuses an OTA key that differs from the API key. Anyone who holds the key can install any firmware: see
@@ -35,8 +39,9 @@ your ESPHome config folder
 ## A firmware code the table does not list
 
 "Stove firmware code" shows the stove's `D002`. On a code the table does not list, also set
-`stove_allow_unknown_firmware: "true"` when you turn writes on, and send that firmware code upstream, with what
-you compared, so it joins `FIRMWARE_CODES` in the table.
+`stove_allow_unknown_firmware: "true"` when you turn writes on. Send that firmware code (`D002`) upstream, with the
+readings you compared with the panel, so it joins `FIRMWARE_CODES` in the table. Read the log before you share it:
+[Safety, Who can reach it](safety.md#who-can-reach-it).
 
 ## The board's time
 

@@ -201,7 +201,7 @@ inline float get_number_if_connected(const char *code) {
 }
 
 // The code's value for a text sensor: "unknown" while disconnected or unread.
-// `to_string`, when given, converts the code's number.
+// `to_string`, when given, converts the code's number: only for an UNSIGNED, SIGNED or BIT row of scale 1.
 inline esphome::optional<std::string> get_text_if_connected(const char *code,
                                                             std::string (*to_string)(int) = nullptr) {
   return stove().get_text_if_connected(code, esphome::millis(), to_string);

@@ -210,8 +210,8 @@ text_sensor:
     update_interval: 15s
     lambda: 'return ceza_modbus::get_text_if_connected("D006");'
 
-  # D007: the level whose parameters the stove runs; while the fire is on, 16 to 20 is the effective power
-  # level, 1 to stove_highest_power_level.
+  # D007: the level whose parameters the stove runs; while the fire is on, the effective power level, from 16 for
+  # level 1.
   - platform: template
     id: device_text_sensor_stove_execution_state_code
     name: "Stove execution state code"
@@ -400,7 +400,7 @@ switch:
   # F000: starts and stops the stove; "on" goes through send_start.
   - platform: template
     id: device_switch_stove
-    restore_mode: DISABLED # a reboot of this board must not send a command
+    restore_mode: DISABLED  # a reboot of this board must not send a command
     name: "Stove"
     icon: mdi:fireplace
     lambda: 'return ceza_modbus::get_bool("F000");'
@@ -413,7 +413,7 @@ switch:
   # stove: it is a start-type command.
   - platform: template
     id: device_switch_eco_stop
-    restore_mode: DISABLED # a reboot of this board must not send a command
+    restore_mode: DISABLED  # a reboot of this board must not send a command
     name: "Eco stop"
     icon: mdi:leaf
     lambda: 'return ceza_modbus::get_bool("F004");'
@@ -426,7 +426,7 @@ switch:
   # command.
   - platform: template
     id: device_switch_room_thermostat
-    restore_mode: DISABLED # a reboot of this board must not send a command
+    restore_mode: DISABLED  # a reboot of this board must not send a command
     name: "Room thermostat"
     icon: mdi:thermostat
     entity_category: config
@@ -439,7 +439,7 @@ switch:
   # D100: the manual's "CApe": runs the pellet feeder to fill its channel; only with the stove off.
   - platform: template
     id: device_switch_pellet_loading
-    restore_mode: DISABLED # a reboot of this board must not send a command
+    restore_mode: DISABLED  # a reboot of this board must not send a command
     name: "Pellet loading"
     icon: mdi:grain
     entity_category: config
@@ -452,7 +452,7 @@ switch:
   # D104: the manual's "liMp": runs the fumes extractor to clean the burn pot; only with the stove off.
   - platform: template
     id: device_switch_burner_cleaning
-    restore_mode: DISABLED # a reboot of this board must not send a command
+    restore_mode: DISABLED  # a reboot of this board must not send a command
     name: "Burner cleaning"
     icon: mdi:broom
     entity_category: config
@@ -489,9 +489,9 @@ button:
 climate:
   - platform: template
     id: device_climate_stove
-    name: None # the device's main entity: Home Assistant shows it under the device's own name
+    name: None  # the device's main entity: Home Assistant shows it under the device's own name
     icon: mdi:fireplace
-    restore_mode: NO_RESTORE # a reboot of this board must not send a command
+    restore_mode: NO_RESTORE  # a reboot of this board must not send a command
     optimistic: false
     sensor: device_sensor_room_temperature
     supported_modes:

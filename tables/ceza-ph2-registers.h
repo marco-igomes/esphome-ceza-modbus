@@ -226,7 +226,8 @@ constexpr CodeRow ROWS[] = {
     {"F704", ValueLocation::HOLDING_REGISTER, 0x0017, 1, 4, 0, ValueType::BIT, WriteMethod::REGISTER},
     {"F706", ValueLocation::HOLDING_REGISTER, 0x0017, 1, 3, 0, ValueType::BIT, WriteMethod::REGISTER},
     {"F707", ValueLocation::HOLDING_REGISTER, 0x0017, 1, 0, 0, ValueType::BIT, WriteMethod::REGISTER},
-    // Codes x12 and x40, and x41 and x42, of each H, L and P level share one register: writing one changes both.
+    // Each H, L and P level keeps two pairs of codes in one register (such as H012 and H040, H041 and H042):
+    // writing one changes both.
     {"H000", ValueLocation::HOLDING_REGISTER, 0x0069, 1, 5, 0, ValueType::BIT, WriteMethod::REGISTER},
     {"H001", ValueLocation::HOLDING_REGISTER, 0x0069, 1, 2, 0, ValueType::BIT, WriteMethod::REGISTER},
     {"H002", ValueLocation::HOLDING_REGISTER, 0x0069, 1, 0, 0, ValueType::BIT, WriteMethod::REGISTER},

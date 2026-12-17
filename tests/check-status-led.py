@@ -4,7 +4,7 @@
   - at boot (priority 600), when Wi-Fi drops, and when "Stove connected" changes it runs device_script_show_status;
     when Wi-Fi connects it shows blue for 30 s first, then the state
   - device_script_show_status: blink blue with no Wi-Fi, blink yellow while the stove does not answer, else the
-    blink stops and the device file's own script runs; each of the three turns the LED on
+    blink stops and the device file's own script runs; each turns the LED on
   - "Blink blue" and "Blink yellow" each blink their colour, on and off every 250 ms
   - the device file's own script runs only from device_script_show_when_connected, only while Wi-Fi is up, the 30 s
     of blue are over and the stove answers
@@ -12,18 +12,23 @@
   - "Stove connected" is a binary sensor of core/bus/ceza-bus.yaml, and the default of
     status_led_when_connected_script is the board file's script that turns the LED off
   - every effect the file starts is "none" or an effect of the LED: ESPHome only logs a name it does not find
+  - each rule's lines are their whole block, and no other line but the LED's id and the default of
+    status_led_when_connected_script names the LED or a script of the rules
 Comments are left out before the file is compared. Other board files are not read.
 """
 
 import re
 import sys
 from pathlib import Path
+from typing import Optional
 
 FOLDER = Path(__file__).resolve().parent.parent
 BOARD_FILE = Path("boards") / "m5stack-atom-lite.yaml"
 BUS_PACKAGE = Path("core") / "bus" / "ceza-bus.yaml"
 TRAILING_COMMENT = re.compile(r"\s+#\s.*$")
-STATUS_LED = re.compile(r"^    id: device_status_led$", re.MULTILINE)
+STATUS_LED_ID = "device_status_led"
+STATUS_LED_ID_LINE = f"    id: {STATUS_LED_ID}"
+STATUS_LED = re.compile(f"^{STATUS_LED_ID_LINE}$", re.MULTILINE)
 INTERNAL_STATUS_LED = re.compile(r"^    id: device_status_led\n    internal: true$", re.MULTILINE)
 STOVE_CONNECTED = "device_binary_sensor_stove_connected"
 CONNECTED_SCRIPT_DEFAULT = re.compile(r"^  status_led_when_connected_script: (\w+)$", re.MULTILINE)
@@ -50,8 +55,7 @@ def strobe(name: str, red: str, green: str, blue: str) -> str:
               duration: 250ms"""
 
 
-# Each rule and the lines the file must hold, in this order and with this indent; the line after them is less
-# indented than their last, so nothing is added to the block
+# Each rule and the lines the file must hold, in this order and with this indent, as their whole block
 RULES = {
     "the state is shown at boot": """\
 esphome:
@@ -59,13 +63,12 @@ esphome:
     - priority: 600
       then:
         - script.execute: device_script_show_status""",
-    "Wi-Fi connecting shows the 30 s of blue, then the state": """\
+    "Wi-Fi connecting shows the 30 s of blue, then the state; Wi-Fi dropping ends them and shows the state": """\
 wifi:
   on_connect:
     - script.execute: device_script_show_wifi_connected
     - script.wait: device_script_show_wifi_connected
-    - script.execute: device_script_show_status""",
-    "Wi-Fi dropping ends the 30 s of blue and shows the state": """\
+    - script.execute: device_script_show_status
   on_disconnect:
     - script.stop: device_script_show_wifi_connected
     - script.execute: device_script_show_status""",
@@ -122,6 +125,8 @@ binary_sensor:
     then:
       - light.turn_off: device_status_led""",
 }
+# The LED and the scripts the rules hold
+HELD_IDS = [STATUS_LED_ID, *re.findall(r"^  - id: (\w+)$", "\n".join(RULES.values()), re.MULTILINE)]
 
 
 def code_text(text: str) -> str:
@@ -134,18 +139,34 @@ def indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
-def holds_block(code: str, lines: str) -> bool:
-    """True when `code` holds `lines` as whole lines, and the line after them, if any, ends their block."""
-    start = f"\n{code}".find(f"\n{lines}\n")
-    if start < 0:
-        return False
-    next_lines = code[start + len(lines) + 1:].splitlines()
-    return not next_lines or indent(next_lines[0]) < indent(lines.splitlines()[-1])
+def block_range(code_lines: list[str], lines: str) -> Optional[range]:
+    """The numbers of the code lines from the first of `lines` to the end of their block, the lines after them
+    indented deeper than their first; None when `code_lines` do not hold `lines` as whole lines."""
+    block = lines.splitlines()
+    for start in range(len(code_lines) - len(block) + 1):
+        if code_lines[start:start + len(block)] == block:
+            end = start + len(block)
+            while end < len(code_lines) and indent(code_lines[end]) > indent(block[0]):
+                end += 1
+            return range(start, end)
+    return None
 
 
 def board_problems(code: str, bus_package_text: str) -> list[str]:
-    found = [f"{BOARD_FILE}: {rule}: not as written in check-status-led.py"
-             for rule, lines in RULES.items() if not holds_block(code, lines)]
+    code_lines = code.splitlines()
+    found, held_lines = [], set()
+    for rule, lines in RULES.items():
+        block = block_range(code_lines, lines)
+        if block is None or len(block) != len(lines.splitlines()):
+            found.append(f"{BOARD_FILE}: {rule}: not as written in check-status-led.py")
+        if block is not None:
+            held_lines.update(block)
+    if not found:
+        held_lines.update(number for number, line in enumerate(code_lines)
+                          if line == STATUS_LED_ID_LINE or CONNECTED_SCRIPT_DEFAULT.match(line))
+        other_lines = "\n".join(line for number, line in enumerate(code_lines) if number not in held_lines)
+        found += [f"{BOARD_FILE}: {held_id} is named outside the lines check-status-led.py holds"
+                  for held_id in HELD_IDS if re.search(rf"\b{held_id}\b", other_lines)]
     if not INTERNAL_STATUS_LED.search(code):
         found.append(f"{BOARD_FILE}: device_status_led is not followed by internal: true")
     if not re.search(rf"^    id: {STOVE_CONNECTED}$", bus_package_text, re.MULTILINE):

@@ -40,15 +40,12 @@ What each test program covers, and what the tests of the board's loop timing sho
 
 Every row: the stove's controller firmware `480611_06`, through the three resistors of [Wiring](wiring.md), with
 USB powering the board. Build: "without checks" is a build without the start-type checks of
-[Safety](safety.md#the-start-checks), from changes never committed, so it cannot be rebuilt; "with checks" has
-them. The reading rows with no build named ran on a build with a 20 ms pause between requests and no 50 ms
-silence before each request (`Bus::silent_interval_ms`): the code here paces more slowly, so a minute holds fewer
-requests.
+[Safety](safety.md#the-start-checks), not in this folder, so it cannot be rebuilt; "with checks" has them.
 
 | What | Board, port and build | Result |
 | --- | --- | --- |
-| Reading, stove off | M5Stack Atom Lite on an Atomic PortABC base, Port C | about 530 requests in one minute, none failed |
-| Reading, stove burning | the same Atom Lite | 40 minutes: about 21,500 requests, 4 failed |
+| Reading, stove off | M5Stack Atom Lite on an Atomic PortABC base, Port C; a build with a 20 ms pause between requests and no 50 ms silence before each (`Bus::silent_interval_ms`): the code here paces more slowly, so a minute holds fewer requests | about 530 requests in one minute, none failed |
+| Reading, stove burning | the same Atom Lite and build | 40 minutes: about 21,500 requests, 4 failed |
 | Target temperature, one degree up and back | the same Atom Lite | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
 | Start | the same Atom Lite | the stove accepted the command and reached "on"; reading went on meanwhile |
 | Stop, stove burning | the same Atom Lite | the stove accepted the command and the read-back confirmed it |

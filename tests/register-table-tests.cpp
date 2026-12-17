@@ -221,6 +221,17 @@ TEST(the_first_input_block_holds_the_firmware_code_and_the_codes_a_start_reads) 
   }
 }
 
+// A read answer carries no address, so an answer of another input block of the same count would pass for the first's
+TEST(no_other_input_block_has_the_count_of_the_first) {
+  const BusProfile &profile = bus_profile();
+  const RegisterBlock *input_block = first_input_block(profile);
+  CHECK(input_block != nullptr);
+  for (size_t block = 0; block < profile.poll_block_count; block++) {
+    const RegisterBlock &other = profile.poll_blocks[block];
+    CHECK(&other == input_block || other.kind != RegisterKind::INPUT_REGISTER || other.count != input_block->count);
+  }
+}
+
 // The firmware code (D002) enters the register image only from a poll answer
 TEST(the_firmware_code_is_an_input_register_or_no_row_writes_it) {
   const CodeTable &table = code_table();
@@ -235,16 +246,6 @@ TEST(the_firmware_code_is_an_input_register_or_no_row_writes_it) {
     is_written = is_written || (row.write != WriteMethod::NONE && overlaps_firmware);
   }
   CHECK(firmware->location == ValueLocation::INPUT_REGISTER || !is_written);
-}
-
-TEST(no_other_input_block_has_the_count_of_the_first) {
-  const BusProfile &profile = bus_profile();
-  const RegisterBlock *input_block = first_input_block(profile);
-  CHECK(input_block != nullptr);
-  for (size_t block = 0; block < profile.poll_block_count; block++) {
-    const RegisterBlock &other = profile.poll_blocks[block];
-    CHECK(&other == input_block || other.kind != RegisterKind::INPUT_REGISTER || other.count != input_block->count);
-  }
 }
 
 // DECODING

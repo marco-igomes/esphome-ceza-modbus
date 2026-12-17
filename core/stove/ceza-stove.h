@@ -76,7 +76,7 @@ enum class CommandResult {
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
-  STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of one no read has shown, needs the stove off
+  STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of a run no read shows yet, needs the stove off
   STOVE_TURNED_ON,   // not sent: a motor run starts only while F000 reads 0 and no F000 = 1 waits or just went out
   MOTOR_RUN_ON,      // not sent: the stove and a motor run start only while no motor run is on or starting
   STATE_UNKNOWN,     // not sent: a state the command needs is unread, or for a start read too long ago
@@ -799,7 +799,7 @@ class Stove {
     return true;
   }
 
-  // A motor run, and the stop of one no read has shown yet, goes out only with the stove state read and off.
+  // A motor-run start, or the stop of a run no read shows yet, goes out only with the stove state read and off.
   // Reports why not.
   bool is_stove_off(const Command &command) {
     if (!has_value(codes::STATE)) {
@@ -1070,7 +1070,7 @@ class Stove {
   // True from pellet loading, or a pellet loading start of the board that is unfinished, until a read shows the
   // logic state left the motor run.
   bool has_seen_pellet_loading_ = false;
-  // When the feeder bit (D100) was last on or unread in that run, or that start was last unfinished.
+  // When the feeder bit (D100) was last on, or a value of the run unread, or that start was last unfinished.
   uint32_t pellet_loading_last_seen_ms_ = 0;
 };
 
@@ -1155,8 +1155,8 @@ struct EntityRefresh {
     const bool has_new_data = data_version != shown_data_version;
     const bool has_new_command_result = command_result_count != shown_command_result_count;
     const bool is_interval_over = now_ms - refreshed_ms >= interval_ms;
-    const bool is_refresh_due = has_new_command_result || (has_new_data && is_interval_over);
-    if (!is_refresh_due) {
+    const bool is_due_now = has_new_command_result || (has_new_data && is_interval_over);
+    if (!is_due_now) {
       return false;
     }
     shown_data_version = data_version;

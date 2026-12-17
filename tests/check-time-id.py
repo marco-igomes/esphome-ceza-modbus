@@ -17,7 +17,7 @@ SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
 BUS_PACKAGE = Path("core") / "bus" / "ceza-bus.yaml"
 
 TIME_ID_SUBSTITUTION = re.compile(r"^  time_id: (\w+)", re.MULTILINE)
-TIME_CALL = re.compile(r"(?:\.|->)\s*(?:now|utcnow|timestamp_now)\(\)")
+TIME_CALL = re.compile(r"(?:\.|->)\s*(?:now|utcnow|timestamp_now)\s*\(\s*\)")
 TIME_ID_READ = "${time_id}"
 TIME_ID_OBJECT = f"id({TIME_ID_READ})"
 TIME_ID_KEY = re.compile(r"^\s+(?:-\s+)?time_id:\s*(\S+)")
@@ -41,7 +41,7 @@ def time_ids(text: str) -> list[str]:
 
 
 def read_problems(relative: Path, text: str) -> list[str]:
-    """Each time read of a line, comments left out, on anything but id(${time_id}), and each time_id: key outside
+    """Each time read of a line, comment lines left out, on anything but id(${time_id}), and each time_id: key outside
     substitutions: that names anything but ${time_id}."""
     found, top_level_key = [], None
     for number, line in enumerate(text.splitlines(), start=1):
