@@ -1070,7 +1070,8 @@ class Stove {
   // True from pellet loading, or a pellet loading start of the board that is unfinished, until a read shows the
   // logic state left the motor run.
   bool has_seen_pellet_loading_ = false;
-  // When the feeder bit (D100) was last on, or a value of the run unread, or that start was last unfinished.
+  // When pellet loading last showed (the motor-run logic state with D100 on), a value of the run was last unread
+  // after it, or a pellet loading start of the board was last unfinished.
   uint32_t pellet_loading_last_seen_ms_ = 0;
 };
 

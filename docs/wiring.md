@@ -17,7 +17,8 @@ anything: another stove can differ. With nothing connected, ground to power read
 wire reads about 5 V.
 
 The link is plain 5 V serial (19200 baud, 8 data bits, no parity, 1 stop bit). It is **not** RS-485: do not
-use an RS-485 adapter.
+use an RS-485 adapter. No parity is the stove's own setting; the Modbus serial standard's default is even
+parity, so a generic Modbus tool needs it changed.
 
 ## The circuit
 

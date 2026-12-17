@@ -24,7 +24,7 @@ loading" on and "Burner cleaning" on (`START_COMMANDS` in the code). Each of the
 - goes out only when someone asks, never on boot, link-up, restore or retry;
 - is logged with who asked ("from switch Stove", "from thermostat");
 - if it is `F000` = 1, `F004` = 0 or `F003` = 0: is refused while an alarm is present or not read yet. The clear
-  and the two runs have checks of their own, below;
+  and the motor runs have checks of their own, below;
 - is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before it was asked for,
   or is not read. The 1.5 s counts from when the board asked the stove for that read, so a late answer or a late
   board loop does not make a read newer. The log line says how old the read was, such as
@@ -39,8 +39,8 @@ loading" on and "Burner cleaning" on (`START_COMMANDS` in the code). Each of the
   "already set" does not count. The count is per code: "Stove" on and the thermostat's heat share `F000`; the
   clear, "Eco stop" off, "Room thermostat" off, pellet loading and burner cleaning have one each;
 - is checked in this order: for "Stove" on, the thermostat's heat, "Eco stop" off and "Room thermostat" off, the
-  checks above come before the 30 s limit; for the clear and the two runs only the 1.5 s age comes first, then the
-  30 s limit, then their own checks;
+  checks above come before the 30 s limit; for the clear and the motor runs only the 1.5 s age comes first, then
+  the 30 s limit, then their own checks;
 - is dropped when it waited more than 2 s for its turn;
 - is refused while the stove's firmware code (`D002`) is not read since the link came up or not read for 5 s, or
   is not one the table lists, unless the device sets `stove_allow_unknown_firmware: "true"`. A command waiting for

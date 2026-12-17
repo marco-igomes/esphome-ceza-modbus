@@ -693,4 +693,3 @@ inline bool ask_a_start_where_the_alarm_read_is_oldest(
 }
 
 }  // namespace test_support
-

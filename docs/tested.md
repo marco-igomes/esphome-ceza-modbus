@@ -106,7 +106,8 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 - Power from the stove through a step-down converter, and a 3.3 V to 5 V level shifter in place of the resistors.
 - Any other stove, and any stove that heats water. Its codes are in the table, read from a stove with no water
   circuit.
-- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer.
+- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer, and that a client shows no
+  light for it.
 - The board's time from `platform: sntp`, as the example gives it: every clock row above ran with Home Assistant's
   time.
 - Not decoded: the board info state value, the chrono state byte (`01 43 13 02`), the byte after the six chrono

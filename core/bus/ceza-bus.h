@@ -1087,4 +1087,3 @@ class Bus {
 };
 
 }  // namespace ceza_modbus
-

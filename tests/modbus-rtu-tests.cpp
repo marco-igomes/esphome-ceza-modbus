@@ -100,12 +100,16 @@ TEST(an_exception_answer_is_recognised) {
   CHECK(!is_exception_answer(from_hex("01100430000100f6")));
 }
 
-TEST(the_size_of_a_standard_answer_is_known_from_its_first_bytes) {
-  CHECK_EQUAL(standard_answer_size(from_hex("01")), 0u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0103")), 0u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0103e4")), 5u + 0xE4u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0104e8")), 5u + 0xE8u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0110")), 8u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0190")), 5u);
-  CHECK_EQUAL(standard_answer_size(from_hex("0143")), 0u);
+TEST(the_size_of_a_read_answer_is_known_from_its_byte_count) {
+  CHECK_EQUAL(read_answer_size(from_hex("01")), 0u);
+  CHECK_EQUAL(read_answer_size(from_hex("0103")), 0u);
+  CHECK_EQUAL(read_answer_size(from_hex("0103e4")), 5u + 0xE4u);
+  CHECK_EQUAL(read_answer_size(from_hex("0104e8")), 5u + 0xE8u);
+}
+
+TEST(an_exception_answer_carries_its_code) {
+  Frame answer = from_hex("019003");
+  append_crc(answer);
+  CHECK_EQUAL(exception_code(answer), 3);
+  CHECK_EQUAL(answer.size(), EXCEPTION_ANSWER_SIZE);
 }

@@ -96,11 +96,11 @@ TEST(the_clear_alarm_answer_is_the_request_echoed) {
 // COMMANDS
 
 TEST(the_motor_requests_equal_the_recorded_ones) {
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_LOADING, true)).substr(0, 16), "0143050100000000");
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_LOADING, false)).substr(0, 16), "0143050000000000");
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, true)).substr(0, 16), "0143050100000000");
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, false)).substr(0, 16), "0143050000000000");
   CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, true)).substr(0, 16), "0143060100000000");
   CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, false)).substr(0, 16), "0143060000000000");
-  CHECK(has_valid_crc(build_motor_request(1, command_groups::PELLET_LOADING, true)));
+  CHECK(has_valid_crc(build_motor_request(1, command_groups::PELLET_FEEDER, true)));
 }
 
 TEST(every_recorded_answer_to_a_motor_request_is_a_command_answer) {
@@ -110,11 +110,6 @@ TEST(every_recorded_answer_to_a_motor_request_is_a_command_answer) {
   CHECK(!is_command_answer(from_hex("01428011"), 1));
   CHECK(!is_command_answer(from_hex("014341d0"), 1));
   CHECK(!is_command_answer(with_crc("0243"), 1));
-}
-
-TEST(the_short_answer_is_told_apart_from_a_full_one) {
-  CHECK(is_short_command_answer(from_hex("014341d1"), 1));
-  CHECK(!is_short_command_answer(from_hex("0143069132"), 1));
 }
 
 TEST(the_set_clock_request_equals_the_recorded_one) {

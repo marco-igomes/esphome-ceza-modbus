@@ -44,4 +44,3 @@ time:
   # With Home Assistant on the native API, in place of the item above: its time (Setup says which time zone)
   # - platform: homeassistant
   #   id: device_time
-

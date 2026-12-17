@@ -14,7 +14,8 @@ the device file: [README, Options](../README.md#options).
 
    An `!include` path counts from the file that holds it; `ceza_modbus_path` counts from the config folder, where
    ESPHome looks for the files of `includes:`. Write an `on_boot`, `on_connect` or `on_disconnect` of your own as a
-   list, so it adds to the board file's: written as a mapping, it replaces them.
+   list, so it adds to the packages' own: written as a mapping, it replaces them all, the `on_boot` that starts the
+   board's link to the stove too.
 3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`. `examples/secrets.example.yaml`
    lists them. Make the key with `openssl rand -base64 32`. OTA uploads are encrypted with the same key: ESPHome
    refuses an OTA key that differs from the API key. Anyone who holds the key can install any firmware: see
@@ -80,4 +81,3 @@ With `stove_read_only: "true"`: only reads. Otherwise, like a Ceza Wi-Fi board:
 - A command, when you change a control in a client, such as Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.
-

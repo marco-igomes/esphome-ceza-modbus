@@ -5,7 +5,7 @@
 
 #include <set>
 
-#include "ceza-ph2-registers.h"
+#include CEZA_TABLE_HEADER
 #include "ceza-stove.h"
 
 using namespace ceza_modbus;
@@ -27,7 +27,7 @@ static void check_every_code(const char *round, const char *expected_values) {
   CHECK_EQUAL(bench.bus.failed_request_count, 0u);
   std::set<std::string> checked;
   for (const auto &[code, expected] : test_support::load_expected(expected_values)) {
-    CHECK(bench.stove.has_status(code.c_str()));
+    CHECK(bench.stove.has_value(code.c_str()));
     const std::string actual = bench.stove.get_string(code.c_str());
     if (actual != expected) {
       std::fprintf(stderr, "%s: read \"%s\", expected \"%s\"\n", code.c_str(), actual.c_str(), expected.c_str());
@@ -93,8 +93,8 @@ TEST(the_off_round_reads_the_stove_off) {
   replay(bench, "poll-round-off.txt");
   CHECK_TEXT(state_to_string(static_cast<int>(bench.stove.get_number(codes::STATE))), "off");
   CHECK(!bench.stove.is_on(codes::STOVE_POWER));
-  CHECK(!bench.stove.is_manual_run_on(codes::PELLET_LOADING));
-  CHECK(!bench.stove.is_manual_run_on(codes::BURNER_CLEANING));
+  CHECK(!bench.stove.is_motor_run_on(codes::PELLET_LOADING));
+  CHECK(!bench.stove.is_motor_run_on(codes::BURNER_CLEANING));
 }
 
 TEST(the_board_address_in_the_fixtures_is_the_placeholder) {

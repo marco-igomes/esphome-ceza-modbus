@@ -28,7 +28,8 @@ def button_lambda(code: str) -> str:
 
 STOVE_SAFETY = load_check("check-stove-safety")
 
-# Planted files of the private data check: each holds one private value
+# Planted files of the private data check: each holds one private value,
+# or the count PLANTED_PRIVATE_VALUE_COUNTS gives
 PLANTED_PRIVATE_VALUES = {
     "device.yaml": "api:\n  encryption:\n    api_encryption_key: 'planted-not-a-secret='\n",
     "secrets.example.yaml": "wifi_ssid: your Wi-Fi name\nota_encryption_key: 'planted-not-a-secret='\n",
@@ -496,4 +497,3 @@ class StatusLedCheckTest(CheckTest):
 
 if __name__ == "__main__":
     unittest.main()
-

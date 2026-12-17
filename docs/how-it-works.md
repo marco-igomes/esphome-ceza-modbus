@@ -102,6 +102,7 @@ The rules themselves are in the code; [Safety](safety.md) says what a user sees.
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the `interval:` entries of `core/bus/ceza-bus.yaml` (10 ms bus loop) and `core/stove/ceza-stove.yaml` (50 ms stove loop, 1 s on time); `REFRESH_INTERVAL_MS` in `core/stove/ceza-stove-esphome.h` |
 | No switch or thermostat restores a state, no `api: actions:`, no web server, no MQTT, pellet loading and burner cleaning are `entity_category: config` | the stove file and the example device file; `tests/check-stove-safety.py` checks every YAML of the folder |
 | Which code is kept where | `tables/ceza-ph2-registers.h` |
+| The board's time: every package reads it through the substitution `time_id` | `core/bus/ceza-bus.yaml` (the default `device_time`); `tests/check-time-id.py` fails on any other way to read a time |
 
 ## Ceza codes
 
@@ -186,8 +187,9 @@ Copy `boards/esp32-devkit.yaml` and set the board type and the two pins. Pick pi
 - Keep the ESP-IDF framework: it is the only one these files were built with.
 - Anything only that board has (a screen, a power chip, an LED) goes in its board file, or in a file of its own
   beside it.
-- A board with an LED may show Wi-Fi and the stove link as `boards/m5stack-atom-lite.yaml` does;
-  `tests/check-status-led.py` checks that file.
+- A board with an LED may show Wi-Fi and the stove link as `boards/m5stack-atom-lite.yaml` does, and keep the LED
+  `internal: true` so no client sees it. `tests/check-status-led.py` checks that file only: a copy for another
+  board is not checked.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
 
 ## Tests

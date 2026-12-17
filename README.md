@@ -155,4 +155,3 @@ commercial use.
   maintainer may also license it under other terms.
 - The licence covers the source in this folder. A built firmware also contains ESPHome's C++, which is under
   GPLv3: whoever shares a built firmware must check both licences.
-
