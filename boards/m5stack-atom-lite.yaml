@@ -36,6 +36,7 @@ wifi:
 light:
   - platform: esp32_rmt_led_strip
     id: device_status_led
+    internal: true # no client sees the LED or turns it on or off
     pin: GPIO27
     chipset: SK6812
     num_leds: 1

@@ -97,7 +97,7 @@ static size_t clock_write_count(const SimulatedBench &bench) {
   return count;
 }
 
-// Sends the board info without the clock: Home Assistant's time has not come yet.
+// Sends the board info without the clock: the board has no time yet.
 static void send_board_info_without_clock(SimulatedBench &bench) {
   load_stove_off(bench);
   bench.bus.sends_board_info = true;

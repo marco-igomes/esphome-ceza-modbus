@@ -78,6 +78,8 @@ The LED of the M5Stack Atom Lite:
 | blinks yellow | the stove does not answer |
 | off | Wi-Fi is up and the stove answers. A device file may show something else here |
 
+No client sees the LED or turns it on or off: the board file marks it `internal`.
+
 Every board also has a "Stove connected" entity. Another board is a file of a few lines:
 [Add a board](how-it-works.md#add-a-board).
 

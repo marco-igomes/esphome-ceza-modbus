@@ -110,6 +110,8 @@ requests.
 - Any other stove, and any stove that heats water. Its codes are in the table, read from a stove with no water
   circuit.
 - The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer.
+- The board's time from `platform: sntp`, as the example gives it: every clock row above ran with Home Assistant's
+  time.
 - Not decoded: the board info state value, the chrono state byte (`01 43 13 02`), the byte after the six chrono
   records, and the firmware codes `D001`, `D003`, `D010`.
 

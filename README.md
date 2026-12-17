@@ -78,10 +78,10 @@ In the device file, as `substitutions:`:
 | `stove_read_only` | `"true"` | nothing is ever written to the stove; `"false"`: the controls send commands |
 | `stove_allow_unknown_firmware` | `"false"` | `"true"`: writes go out whatever the stove's firmware code (`D002`) reads. While it is not one the table lists, every write is refused: "not sent: unknown controller firmware". Lift this only once the readings match the panel |
 | `send_board_info_to_stove` | `"false"` | `"true"`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock is in the board's time zone ([Setup](docs/setup.md#the-boards-time)) |
-| `time_id` | `device_time`, set by the bus package | The id of the device file's `time:` entry, which the packages and the stove file read ([Setup](docs/setup.md#the-boards-time)) |
+| `time_id` | `device_time`, set by the bus package | The id of the device file's `time:` entry ([Setup](docs/setup.md#the-boards-time)) |
 | `stove_register_table` | `ceza-ph2-registers.h`, set by the stove file | The register table, a file of `tables/`. Set another only for a controller of another family ([Add a register table](docs/how-it-works.md#add-a-register-table)) |
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
-| `status_led_when_connected_script` | `device_script_turn_off_status_led`, set by `boards/m5stack-atom-lite.yaml` | The id of a script in the device file, run once Wi-Fi is up and the stove answers. A change of the device's own (such as a sensor's `on_value`) calls `device_script_show_when_connected` |
+| `status_led_when_connected_script` | `device_script_turn_off_status_led` (turns the LED off), set by `boards/m5stack-atom-lite.yaml` | The id of the script that sets the LED once Wi-Fi is up and the stove answers. The board has turned the LED on with no effect: the script sets its colour or turns it off. On a change in the device file (such as a sensor's `on_value`), call the board file's `device_script_show_when_connected` to set the LED again: it runs the script only in that state |
 
 The example device file also sets `name` and `friendly_name`. The serial settings are fixed: 19200 baud, 8N1.
 
@@ -114,7 +114,7 @@ limits").
 | Every write ends "not sent: the board is set to read only" | Set `stove_read_only: "false"` once the readings match the panel |
 | A command ends "not sent: …" or "not confirmed …" | Look it up in [Command results](docs/entities.md#command-results) |
 | Sensors read `unknown` | The board does not reach the stove, or has not read the value yet: [Safety, Faults](docs/safety.md#faults) |
-| ESPHome stops on the `time:` id | Give one `time:` entry with the id `time_id` names (default `device_time`): [Setup](docs/setup.md#the-boards-time) |
+| ESPHome says `Couldn't find ID 'device_time'` or `ID device_time redefined!` (the id `time_id` names) | Give one `time:` entry with the id `time_id` names (default `device_time`): [Setup](docs/setup.md#the-boards-time) |
 | The panel's date and time do not follow the board's clock | Set them on the panel: [Entities](docs/entities.md#chrono-programs-and-the-clock) |
 | The build fails on a board with Ethernet | The bus package reads the board's Wi-Fi: use a board with Wi-Fi |
 

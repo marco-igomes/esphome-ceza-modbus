@@ -34,14 +34,14 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-# The board's time, from internet time servers; the stove file and both packages read it by this id, the default
-# of time_id. Any ESPHome time platform with now() works: https://esphome.io/components/time/
+# The board's time, from internet time servers, under the id time_id names (default device_time).
+# Any ESPHome time platform with now() works: https://esphome.io/components/time/
 time:
   - platform: sntp
     id: device_time
-    # timezone: <your time zone>
+    # timezone: Asia/Tokyo # unset: the time zone of the computer that builds the firmware
 
-  # With Home Assistant on the native API, in place of the item above: its time, in its time zone
+  # With Home Assistant on the native API, in place of the item above: its time (Setup says which time zone)
   # - platform: homeassistant
   #   id: device_time
 

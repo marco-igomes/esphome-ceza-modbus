@@ -1,13 +1,12 @@
 """Fails when the board's time is not read through the substitution time_id.
 
   - the bus package core/bus/ceza-bus.yaml gives no default for time_id
-  - a YAML file of this folder reads a time by an id other than ${time_id}, such as id(device_time).now()
+  - a YAML file of this folder reads a time other than through id(${time_id}): now(), utcnow() or timestamp_now()
+    called on anything else, such as id(device_time).now() or a reference to a time
+  - a YAML key time_id: outside substitutions: names anything but ${time_id}
   - an example device file (examples/*.yaml with packages:) has no `time:` entry with the id its time_id names:
     its own substitution, else the bus package's default
 """
-
-# Keeps the type hints as text, so `str | None` also runs on Python 3.9
-from __future__ import annotations
 
 import re
 import sys
@@ -18,8 +17,10 @@ SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
 BUS_PACKAGE = Path("core") / "bus" / "ceza-bus.yaml"
 
 TIME_ID_SUBSTITUTION = re.compile(r"^  time_id: (\w+)", re.MULTILINE)
-TIME_READ = re.compile(r"\bid\(([^()]*)\)\.now\(\)")
+TIME_CALL = re.compile(r"(?:\.|->)\s*(?:now|utcnow|timestamp_now)\(\)")
 TIME_ID_READ = "${time_id}"
+TIME_ID_OBJECT = f"id({TIME_ID_READ})"
+TIME_ID_KEY = re.compile(r"^\s+(?:-\s+)?time_id:\s*(\S+)")
 TOP_LEVEL_KEY = re.compile(r"^(\w[\w ]*):")
 # An id under a top-level key, as an item's first key or a later one; a commented line has no match
 ITEM_ID = re.compile(r"^\s+(?:-\s+)?id:\s*(\w+)\s*$")
@@ -40,10 +41,22 @@ def time_ids(text: str) -> list[str]:
 
 
 def read_problems(relative: Path, text: str) -> list[str]:
-    """Each line, comments left out, that reads a time by an id other than ${time_id}."""
-    return [f"{relative}:{number}: reads the time of {read} in place of id({TIME_ID_READ})"
-            for number, line in enumerate(text.splitlines(), start=1) if not line.lstrip().startswith("#")
-            for read in TIME_READ.findall(line) if read != TIME_ID_READ]
+    """Each time read of a line, comments left out, on anything but id(${time_id}), and each time_id: key outside
+    substitutions: that names anything but ${time_id}."""
+    found, top_level_key = [], None
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            continue
+        top_level = TOP_LEVEL_KEY.match(line)
+        if top_level:
+            top_level_key = top_level.group(1)
+        for call in TIME_CALL.finditer(line):
+            if not line[:call.start()].endswith(TIME_ID_OBJECT):
+                found.append(f"{relative}:{number}: reads a time in place of {TIME_ID_OBJECT}: {line.strip()}")
+        key = TIME_ID_KEY.match(line)
+        if key and top_level_key != "substitutions" and key.group(1) != TIME_ID_READ:
+            found.append(f"{relative}:{number}: time_id: {key.group(1)} in place of {TIME_ID_READ}")
+    return found
 
 
 def folder_yaml_files(folder: Path) -> list[Path]:

@@ -7,14 +7,17 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
 1. Validate and compile the device file (`esphome config <file>`, then `esphome compile <file>`). Expect no
    error.
 2. Install. Expect "Stove connected" on within 10 s, "Stove firmware code" and "Stove parameters code" read, and
-   no write in the log after boot (with `send_board_info_to_stove: "true"`: only the board info and the clock).
+   no write in the log after boot (with `send_board_info_to_stove: "true"`: only the board info and the clock, and
+   the line `clock write <date and time> confirmed` with your local date and time).
 3. Read-only: set `stove_read_only: "true"`, install, turn "Stove" on. Expect "not sent: the board is set to
    read only" and no write in the log. Set it back.
 4. Link loss: stove off, unplug the answer wire. Expect after 10 s "Stove connected" off and "Stove alarm"
    unknown. Turn "Stove" on: expect "not sent: no link to the stove". Plug back: expect reads only (and the board
-   info and the clock with `send_board_info_to_stove: "true"`).
+   info and the clock with `send_board_info_to_stove: "true"`). On an M5Stack Atom Lite expect its LED to blink
+   yellow while the stove does not answer, and the blink to end once it answers again.
 5. Board power cut, stove off: unplug the board, wait, plug back. Expect nothing written at boot (with
-   `send_board_info_to_stove: "true"`: only the board info and the clock).
+   `send_board_info_to_stove: "true"`: only the board info and the clock). On an M5Stack Atom Lite expect its LED
+   to blink blue until Wi-Fi connects, then blue for 30 s, then off, or what your device file shows.
 6. No client: disconnect every client of the native API for a few minutes (in Home Assistant: disable the
    device). Expect the stove to go on as it was, and nothing written (with `send_board_info_to_stove: "true"`: only the board info and the clock).
 7. Rate limit: stove off; turn "Stove" on, then off at once, then on again within 30 s. Expect the second start
@@ -75,3 +78,6 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
     it fits the start of test 7. With test 14, once the eco stop put the fire out and "Stove state" reads "off"
     with "Stove" still on, turn pellet loading on: expect "not sent: the stove is turned on or was just turned
     on".
+21. Wi-Fi drop, M5Stack Atom Lite, stove off: cut the board's Wi-Fi for a minute (for example, block it in your
+    router), then let it back. Expect its LED to blink blue while Wi-Fi is down, then blue for 30 s, then off, or
+    what your device file shows. Expect the stove to go on as it was.

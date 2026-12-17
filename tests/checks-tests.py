@@ -165,6 +165,18 @@ PLANTED_TIME_ID_BREAKS = {
     "example_time_id_naming_no_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
         "packages:", OWN_TIME_ID)},
     "example_without_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].split("time:")[0]},
+    "lambda_reads_utcnow_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}).now()", "device_time).utcnow()")},
+    "lambda_reads_timestamp_now_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}).now().timestamp", "device_time).timestamp_now()")},
+    "lambda_reads_a_time_through_a_pointer": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "id(${time_id}).now()", "time_pointer->now()")},
+    "lambda_reads_a_time_by_reference": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "return id(${time_id}).now()", "auto &time = *id(device_time); return time.now()")},
+    "space_before_now": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}).now()", "device_time) .now()")},
+    "yaml_time_id_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
+                                     + "text_sensor:\n  - platform: template\n    time_id: device_time\n"},
 }
 # Planted files the time id check must pass, by path: forms near a rule that break none
 PLANTED_TIME_ID_PASSES = {
@@ -173,11 +185,30 @@ PLANTED_TIME_ID_PASSES = {
     "time_read_in_a_comment": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
                                + "# id(device_time).now() names no time of its own\n"},
     "secrets_file_in_examples": {"examples/secrets.example.yaml": "wifi_ssid: your Wi-Fi name\n"},
+    "utcnow_through_time_id": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(".now()", ".utcnow()")},
+    "yaml_time_id_through_time_id": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
+                                     + "text_sensor:\n  - platform: template\n    time_id: ${time_id}\n"},
 }
 
 # The board file with the status LED, and the bus package whose sensor it extends
 STATUS_LED_BOARD = TESTS.parent / "boards" / "m5stack-atom-lite.yaml"
 BUS_PACKAGE = TESTS.parent / "core" / "bus" / "ceza-bus.yaml"
+# The one action of the board file's default script for the connected state
+DEFAULT_SCRIPT_LINE = "      - light.turn_off: device_status_led\n"
+# The LED's id line, with the end of the line before it: the id is written deeper in the board's actions too
+LED_ID_LINE = "\n    id: device_status_led\n"
+
+
+def led_effect_action(effect: str) -> str:
+    """A script action that turns the LED on with `effect`."""
+    return f"      - light.turn_on:\n          id: device_status_led\n          effect: {effect}\n"
+
+
+def extra_led_script(effect: str) -> str:
+    """A script added at the end of the board file that turns the LED on with `effect`."""
+    return "  - id: device_script_test\n    then:\n" + led_effect_action(effect)
+
+
 # One change of the board file per rule of the status LED check, as (old text, new text): each breaks it once
 PLANTED_STATUS_LED_BREAKS = {
     "boot_priority": ("    - priority: 600", "    - priority: -100"),
@@ -195,15 +226,30 @@ PLANTED_STATUS_LED_BREAKS = {
                                          "      - delay: 30s\n      - light.turn_on: device_status_led\n"),
     "default_script_missing": ("  status_led_when_connected_script: device_script_turn_off_status_led",
                                "  status_led_when_connected_script: device_script_missing"),
-    "effect_not_of_the_led": ("      - light.turn_off: device_status_led",
-                              '      - light.turn_on:\n          id: device_status_led\n          effect: "Blink grey"'),
+    "default_script_turns_the_led_on": (DEFAULT_SCRIPT_LINE, "      - light.turn_on: device_status_led\n"),
+    "default_script_starts_a_blink": (DEFAULT_SCRIPT_LINE, led_effect_action('"Blink yellow"')),
+    "effect_not_of_the_led": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + extra_led_script('"Blink grey"')),
+    "led_not_internal": ("    internal: true", "    internal: false"),
+    "led_internal_commented_out": ("    internal: true", "    # internal: true"),
+    "blink_blue_is_red": ("              red: 0%\n", "              red: 100%\n"),
+    "blink_yellow_is_blue": ("              red: 100%\n              green: 100%\n              blue: 0%\n",
+                             "              red: 0%\n              green: 0%\n              blue: 100%\n"),
+    "blink_blue_never_off": ("            - state: false\n              duration: 250ms\n      - strobe:",
+                             "            - state: true\n              duration: 250ms\n      - strobe:"),
+    "blink_yellow_never_dark": ("            - state: false\n              duration: 250ms\n\nbinary_sensor:",
+                                "            - state: true\n              duration: 250ms\n\nbinary_sensor:"),
+    "when_connected_without_wifi": ("              - wifi.connected:\n", ""),
+    "when_connected_during_the_thirty_seconds": (
+        "              - not:\n                  script.is_running: device_script_show_wifi_connected\n", ""),
+    "when_connected_without_the_stove": ("              - lambda: 'return ceza_modbus::is_connected();'\n", ""),
+    "connected_script_run_elsewhere": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + "  - id: device_script_test\n"
+                                       "    then:\n      - script.execute: ${status_led_when_connected_script}\n"),
 }
 # Changes of the board file the status LED check must pass: forms near a rule that break none
 PLANTED_STATUS_LED_PASSES = {
     "comment_changed": ("  # Wi-Fi first, then the stove link", "  # Another comment"),
-    "effect_name_in_another_case": ("      - light.turn_off: device_status_led",
-                                    '      - light.turn_on:\n          id: device_status_led\n'
-                                    '          effect: "blink yellow"'),
+    "effect_name_in_another_case": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + extra_led_script('"blink yellow"')),
+    "comment_after_the_led_id": (LED_ID_LINE, LED_ID_LINE.replace("led\n", "led # the RGB LED\n")),
 }
 
 
@@ -224,7 +270,7 @@ def status_led_folder(folder: Path, change: tuple[str, str] | None, bus_package:
             raise AssertionError(f"the board file holds {old!r} {board.count(old)} times, not once")
         board = board.replace(old, new)
     bus = BUS_PACKAGE.read_text(encoding="utf-8") if bus_package is None else bus_package
-    return files_folder(folder, {"boards/board.yaml": board, "core/bus/ceza-bus.yaml": bus})
+    return files_folder(folder, {"boards/m5stack-atom-lite.yaml": board, "core/bus/ceza-bus.yaml": bus})
 
 
 def planted_folder(folder: Path, extra_file: str | None, extra_path: str = "examples/device.yaml") -> Path:
@@ -373,10 +419,21 @@ class StatusLedCheckTest(CheckTest):
         folder = status_led_folder(self.folder("no_sensor"), None, bus_package="binary_sensor:\n")
         self.assertEqual(len(load_check("check-status-led").problems(folder)), 1)
 
-    def test_skips_a_board_file_without_the_status_led(self):
-        folder = files_folder(self.folder("plain"), {"boards/plain.yaml": "esp32:\n  board: esp32dev\n",
-                                                     "core/bus/ceza-bus.yaml": BUS_PACKAGE.read_text()})
+    def test_skips_another_board_file(self):
+        folder = status_led_folder(self.folder("another"), None)
+        files_folder(folder, {"boards/another.yaml": "light:\n  - platform: binary\n    id: device_status_led\n"})
         self.assertEqual(load_check("check-status-led").problems(folder), [])
+
+    def test_stops_without_the_board_file(self):
+        bus_package = BUS_PACKAGE.read_text(encoding="utf-8")
+        folder = files_folder(self.folder("no_board"), {"core/bus/ceza-bus.yaml": bus_package})
+        with self.assertRaises(SystemExit):
+            load_check("check-status-led").problems(folder)
+
+    def test_stops_when_the_board_file_has_no_status_led(self):
+        folder = status_led_folder(self.folder("no_led"), (LED_ID_LINE, LED_ID_LINE.replace("status_led", "led")))
+        with self.assertRaises(SystemExit):
+            load_check("check-status-led").problems(folder)
 
 
 if __name__ == "__main__":

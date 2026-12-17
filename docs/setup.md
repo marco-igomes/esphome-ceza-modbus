@@ -47,8 +47,9 @@ once: ESPHome stops on a second one with the same id.
 - `examples/fireplace.yaml` gives `platform: sntp`: the time comes from internet time servers. With Home Assistant
   on the native API, `platform: homeassistant` is the commented alternative there.
 - Any ESPHome time platform with `now()` works under that id: see
-  [ESPHome's time platforms](https://esphome.io/components/time/). `platform: sntp` asks internet time servers
-  unless its `servers:` are set.
+  [ESPHome's time platforms](https://esphome.io/components/time/). `platform: sntp` asks the NTP Pool
+  (`pool.ntp.org`) every 15 min on UDP port 123, unless its `servers:` are set. Nothing signs the answer:
+  [Safety](safety.md#who-can-reach-it).
 - Without a valid time the board sends no clock, and "Current on time" is unknown while the stove is on.
 
 The time zone is the board's:
