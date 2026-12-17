@@ -1,4 +1,4 @@
-// What the test programs share: hex text, the fixture files, and two stand-ins for the stove.
+// What the test programs share: hex text, the fixture files, two stand-ins for the stove, and the start checks.
 //   RecordedStove   answers a request with the answer recorded for it in a fixture, byte for byte
 //   SimulatedStove  keeps registers, limits and chrono programs, loaded from fixtures, and answers like the
 //                   stove: it takes writes and commands
@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -21,6 +22,7 @@
 #endif
 #include CEZA_TABLE_HEADER
 #include "ceza-stove.h"
+#include "test-runner.h"
 
 namespace test_support {
 
@@ -131,6 +133,9 @@ constexpr uint16_t FEEDER_MOTOR_BIT = 5;
 constexpr uint16_t LOGIC_STATE_REGISTER = 0x0029;
 constexpr uint16_t LOGIC_STATE_OFF = 2;
 constexpr uint16_t LOGIC_STATE_MOTOR_RUN = 10;
+// The F000 register, a holding register, and its power bit.
+constexpr uint16_t POWER_REGISTER = 0x0007;
+constexpr uint16_t POWER_BIT = 1;
 
 struct SimulatedStove {
   std::map<uint16_t, uint16_t> holding;
@@ -342,6 +347,11 @@ constexpr uint32_t BOARD_BAUD_RATE = 19200;
 constexpr uint32_t BITS_PER_BYTE = 10;
 // A stove's own delay before it answers a request, for the tests at the wire's speed.
 constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
+// A longer delay gives a longer poll round.
+constexpr uint32_t LONGER_STOVE_ANSWER_DELAY_MS = 12;
+constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STOVE_ANSWER_DELAY_MS};
+// The latest a client's command comes after a bus loop: just before the next one.
+constexpr uint32_t CLIENT_COMMAND_AFTER_BUS_LOOP_MS = BOARD_BUS_LOOP_INTERVAL_MS - 1;
 // Longer than a poll round: every block that answers is read in it.
 constexpr uint32_t POLL_ROUND_WAIT_MS = 1500;
 // The most steps the bench waits for the master before it ends the test.
@@ -369,6 +379,8 @@ template<typename StandIn> struct Bench {
   std::vector<Frame> sent;
   // When each of them was sent.
   std::vector<uint32_t> sent_at_ms;
+  // For each of them: true when the master took an answer to it that is not an exception.
+  std::vector<bool> is_answered;
   // Every command result, the source of its command and its detail for the log, in order.
   std::vector<std::string> results;
   std::vector<std::string> sources;
@@ -384,10 +396,15 @@ template<typename StandIn> struct Bench {
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);
+      is_answered.push_back(false);
       Frame answer = wire.answer(request);
       const uint32_t delay_ms =
           is_at_wire_speed_ ? stove_answer_delay_ms_ + wire_time_ms(answer.size()) : answer_delay_ms;
       arriving_.push_back({now_ms + delay_ms, std::move(answer)});
+    };
+    // The request that ends is the last one sent: one is out at a time
+    bus.on_exchange = [this](const Frame &, ceza_modbus::AnswerStatus status, const Frame &) {
+      is_answered.back() = status == ceza_modbus::AnswerStatus::ANSWERED;
     };
     stove.on_command_taken = [this](const std::string &line) { taken_lines.push_back(line); };
     stove.on_command_result = [this](const std::string &result, const std::string &source,
@@ -547,6 +564,25 @@ template<typename StandIn> struct Bench {
     return false;
   }
 
+  // When the master sent the last read with an answer that holds the register: function 0x03 for a holding
+  // register, 0x04 for an input register. False when none did.
+  bool read_request_ms(ceza_modbus::RegisterKind kind, uint16_t address, uint32_t &request_ms) const {
+    const uint8_t function = kind == ceza_modbus::RegisterKind::HOLDING_REGISTER ? 0x03 : 0x04;
+    for (size_t index = sent.size(); index-- > 0;) {
+      const Frame &frame = sent[index];
+      if (!is_answered[index] || frame[1] != function) {
+        continue;
+      }
+      const uint16_t first = static_cast<uint16_t>(frame[2] << 8 | frame[3]);
+      const uint16_t count = static_cast<uint16_t>(frame[4] << 8 | frame[5]);
+      if (address >= first && address < first + count) {
+        request_ms = sent_at_ms[index];
+        return true;
+      }
+    }
+    return false;
+  }
+
  private:
   void run_stove_loop() {
     stove.loop(now_ms);
@@ -562,6 +598,91 @@ template<typename StandIn> struct Bench {
   uint32_t last_stove_loop_ms_ = 0;
   uint32_t next_stove_loop_late_ms_ = 0;
 };
+
+// THE AGE OF THE ALARM READ AT A START
+
+// The age a start-type command may find the alarm and the stove state at.
+constexpr uint32_t START_STATE_MAX_AGE_MS = 1500;
+// The result text of a start refused for that age.
+inline const std::string STATE_NOT_READ_TEXT = "not sent: the stove's state is not read yet";
+
+// The F000 writes from the frame with this index on that set the power bit (`is_on`) or clear it.
+inline size_t power_writes(const Bench<SimulatedStove> &bench, bool is_on, size_t first_index = 0) {
+  size_t count = 0;
+  for (size_t index = first_index; index < bench.sent.size(); index++) {
+    const Frame &frame = bench.sent[index];
+    const bool is_power_write =
+        frame[1] == ceza_modbus::functions::WRITE_REGISTERS && (frame[2] << 8 | frame[3]) == POWER_REGISTER;
+    count += is_power_write && ((frame[8] & POWER_BIT) != 0) == is_on ? 1 : 0;
+  }
+  return count;
+}
+
+// The age of the alarm's last read at `at_ms`, from the bench's own record. The master's read time must match it.
+inline uint32_t alarm_read_age_ms(const Bench<SimulatedStove> &bench, uint32_t at_ms) {
+  uint32_t request_ms = 0;
+  CHECK(bench.read_request_ms(ceza_modbus::RegisterKind::INPUT_REGISTER, ALARM_REGISTER, request_ms));
+  uint32_t read_ms = 0;
+  CHECK(bench.bus.read_time_ms(ceza_modbus::RegisterKind::INPUT_REGISTER, ALARM_REGISTER, read_ms));
+  CHECK_EQUAL(read_ms, request_ms);
+  return at_ms - request_ms;
+}
+
+// Asks a start CLIENT_COMMAND_AFTER_BUS_LOOP_MS after the last bus loop, where the alarm read is then `age_ms`
+// old: taken up to START_STATE_MAX_AGE_MS; past it refused with nothing sent, then taken once the alarm is read
+// again. True when the first ask was taken.
+inline bool ask_a_start_at_the_alarm_read_age(Bench<SimulatedStove> &bench, uint32_t age_ms) {
+  const uint32_t asked_ms = bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS;
+  CHECK_EQUAL(alarm_read_age_ms(bench, asked_ms), age_ms);
+  if (age_ms <= START_STATE_MAX_AGE_MS) {
+    CHECK(bench.stove.send_start(asked_ms, "switch Stove"));
+    CHECK_TEXT(bench.taken_lines.back(), "F000=1 from switch Stove: taken");
+    return true;
+  }
+  const uint32_t taken_before = bench.stove.commands_taken_count;
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.stove.send_start(asked_ms, "switch Stove"));
+  CHECK_TEXT(bench.last_result(), "F000=1 " + STATE_NOT_READ_TEXT);
+  CHECK_EQUAL(bench.stove.commands_taken_count, taken_before);
+  const auto is_alarm_read_too_long_ago = [&bench]() {
+    return alarm_read_age_ms(bench, bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS) > START_STATE_MAX_AGE_MS;
+  };
+  for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX && is_alarm_read_too_long_ago(); steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+  CHECK(bench.stove.send_start(bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS, "switch Stove"));
+  CHECK_TEXT(bench.taken_lines.back(), "F000=1 from switch Stove: taken");
+  return false;
+}
+
+// For each offset of a poll round: finds on a probe bench, after `set_up`, the bus loop of the next `loop_count`
+// where the alarm read is oldest, then asks a start there on a second bench with the same set-up. True when the
+// start was taken at every offset.
+inline bool ask_a_start_where_the_alarm_read_is_oldest(
+    uint32_t round_ms, uint32_t loop_count,
+    const std::function<void(Bench<SimulatedStove> &, uint32_t offset_ms)> &set_up) {
+  bool is_taken_at_every_offset = true;
+  for (uint32_t offset_ms = 0; offset_ms <= round_ms; offset_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
+    Bench<SimulatedStove> probe_bench;
+    set_up(probe_bench, offset_ms);
+    uint32_t oldest_age_ms = alarm_read_age_ms(probe_bench, probe_bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS);
+    uint32_t oldest_loop = 0;
+    for (uint32_t loop = 1; loop <= loop_count; loop++) {
+      probe_bench.step();
+      const uint32_t age_ms = alarm_read_age_ms(probe_bench, probe_bench.now_ms + CLIENT_COMMAND_AFTER_BUS_LOOP_MS);
+      if (age_ms > oldest_age_ms) {
+        oldest_age_ms = age_ms;
+        oldest_loop = loop;
+      }
+    }
+    Bench<SimulatedStove> bench;
+    set_up(bench, offset_ms);
+    bench.run(oldest_loop * BOARD_BUS_LOOP_INTERVAL_MS);
+    is_taken_at_every_offset = ask_a_start_at_the_alarm_read_age(bench, oldest_age_ms) && is_taken_at_every_offset;
+  }
+  return is_taken_at_every_offset;
+}
 
 }  // namespace test_support
 

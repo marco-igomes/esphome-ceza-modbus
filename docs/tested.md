@@ -41,16 +41,15 @@ What each test program covers, and what the tests of the board's loop timing sho
 Every row: the stove's controller firmware `480611_06`, through the three resistors of [Wiring](wiring.md), with
 USB powering the board. Build: "without checks" is a build without the start-type checks of
 [Safety](safety.md#the-start-checks), from changes never committed, so it cannot be rebuilt; "with checks" has
-them. The three reading rows with no build named ran on a build with a 20 ms pause between requests and no 50 ms
+them. The reading rows with no build named ran on a build with a 20 ms pause between requests and no 50 ms
 silence before each request (`Bus::silent_interval_ms`): the code here paces more slowly, so a minute holds fewer
 requests.
 
 | What | Board, port and build | Result |
 | --- | --- | --- |
-| Reading, stove off | M5StickC Plus, Grove port and header | about 500 requests in one minute, none failed; state, room temperature, target temperature and power level equal the stove's display |
 | Reading, stove off | M5Stack Atom Lite on an Atomic PortABC base, Port C | about 530 requests in one minute, none failed |
 | Reading, stove burning | the same Atom Lite | 40 minutes: about 21,500 requests, 4 failed |
-| Target temperature, one degree up and back | both boards | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
+| Target temperature, one degree up and back | the same Atom Lite | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
 | Start | the same Atom Lite | the stove accepted the command and reached "on"; reading went on meanwhile |
 | Stop, stove burning | the same Atom Lite | the stove accepted the command and the read-back confirmed it |
 | Clear alarm (`D012` = 0), alarm 5 | the same Atom Lite, without checks | "confirmed"; no start from the board; the stove relit by itself |
@@ -109,7 +108,7 @@ requests.
 - Power from the stove through a step-down converter, and a 3.3 V to 5 V level shifter in place of the resistors.
 - Any other stove, and any stove that heats water. Its codes are in the table, read from a stove with no water
   circuit.
-- The M5StickC Plus backlight switch-off, and the LED of both M5Stack boards while the stove does not answer.
+- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer.
 - Not decoded: the board info state value, the chrono state byte (`01 43 13 02`), the byte after the six chrono
   records, and the firmware codes `D001`, `D003`, `D010`.
 
@@ -144,7 +143,6 @@ the code names:
   out here too.
 - The frames of functions 0x41 to 0x43, and the expected frames of the tests: recordings of the link between a
   Ceza Wi-Fi board and its stove.
-- The two step percents of the pellet recipe and the combustion air offset (100/30, 100/60): no source recorded.
 - `entity_category: config` and actions aimed at an area, a device or a floor: Home Assistant's source, 2026.11.3.
 - The time platforms other than the example's: ESPHome's source, 2026.11.3.
 - The native API's 5 connections and 60 s login timeout, and the time taken from any client that logged in:

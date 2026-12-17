@@ -53,10 +53,6 @@ struct StoveProfile {
   // The texts of codes::ALARM
   const AlarmText *alarm_texts;
   size_t alarm_text_count;
-  // Percent of a level's value that one recipe step adds or takes away. The stove uses the large step on one
-  // side of zero and the small step on the other.
-  float large_step_percent;
-  float small_step_percent;
 };
 
 // The profile in use. Defined by the table file the device includes, from tables/.
@@ -171,18 +167,6 @@ inline CommandResult to_command_result(WriteResult result) {
       return CommandResult::WRITES_BLOCKED;
   }
   return CommandResult::NO_ANSWER;
-}
-
-// The pellet recipe's steps as the percent they change the feeder's running time by. NAN stays NAN.
-inline float pellet_recipe_to_percent(float steps) {
-  const StoveProfile &profile = stove_profile();
-  return steps * (steps < 0.0f ? profile.large_step_percent : profile.small_step_percent);
-}
-
-// The combustion air offset's steps as the percent they change the airflow and the extractor speed by. NAN stays NAN.
-inline float combustion_air_offset_to_percent(float steps) {
-  const StoveProfile &profile = stove_profile();
-  return steps * (steps < 0.0f ? profile.small_step_percent : profile.large_step_percent);
 }
 
 // True for the codes that start a motor run with the stove off: pellet loading and burner cleaning.
@@ -1051,8 +1035,7 @@ class Stove {
     return command.code + "=" + format_number(command.value, is_whole ? 0 : 2);
   }
 
-  // Ends a command with `result`: keeps it as the last result, counts it and calls on_command_result. A start
-  // that ended "already set" no longer counts toward its rate limit.
+  // Ends a command with `result`: keeps it as the last result, counts it and calls on_command_result.
   void finish(const Command &command, CommandResult result, const std::string &detail = std::string()) {
     std::string text = value_text(command) + " " + command_result_to_string(result);
     if (result == CommandResult::REFUSED) {

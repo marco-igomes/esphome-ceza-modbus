@@ -65,10 +65,8 @@ the stove's own cable stays whole.
 
 | Board | Board file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
 | --- | --- | --- | --- | --- | --- |
-| M5Stack Atom Lite | `boards/m5stack-atom-lite.yaml` | Grove | G26 | G32 | its LED blinks yellow, with `boards/m5stack-atom-lite-led.yaml` |
+| M5Stack Atom Lite | `boards/m5stack-atom-lite.yaml` | Grove | G26 | G32 | its LED shows Wi-Fi and the stove link |
 | M5Stack Atom Lite on an Atomic PortABC base | the same | Port C | G22 | G19 | the same |
-| M5StickC Plus | `boards/m5stickc-plus.yaml` | Grove | G32 | G33 | its red LED is lit; its screen stays dark |
-| M5StickC Plus | the same | header at the top | GPIO25, the pin marked G36 | GPIO26 | the same |
 | Plain ESP32 development board | `boards/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | nothing shows on the board |
 
 Every board also has a "Stove connected" entity. Another board is a file of a few lines:

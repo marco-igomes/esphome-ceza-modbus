@@ -12,9 +12,6 @@ substitutions:
 packages:
   stove: !include ../stoves/air-pellet-insert.yaml
   board: !include ../boards/m5stack-atom-lite.yaml
-  # The Atom Lite's LED shows the link; remove this line with another board.
-  board_led: !include ../boards/m5stack-atom-lite-led.yaml
-  # board: !include ../boards/m5stickc-plus.yaml
   # board: !include ../boards/esp32-devkit.yaml
 
 esphome:

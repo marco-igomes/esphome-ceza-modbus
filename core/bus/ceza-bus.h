@@ -149,7 +149,7 @@ class Bus {
   uint32_t poll_interval_ms = 1000;
   // A poll block not read for this long reads nothing until its next good read.
   uint32_t stale_block_ms = 5000;
-  // A command first waits for one input block poll when that block's last good read and poll are older than this.
+  // A command first waits for one input block poll when that block's last poll is older than this.
   uint32_t input_block_max_age_ms = 2000;
   // The link is down after this long without a valid answer.
   uint32_t connection_timeout_ms = 10000;
@@ -228,8 +228,8 @@ class Bus {
     return read_block_value(kind, address, &BlockImage::is_read_since_link_up, value);
   }
 
-  // When the poll block that holds a register was last read. False when no poll block holds it, or its block is
-  // unread or stale.
+  // When the request of the last good read of the poll block that holds a register went out. False when no poll
+  // block holds it, or its block is unread or stale.
   bool read_time_ms(RegisterKind kind, uint16_t address, uint32_t &read_ms) const {
     const size_t index = find_block(kind, address, &BlockImage::is_read);
     if (index == blocks_.size()) {
@@ -580,11 +580,9 @@ class Bus {
     if (is_poll_after_no_answer_due_ && !is_skipping_next) {
       return true;
     }
-    const BlockImage &input = blocks_[input_block_index_];
     const bool is_command_next = next != nullptr && next->is_command;
-    const bool is_read_recently = input.is_read_since_link_up && now_ms - input.read_ms <= input_block_max_age_ms;
     const bool is_polled_recently = has_polled_input_block_ && now_ms - input_poll_sent_ms_ <= input_block_max_age_ms;
-    return is_command_next && !is_read_recently && !is_polled_recently;
+    return is_command_next && !is_polled_recently;
   }
 
   // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
@@ -777,7 +775,7 @@ class Bus {
         return;
       }
       BlockImage &image = blocks_[index];
-      image.read_ms = now_ms_;
+      image.read_ms = sent_ms_;
       image.is_read_since_link_up = true;
       if (!image.is_read || image.values != values) {
         image.values = std::move(values);
@@ -830,7 +828,7 @@ class Bus {
     if (status != AnswerStatus::ANSWERED || !parse_chrono_answer(answer, profile_.address, programs)) {
       return false;
     }
-    chrono_read_ms_ = now_ms_;
+    chrono_read_ms_ = sent_ms_;
     if (!has_chrono_ || !(programs == chrono_)) {
       chrono_ = programs;
       has_chrono_ = true;
@@ -1061,6 +1059,7 @@ class Bus {
   std::deque<Request> polls_;
   Request in_flight_;
   bool is_in_flight_ = false;
+  // When the request in flight, or the one whose handler runs, went out.
   uint32_t sent_ms_ = 0;
   Frame receive_buffer_;
   bool has_byte_ = false;

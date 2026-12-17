@@ -7,7 +7,7 @@ Home Assistant, and what to know before you press things. When a command is refu
 | Kind | Entities |
 | --- | --- |
 | Thermostat | off / heat, target temperature, fan modes from `1` to the level below `stove_room_fan_automatic_level` and auto, presets none (follow the target) and `PL1` up to `stove_highest_power_level` (manual at that power level) |
-| Sensors | room temperature, fumes temperature, fumes extractor speed and target speed, pellet consumption, pellet feeder ratio, room fan speed, combustion airflow, operating hours, hours until service, current on time, combustion air offset and pellet recipe as percent |
+| Sensors | room temperature, fumes temperature, fumes extractor speed and target speed, pellet consumption, pellet feeder ratio, room fan speed, combustion airflow, operating hours, hours until service, current on time |
 | State | stove state, logic state code, execution state code, alarm code, alarm message, stove alarm, service due, firmware code, parameters code |
 | Numbers | target temperature, power level, room fan level, combustion air offset, pellet recipe, hours since service, service interval |
 | Switches | stove, eco stop, room thermostat, pellet loading, burner cleaning |

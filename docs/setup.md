@@ -10,7 +10,7 @@ the device file: [README, Options](../README.md#options).
 2. Copy `examples/fireplace.yaml` beside that folder and change, in the copy:
    - `ceza_modbus_path: ceza-modbus`
    - the `!include` lines, to `ceza-modbus/stoves/…` and `ceza-modbus/boards/…`
-   - the board line, to your board. `board_led` goes with the Atom Lite only: remove it for another board
+   - the board line, to your board
 3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`. `examples/secrets.example.yaml`
    lists them. Make the key with `openssl rand -base64 32`. OTA uploads are encrypted with the same key: ESPHome
    refuses an OTA key that differs from the API key. Anyone who holds the key can install any firmware: see

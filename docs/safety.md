@@ -26,8 +26,9 @@ loading" on and "Burner cleaning" on (`START_COMMANDS` in the code). Each of the
 - if it is `F000` = 1, `F004` = 0 or `F003` = 0: is refused while an alarm is present or not read yet. The clear
   and the two runs have checks of their own, below;
 - is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before it was asked for,
-  or is not read; the log line says how old the read was, such as `(read 1.8 s ago: D012)`, or names the code not
-  read, such as `(unread: D009)`;
+  or is not read. The 1.5 s counts from when the board asked the stove for that read, so a late answer or a late
+  board loop does not make a read newer. The log line says how old the read was, such as
+  `(read 1.8 s ago: D012)`, or names the code not read, such as `(unread: D009)`;
 - is refused while pellet loading or burner cleaning shows (logic state `D006` 10), while a start of either run
   waits (in the queue, or sent and not yet shown by a poll, up to 10 s), and for 10 s after a start of either run
   went out, also across a link loss; and while `D006` is unread. A run started on the stove's panel after the
@@ -138,7 +139,7 @@ Check each in your stove's manual: they were not checked on every stove. The doc
 - The stove controller's own interlocks and alarms.
 - That the controller refuses a start while in alarm, or pellet loading or burner cleaning while it burns. The
   board checks both from its copy of the stove's state: for a start-type command the alarm and the stove state
-  taken by the board at most 1.5 s before, the other values it reads (such as the logic state and `F000`) up to
+  asked from the stove at most 1.5 s before, the other values it reads (such as the logic state and `F000`) up to
   5 s old (`Bus::stale_block_ms`), and a command can wait up to 2 s for its turn: a change in those seconds
   reaches the controller. The same goes for a stove start against a run, and a run against a
   stove start.

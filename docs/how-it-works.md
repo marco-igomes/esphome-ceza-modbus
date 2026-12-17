@@ -49,9 +49,9 @@ interval 50 ms ──▶ loop_stove ──▶ Stove::loop: ends the commands the
 entity update ──▶ Stove::get_number_if_connected("D508") ──▶ table row ──▶ register image ──▶ value
 ```
 
-A block not answered for `Bus::stale_block_ms` reads nothing. On the Ph2 table the stove's readings are one block
-(the input registers: firmware code, alarm, logic state, stove state). What a client sees then:
-[Safety](safety.md#faults).
+A block reads nothing once the request of its last good read is `Bus::stale_block_ms` old. On the Ph2 table the
+stove's readings are one block (the input registers: firmware code, alarm, logic state, stove state). What a client
+sees then: [Safety](safety.md#faults).
 
 ### One command
 
@@ -74,8 +74,8 @@ switch "Stove" on ──▶ send_start ──▶ Stove::send: its checks, in thi
   request has that function and size, so an answer that comes late lands in that poll and fails it, instead of
   passing for a command's answer. Commands wait for that poll, except "Stove" off and the thermostat's off
   (`F000` = 0), which go first.
-- When the input block was last read, and last polled, more than `Bus::input_block_max_age_ms` ago, one poll
-  of it goes before the next command, "Stove" off included.
+- When the input block was last polled more than `Bus::input_block_max_age_ms` ago, one poll of it goes before
+  the next command, "Stove" off included.
 - At link-up the board asks for the limits of every block of settings (0x41). Each poll round asks again for one
   block the stove has not given yet, in turn.
 - An answer more than about 1.4 s late, after the stove already answered a later request, can still pass for
@@ -120,7 +120,8 @@ are Ceza's; the names beside them in the comments of the stove file and the tabl
 - "Ph2" is Ceza's name for the controller family of the table (`tables/ceza-ph2-registers.h`). Another family
   keeps its codes in other registers and gets a table of its own. That another family uses the same codes is not
   checked: no other family was read.
-- The meanings of the codes are in the comments of the stove file and the table. There is no separate glossary.
+- The stove file's entities and the comments of some table rows say what a code is. Most codes have no meaning
+  written in this folder: Ceza's own code list is not published ([Sources](tested.md#sources)).
 - A code not in the table reads unknown and sends nothing ("not sent: the code cannot be written").
 - A code is written as Ceza writes it: `F000`, `D012`. A value is `code` = value: `F000` = 1.
 - A start is `F000` = 1. A start-type command is one that can light the stove or start a motor run:
@@ -155,8 +156,9 @@ Nothing in `core/` changes.
    the stove first: the firmware check reads it. Keep the firmware code, the alarm, the logic state, the stove
    state and the feeder bit (`D002`, `D012`, `D006`, `D009`, `D100`) in the first input block of `POLL_BLOCKS`,
    and give no other input block that block's count: the tests check both. A start asked more than
-   `Stove::start_state_max_age_ms` after that block's last read is refused, so a round must read it at least that
-   often.
+   `Stove::start_state_max_age_ms` after the request of that block's last read is refused, so a round plus the
+   block's answer time must stay under it. Even then a start asked right after the board info or a change of
+   several values can be refused.
 2. End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does; their fields
    are in `struct BusProfile` (`core/bus/ceza-bus.h`) and `struct StoveProfile` (`core/stove/ceza-stove.h`).
 3. Give it a file name no other include of the device uses: ESPHome copies an included file under its name only.

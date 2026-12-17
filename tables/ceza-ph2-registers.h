@@ -644,8 +644,6 @@ constexpr StoveProfile STOVE_PROFILE = {
     .motor_run_logic_state = 10,  // with the stove off
     .alarm_texts = ALARM_TEXTS,
     .alarm_text_count = sizeof(ALARM_TEXTS) / sizeof(ALARM_TEXTS[0]),
-    .large_step_percent = 100.0f / 30.0f,
-    .small_step_percent = 100.0f / 60.0f,
 };
 
 }  // namespace ph2

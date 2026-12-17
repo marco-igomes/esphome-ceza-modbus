@@ -10,10 +10,19 @@
 #include "ceza-stove.h"
 
 using namespace ceza_modbus;
+using test_support::alarm_read_age_ms;
+using test_support::ask_a_start_at_the_alarm_read_age;
+using test_support::ask_a_start_where_the_alarm_read_is_oldest;
 using test_support::BOARD_BUS_LOOP_INTERVAL_MS;
 using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
+using test_support::CLIENT_COMMAND_AFTER_BUS_LOOP_MS;
 using test_support::POLL_ROUND_WAIT_MS;
-using test_support::STOVE_ANSWER_DELAY_MS;
+using test_support::POWER_BIT;
+using test_support::POWER_REGISTER;
+using test_support::power_writes;
+using test_support::START_STATE_MAX_AGE_MS;
+using test_support::STATE_NOT_READ_TEXT;
+using test_support::STOVE_ANSWER_DELAYS_MS;
 using test_support::to_hex;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
@@ -1499,11 +1508,10 @@ constexpr uint32_t STALE_AFTER_REQUEST_MS = 100;
 // moment a request has just gone out. A command asked for now is taken with every value still read, and waits
 // behind that request until the block is stale.
 static void let_the_input_registers_go_stale_behind_a_request_in_flight(SimulatedBench &bench) {
-  // The answer to the last read of the input registers arrived one step after its request
   uint32_t input_read_ms = 0;
   for (size_t index = 0; index < bench.sent.size(); index++) {
     if (bench.sent[index][1] == functions::READ_INPUT_REGISTERS) {
-      input_read_ms = bench.sent_at_ms[index] + test_support::STEP_MS;
+      input_read_ms = bench.sent_at_ms[index];
     }
   }
   bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
@@ -1669,7 +1677,7 @@ TEST(a_stove_start_taken_just_before_the_input_registers_go_stale_is_sent) {
   run_until_result(bench, results_before);
   CHECK_TEXT(bench.last_result(), "F000=1 confirmed");
   CHECK_EQUAL(start_writes(bench), 1u);
-  // A command asked for now is refused: the firmware code is no longer read
+  // A command asked for now is refused: the block that holds the firmware code is stale
   CHECK(!bench.stove.send_command("E600", 2.0f, bench.now_ms, "test"));
   CHECK_TEXT(bench.last_result(), "E600=2 not sent: the stove's state is not read yet");
 }
@@ -1925,16 +1933,6 @@ TEST(the_stove_burns_while_igniting_on_or_extinguishing) {
   CHECK(is_burning_state(profile.state_on));
   CHECK(is_burning_state(profile.state_extinguishing));
   CHECK(!is_burning_state(profile.state_failure));
-}
-
-TEST(recipe_steps_convert_to_percent_with_a_step_for_each_side_of_zero) {
-  CHECK_EQUAL(pellet_recipe_to_percent(0.0f), 0.0f);
-  CHECK(std::fabs(pellet_recipe_to_percent(-3.0f) - -10.0f) < 0.001f);
-  CHECK(std::fabs(pellet_recipe_to_percent(6.0f) - 10.0f) < 0.001f);
-  CHECK(std::fabs(combustion_air_offset_to_percent(3.0f) - 10.0f) < 0.001f);
-  CHECK(std::fabs(combustion_air_offset_to_percent(-6.0f) - -10.0f) < 0.001f);
-  CHECK(std::isnan(pellet_recipe_to_percent(NAN)));
-  CHECK(std::isnan(combustion_air_offset_to_percent(NAN)));
 }
 
 TEST(pellet_loading_and_burner_cleaning_are_the_motor_run_codes) {

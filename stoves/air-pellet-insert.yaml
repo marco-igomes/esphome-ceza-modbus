@@ -174,28 +174,6 @@ sensor:
       }
       return time_on / (time_on + time_off) * 100.0f;
 
-  # E616: how much the combustion air offset changes the airflow and the extractor speed
-  - platform: template
-    id: device_sensor_combustion_air_offset_percentage
-    name: "Combustion air offset percentage"
-    icon: mdi:weather-windy
-    unit_of_measurement: "%"
-    state_class: measurement
-    accuracy_decimals: 1
-    update_interval: 15s
-    lambda: 'return ceza_modbus::combustion_air_offset_to_percent(ceza_modbus::get_number_if_connected("E616"));'
-
-  # E618: how much the pellet recipe changes the time the pellet feeder runs in each cycle
-  - platform: template
-    id: device_sensor_pellet_recipe_percentage
-    name: "Pellet recipe percentage"
-    icon: mdi:grain
-    unit_of_measurement: "%"
-    state_class: measurement
-    accuracy_decimals: 1
-    update_interval: 15s
-    lambda: 'return ceza_modbus::pellet_recipe_to_percent(ceza_modbus::get_number_if_connected("E618"));'
-
 # Unknown while disconnected or unread.
 binary_sensor:
   # D012 above 0.
@@ -215,7 +193,7 @@ binary_sensor:
     lambda: 'return ceza_modbus::get_bool_if_connected("D402", id(device_binary_sensor_service_due));'
 
 text_sensor:
-  # D009: the state the stove reports: off, igniting, on, extinguishing or failure
+  # D009: the state the stove reports
   - platform: template
     id: device_text_sensor_stove_state
     name: "Stove state"
@@ -650,8 +628,6 @@ interval:
           id(device_sensor_room_fan_speed).update();
           id(device_sensor_combustion_airflow).update();
           id(device_sensor_pellet_feeder_ratio).update();
-          id(device_sensor_combustion_air_offset_percentage).update();
-          id(device_sensor_pellet_recipe_percentage).update();
           id(device_text_sensor_stove_state).update();
           id(device_text_sensor_stove_logic_state_code).update();
           id(device_text_sensor_stove_execution_state_code).update();
