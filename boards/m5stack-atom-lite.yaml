@@ -25,6 +25,8 @@ esphome:
 wifi:
   on_connect:
     - script.execute: device_script_show_wifi_connected
+    - script.wait: device_script_show_wifi_connected # the status scripts skip while it runs, even at its last step
+    - script.execute: device_script_show_status
   on_disconnect:
     - script.stop: device_script_show_wifi_connected
     - script.execute: device_script_show_status
@@ -83,9 +85,22 @@ script:
               id(device_status_led).turn_on().set_effect("Blink yellow").perform();
             } else {
               id(device_status_led).make_call().set_effect("none").perform();
-              id(${status_led_when_connected_script}).execute();
+              id(device_script_show_when_connected).execute();
             }
           }
+
+  # Runs the device file's own script only while Wi-Fi is up, the blue 30 s are over and the stove answers
+  - id: device_script_show_when_connected
+    then:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - not:
+                  script.is_running: device_script_show_wifi_connected
+              - lambda: 'return ceza_modbus::is_connected();'
+          then:
+            - script.execute: ${status_led_when_connected_script}
 
   - id: device_script_show_wifi_connected
     mode: restart
@@ -99,7 +114,6 @@ script:
           effect: none
       - delay: 30s
       - light.turn_on: device_status_led
-      - script.execute: device_script_show_status
 
   - id: device_script_turn_off_status_led
     then:
