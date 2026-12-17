@@ -7,9 +7,9 @@
 // Which registers to poll, and where the board info goes, comes from a BusProfile: one per controller family,
 // defined beside its register table.
 //
-// Order of work: a write, its read-back or a limits request first, then the requests of the current poll
-// round. A new round starts every poll_interval_ms. When the link comes up the limits are read and the board
-// info is due; a round asks again for limits the stove has not given yet.
+// Order of work: a write, its read-back or a limits request first, then the current poll round, every
+// poll_interval_ms. At link-up the limits are read and the board info is due; each round asks again for one
+// block of limits the stove has not given yet. is_input_poll_next says when the input block's poll goes first.
 //
 // A write ends unsent when it waited longer than command_max_age_ms, when more than max_waiting_writes wait,
 // when the link goes down, or when is_write_allowed says no at its turn. Nothing is sent again by itself.
@@ -162,6 +162,8 @@ class Bus {
   uint32_t poll_interval_ms = 1000;
   // A poll block not read for this long reads nothing until its next good read.
   uint32_t stale_block_ms = 5000;
+  // A command first waits for one input block poll when that block's last good read and poll are older than this.
+  uint32_t input_block_max_age_ms = 2000;
   // The link is down after this long without a valid answer.
   uint32_t connection_timeout_ms = 10000;
   // A write still waiting this long after it was asked for ends EXPIRED, unsent.
@@ -182,7 +184,17 @@ class Bus {
   explicit Bus(const BusProfile &profile) : profile_(profile) {
     blocks_.resize(profile_.poll_block_count);
     limits_.resize(profile_.limit_block_count);
+    // The input block is the profile's first block of input registers
+    for (size_t index = 0; index < profile_.poll_block_count && !has_input_block_; index++) {
+      if (profile_.poll_blocks[index].kind == RegisterKind::INPUT_REGISTER) {
+        has_input_block_ = true;
+        input_block_index_ = index;
+      }
+    }
   }
+  // Queued requests hold this bus: a copy would answer them on the wrong one.
+  Bus(const Bus &) = delete;
+  Bus &operator=(const Bus &) = delete;
 
   // LINK
 
@@ -277,10 +289,11 @@ class Bus {
     return true;
   }
 
-  // Changes the bits of `mask` in one holding register to those of `bits`: reads the register, writes it with
-  // the new bits and reads it back. The other bits keep what the stove holds at that moment. Ends NOT_CONNECTED,
-  // with nothing written, when the link went down while the first read was out.
-  bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done) {
+  // Changes the bits of `mask` in one holding register to those of `bits`: reads it, writes the new bits, reads
+  // it back; the other bits keep what the stove holds then. NOT_CONNECTED, nothing written, when the link went
+  // down while the first read was out. See is_input_poll_next for `skips_poll_after_no_answer`.
+  bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done,
+                           bool skips_poll_after_no_answer = false) {
     if (!accepts_write(now_ms, on_done)) {
       return false;
     }
@@ -288,6 +301,7 @@ class Bus {
     request.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, address, 1);
     request.written_first = address;
     request.written_count = 1;
+    request.skips_poll_after_no_answer = skips_poll_after_no_answer;
     const uint32_t link_losses_before = link_loss_count_;
     request.on_done = [this, address, mask, bits, now_ms, on_done, link_losses_before](AnswerStatus status,
                                                                                       const Frame &answer) {
@@ -424,6 +438,11 @@ class Bus {
     }
     queue_board_info_when_due(now_ms);
     drop_expired_writes(now_ms);
+    if (is_input_poll_next(now_ms)) {
+      is_poll_after_no_answer_due_ = false;
+      send(poll_request(input_block_index_), now_ms);
+      return;
+    }
     if (!urgent_.empty()) {
       Request next = std::move(urgent_.front());
       urgent_.pop_front();
@@ -450,6 +469,11 @@ class Bus {
     // The holding registers this request writes, or reads back for a write.
     uint16_t written_first = 0;
     uint16_t written_count = 0;
+    // The next step of a write whose last request was answered: nothing goes between them.
+    bool continues_command = false;
+    // A write that goes before the input block's poll due after a request with no valid answer.
+    bool skips_poll_after_no_answer = false;
+    bool is_input_poll = false;
     std::function<void(AnswerStatus, const Frame &)> on_done;
     // Called instead of on_done when the request ends unsent.
     WriteHandler on_dropped;
@@ -536,6 +560,25 @@ class Bus {
 
   // SENDING AND RECEIVING
 
+  // True when the input block's poll goes before the next request. Never between the steps of one write.
+  bool is_input_poll_next(uint32_t now_ms) const {
+    const Request *next = urgent_.empty() ? nullptr : &urgent_.front();
+    const bool is_command_step_next = next != nullptr && next->continues_command;
+    if (!has_input_block_ || is_command_step_next) {
+      return false;
+    }
+    // A late answer then lands in a request whose function and size no other request has
+    const bool is_skipping_next = next != nullptr && next->skips_poll_after_no_answer;
+    if (is_poll_after_no_answer_due_ && !is_skipping_next) {
+      return true;
+    }
+    const BlockImage &input = blocks_[input_block_index_];
+    const bool is_command_next = next != nullptr && next->is_command;
+    const bool is_read_recently = input.is_read_since_link_up && now_ms - input.read_ms <= input_block_max_age_ms;
+    const bool is_polled_recently = has_polled_input_block_ && now_ms - input_poll_sent_ms_ <= input_block_max_age_ms;
+    return is_command_next && !is_read_recently && !is_polled_recently;
+  }
+
   // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
   void drop_expired_writes(uint32_t now_ms) {
     while (!urgent_.empty() && urgent_.front().is_command &&
@@ -554,6 +597,10 @@ class Bus {
         request.on_dropped(read_only ? WriteResult::READ_ONLY : WriteResult::BLOCKED);
       }
       return;
+    }
+    if (request.is_input_poll) {
+      has_polled_input_block_ = true;
+      input_poll_sent_ms_ = now_ms;
     }
     in_flight_ = std::move(request);
     is_in_flight_ = true;
@@ -618,6 +665,11 @@ class Bus {
     Request finished = std::move(in_flight_);
     is_in_flight_ = false;
     is_after_failed_request_ = !is_valid;
+    // A late answer to the input block's poll has a shape no other request has
+    const bool can_late_answer_pass_for_another = !is_valid && !finished.is_input_poll;
+    if (can_late_answer_pass_for_another) {
+      is_poll_after_no_answer_due_ = true;
+    }
     has_exchange_ = true;
     last_exchange_ms_ = now_ms;
     receive_buffer_.clear();
@@ -676,10 +728,13 @@ class Bus {
   void start_poll_round(uint32_t now_ms) {
     has_round_ = true;
     round_started_ms_ = now_ms;
-    // The link-up request of a block can be lost: ask again each round until the stove gave its limits
-    for (size_t index = 0; is_connected(now_ms) && index < limits_.size(); index++) {
+    // The link-up request of a block can be lost: ask again for one block a round, in turn, until each is given
+    for (size_t tried = 0; is_connected(now_ms) && tried < limits_.size(); tried++) {
+      const size_t index = (next_limits_index_ + tried) % limits_.size();
       if (limits_[index].empty()) {
         polls_.push_back(limits_request(index));
+        next_limits_index_ = (index + 1) % limits_.size();
+        break;
       }
     }
     queue_polls(RegisterKind::HOLDING_REGISTER);
@@ -707,6 +762,7 @@ class Bus {
     const RegisterBlock &block = profile_.poll_blocks[index];
     Request request;
     request.frame = build_read_request(profile_.address, read_function(block.kind), block.first_register, block.count);
+    request.is_input_poll = has_input_block_ && index == input_block_index_;
     request.on_done = [this, index](AnswerStatus status, const Frame &answer) {
       const RegisterBlock &polled = profile_.poll_blocks[index];
       std::vector<uint16_t> values;
@@ -794,7 +850,8 @@ class Bus {
 
   // REGISTER WRITES
 
-  // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting.
+  // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting, as the next step
+  // of a bit write.
   void queue_register_write(uint16_t first_register, const std::vector<uint16_t> &values, WriteHandler on_done,
                             uint32_t command_ms, bool is_next) {
     const uint16_t count = static_cast<uint16_t>(values.size());
@@ -803,6 +860,7 @@ class Bus {
     request.is_write = true;
     request.written_first = first_register;
     request.written_count = count;
+    request.continues_command = is_next;
     request.on_done = [this, first_register, values, count, on_done](AnswerStatus status, const Frame &answer) {
       if (status != AnswerStatus::ANSWERED || !is_write_answer(answer, profile_.address, first_register, count)) {
         on_done(to_write_result(status));
@@ -812,6 +870,7 @@ class Bus {
       read_back.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, first_register, count);
       read_back.written_first = first_register;
       read_back.written_count = count;
+      read_back.continues_command = true;
       read_back.on_dropped = [on_done](WriteResult) { on_done(WriteResult::NOT_READ_BACK); };
       read_back.on_done = [this, first_register, values, count, on_done](AnswerStatus read_status,
                                                                          const Frame &read_answer) {
@@ -843,16 +902,16 @@ class Bus {
     if (is_interval_over) {
       is_board_info_due_ = true;
     }
+    const bool is_clock_due = is_clock_left_out_ && board_info_.local_time != 0;
+    // The write check reads the stove's values: asked last, only when something is due
     const bool can_send = sends_board_info && !read_only && is_connected(now_ms) && board_info_.is_wifi_connected &&
-                          !is_write_blocked();
+                          (is_board_info_due_ || is_clock_due) && !is_write_blocked();
     if (!can_send) {
       return;
     }
     if (!is_board_info_due_) {
-      if (is_clock_left_out_ && board_info_.local_time != 0) {
-        is_clock_left_out_ = false;
-        queue_set_clock();
-      }
+      is_clock_left_out_ = false;
+      queue_set_clock();
       return;
     }
     is_board_info_due_ = false;
@@ -961,7 +1020,7 @@ class Bus {
     return text;
   }
 
-  // A write nobody waits for. The next poll round reads what the stove kept.
+  // A write nobody waits for.
   void queue_plain_write(Frame frame) {
     Request request;
     request.frame = std::move(frame);
@@ -979,6 +1038,15 @@ class Bus {
   uint8_t last_exception_code_ = 0;
   bool is_after_failed_request_ = false;
   uint32_t now_ms_ = 0;
+
+  bool has_input_block_ = false;
+  size_t input_block_index_ = 0;
+  // True from a request with no valid answer, other than the input block's poll, until that poll goes
+  bool is_poll_after_no_answer_due_ = false;
+  bool has_polled_input_block_ = false;
+  uint32_t input_poll_sent_ms_ = 0;
+  // The limits block a poll round asks for first when it is missing
+  size_t next_limits_index_ = 0;
 
   // Writes, their read-backs and the limits requests: sent before the poll round goes on.
   std::deque<Request> urgent_;

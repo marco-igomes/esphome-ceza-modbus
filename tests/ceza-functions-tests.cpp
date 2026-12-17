@@ -48,6 +48,14 @@ TEST(a_limits_answer_with_a_negative_minimum_has_a_signed_maximum) {
   CHECK(!limits[0].allows(11));
 }
 
+TEST(a_limits_answer_with_a_negative_minimum_has_a_maximum_below_zero) {
+  const Frame answer = with_crc("014105" "fff6fffb01");
+  std::vector<RegisterLimits> limits;
+  CHECK(parse_limits_answer(answer, 1, 1, limits));
+  CHECK_EQUAL(limits[0].minimum, -10);
+  CHECK_EQUAL(limits[0].maximum, -5);
+}
+
 TEST(a_limits_answer_with_a_minimum_from_zero_has_an_unsigned_maximum) {
   const Frame answer = with_crc("014105" "0000c35001");
   std::vector<RegisterLimits> limits;
@@ -102,6 +110,7 @@ TEST(every_recorded_answer_to_a_motor_request_is_a_command_answer) {
   CHECK(is_command_answer(from_hex("014341d1"), 1));
   CHECK(!is_command_answer(from_hex("01428011"), 1));
   CHECK(!is_command_answer(from_hex("014341d0"), 1));
+  CHECK(!is_command_answer(with_crc("0243"), 1));
 }
 
 TEST(the_short_answer_is_told_apart_from_a_full_one) {

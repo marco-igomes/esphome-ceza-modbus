@@ -1087,6 +1087,8 @@ TEST(no_board_info_goes_on_a_link_that_came_back_inside_one_master_loop_before_t
   info.local_time = 0x6B1DFC22;
   bench.bus.set_board_info(info);
   start(bench, "poll-round-off.txt");
+  // Two requests earlier: the link times out while a chrono read is out, not an input block's poll
+  bench.bus.connection_timeout_ms -= 2 * (bench.bus.answer_timeout_ms + bench.bus.late_answer_wait_ms);
   bench.silence_the_stove_in_a_poll_round();
   bench.run_until_a_request_is_out_at_the_link_timeout();
   // The late answer is not a read of the input registers: D002 stays unread after it
@@ -1482,6 +1484,55 @@ TEST(the_stove_is_turned_off_while_the_input_registers_are_stale) {
   CHECK(!bench.stove.has_value(codes::FIRMWARE));
 }
 
+TEST(the_stove_is_turned_off_after_the_input_registers_gave_no_answer_for_longer_than_the_link_timeout) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
+  bench.run(bench.bus.connection_timeout_ms + 2000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  CHECK_EQUAL(bench.wire.holding[POWER_REGISTER] & POWER_BIT, 0);
+}
+
+// The frame of the input block's poll.
+static const std::string INPUT_POLL_HEX = "010400000074";
+
+// Sends a clear the stove does not answer: the next request follows a request with no answer.
+static void send_a_clear_that_gets_no_answer(SimulatedBench &bench) {
+  bench.wire.silent_function = functions::CLEAR_ALARM;
+  bench.bus.clear_alarm(bench.now_ms, [](WriteResult) {});
+}
+
+TEST(a_stove_stop_after_a_request_with_no_answer_goes_before_the_input_poll) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  const size_t sent_before = bench.sent.size();
+  send_a_clear_that_gets_no_answer(bench);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  bench.run(500);
+  // The clear, the stop's read, write and read-back, then the poll
+  const std::vector<std::string> sent = bench.sent_hex(sent_before);
+  CHECK(sent.size() >= 5u);
+  CHECK_TEXT(sent[0].substr(0, 4), "0142");
+  CHECK_TEXT(sent[1].substr(0, POWER_READ_HEX.size()), POWER_READ_HEX);
+  CHECK_TEXT(sent[2].substr(0, POWER_OFF_WRITE_HEX.size()), POWER_OFF_WRITE_HEX);
+  CHECK_TEXT(sent[3].substr(0, POWER_READ_HEX.size()), POWER_READ_HEX);
+  CHECK_TEXT(sent[4].substr(0, INPUT_POLL_HEX.size()), INPUT_POLL_HEX);
+}
+
+TEST(a_setting_after_a_request_with_no_answer_waits_for_the_input_poll) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  const size_t sent_before = bench.sent.size();
+  send_a_clear_that_gets_no_answer(bench);
+  CHECK_TEXT(send(bench, codes::TARGET_TEMPERATURE, 20.0f), "E001=20 confirmed");
+  const std::vector<std::string> sent = bench.sent_hex(sent_before);
+  CHECK(sent.size() >= 3u);
+  CHECK_TEXT(sent[0].substr(0, 4), "0142");
+  CHECK_TEXT(sent[1].substr(0, INPUT_POLL_HEX.size()), INPUT_POLL_HEX);
+  CHECK_TEXT(sent[2].substr(0, 8), "01100008");
+}
+
 TEST(a_stove_stop_taken_just_before_the_input_registers_go_stale_is_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-on.txt");
@@ -1573,8 +1624,11 @@ TEST(a_stove_stop_is_not_sent_after_a_link_loss_before_the_firmware_is_read_agai
 TEST(a_stove_stop_is_not_sent_after_a_link_time_out_during_a_request_before_the_firmware_is_read_again) {
   SimulatedBench bench;
   start(bench, "poll-round-on.txt");
+  // Two requests earlier: the link times out while a chrono read is out, not an input block's poll
+  bench.bus.connection_timeout_ms -= 2 * (bench.bus.answer_timeout_ms + bench.bus.late_answer_wait_ms);
   bench.silence_the_stove_in_a_poll_round();
   bench.run_until_a_request_is_out_at_the_link_timeout();
+  CHECK(bench.sent.back()[1] != functions::READ_INPUT_REGISTERS);
   // The answer on its way brings the link back; the input registers are not read after it
   bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
   bench.run(test_support::LATE_ANSWER_MS - test_support::STEP_MS);

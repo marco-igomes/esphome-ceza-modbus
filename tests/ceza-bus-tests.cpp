@@ -84,6 +84,7 @@ TEST(the_timings_and_the_queue_size_of_the_master_are_the_approved_ones) {
   CHECK_EQUAL(bus.silent_interval_ms, 50u);
   CHECK_EQUAL(bus.late_answer_wait_ms, 200u);
   CHECK_EQUAL(bus.stale_block_ms, 5000u);
+  CHECK_EQUAL(bus.input_block_max_age_ms, 2000u);
   CHECK_EQUAL(bus.connection_timeout_ms, 10000u);
   CHECK_EQUAL(bus.command_max_age_ms, 2000u);
   CHECK_EQUAL(bus.max_waiting_writes, 8u);
@@ -202,10 +203,47 @@ TEST(an_answer_with_an_invalid_checksum_counts_as_failed) {
   SimulatedBench bench;
   load_stove_off(bench);
   bench.wire.corrupts_answers = true;
-  bench.run(2000);
-  CHECK(bench.bus.failed_request_count > 0u);
-  CHECK_EQUAL(bench.bus.failed_request_count, bench.bus.request_count - 1);
+  // Up to the moment the tenth request goes out: the nine before it ended
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && bench.bus.request_count < 10u; steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(bench.bus.request_count, 10u);
+  CHECK_EQUAL(bench.bus.failed_request_count, 9u);
   CHECK(!bench.bus.is_connected(bench.now_ms));
+}
+
+TEST(an_answer_with_an_exception_keeps_the_link_up) {
+  SimulatedBench bench;
+  // The stand-in holds no register, so it answers every read with an exception, and it answers no 0x43 request
+  bench.wire.silent_function = functions::COMMAND;
+  bench.run(bench.bus.connection_timeout_ms + bench.bus.poll_interval_ms);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.bus.is_ready());
+  CHECK_EQUAL(bench.bus.last_exception_code(), 0x02);
+}
+
+TEST(an_answer_followed_by_more_bytes_is_cut_to_its_size) {
+  test_support::SimulatedStove wire;
+  wire.load("poll-round-off.txt");
+  Bus bus(bus_profile());
+  Frame request;
+  bus.transmit = [&request](const Frame &frame) { request = frame; };
+  uint32_t now_ms = 0;
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && request.empty(); steps++) {
+    now_ms += test_support::STEP_MS;
+    bus.loop(now_ms);
+  }
+  CHECK(!request.empty());
+  // One more byte comes right after the whole answer, in the same loop
+  Frame answer = wire.answer(request);
+  answer.push_back(0x55);
+  now_ms += test_support::STEP_MS;
+  for (const uint8_t byte : answer) {
+    bus.feed_byte(byte, now_ms);
+  }
+  bus.loop(now_ms);
+  CHECK(bus.is_connected(now_ms));
+  CHECK_EQUAL(bus.failed_request_count, 0u);
 }
 
 TEST(the_limits_are_asked_for_when_the_link_comes_up) {
@@ -512,6 +550,22 @@ TEST(a_motor_run_is_confirmed_by_the_full_and_by_the_short_answer) {
   for (const WriteResult result : results.ended) {
     CHECK(result == WriteResult::CONFIRMED);
   }
+}
+
+TEST(a_motor_run_answer_read_in_a_late_loop_is_confirmed) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.run_motor(command_groups::PELLET_FEEDER, true, bench.now_ms, results.handler());
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && !bench.has_sent("014305", sent_before); steps++) {
+    bench.step();
+  }
+  CHECK(bench.has_sent("014305", sent_before));
+  // The loop stalls: the answer's bytes are read and the time is checked in the same late loop
+  bench.step(bench.bus.answer_timeout_ms + 100);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
 }
 
 TEST(a_chrono_program_is_written_then_all_six_are_read_back) {

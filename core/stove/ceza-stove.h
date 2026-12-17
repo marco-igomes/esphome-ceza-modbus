@@ -747,6 +747,11 @@ class Stove {
   // still goes out.
   bool is_write_allowed() const { return allow_unknown_firmware || is_firmware_measured_since_link_up(); }
 
+  // True for "Stove" off: F000 = 0.
+  static bool is_stove_stop(const Command &command) {
+    return command.code == codes::STOVE_POWER && command.value == 0.0f;
+  }
+
   // The checks every command passes before its own: writable, not read only, connected, known firmware. Reports
   // why not. The firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough.
   bool is_sendable(const CodeRow *row, const Command &command) {
@@ -763,9 +768,8 @@ class Stove {
       return true;
     }
     // F000 = 0 reads no input register, so a stale input block must not refuse it
-    const bool is_stove_stop = command.code == codes::STOVE_POWER && command.value == 0.0f;
     const bool is_firmware_read =
-        has_value(codes::FIRMWARE) || (is_stove_stop && !get_firmware_since_link_up().empty());
+        has_value(codes::FIRMWARE) || (is_stove_stop(command) && !get_firmware_since_link_up().empty());
     if (!is_firmware_read) {
       return report(command, CommandResult::STATE_UNKNOWN);
     }
@@ -909,7 +913,9 @@ class Stove {
       const uint16_t mask = static_cast<uint16_t>(1u << row.bit);
       const uint16_t bits = command.value != 0.0f ? mask : 0;
       begin_on_bus(command);
-      return mark_taken_if(bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done), command);
+      // A stop does not wait for the poll that follows a request with no answer
+      return mark_taken_if(
+          bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
     }
     std::vector<uint16_t> registers;
     if (!encode_within_limits(row, command, registers)) {

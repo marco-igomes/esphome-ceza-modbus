@@ -36,7 +36,7 @@ On every fault the board is passive: it sends nothing, and the stove runs under 
 | --- | --- | --- |
 | The stove stops answering (cable, controller off) | after 10 s: not connected; every waiting command ends "not sent: no link to the stove"; new commands are refused; once it answers again only reads go out | "Stove connected" off; sensors and numbers unknown; "Stove alarm" and "Service due" unknown; switches, select and thermostat keep their last state |
 | One block of registers stops answering | after 5 s its values read nothing | its entities unknown |
-| A late or broken answer | the request ends with no answer; the next one waits until the line was silent 200 ms | the command's result |
+| A late or broken answer | the request ends with no answer; the next one waits until the line was silent 200 ms, and is the poll of the readings, so a late answer fails that poll; commands wait for it, except "Stove" off and the thermostat's off. An answer more than about 1.4 s late, after the stove answered a later request, can still pass for another request's answer (unit tests only) ([How it works](how-it-works.md#the-order-of-requests)) | the command's result |
 | More than 8 commands waiting | the next is refused | "not sent: too many commands waiting" |
 | A stove state the table does not know | "unknown"; the on time and the thermostat's action are not updated | "Stove state" unknown |
 | Wi-Fi or Home Assistant lost | polling goes on, nothing is sent; ESPHome restarts the board after 15 min without Home Assistant, and it starts passive | the device unavailable |
