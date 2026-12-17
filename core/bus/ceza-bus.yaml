@@ -10,7 +10,6 @@ substitutions:
   send_board_info_to_stove: "false"  # "true": sends the board info to the stove, as a Ceza Wi-Fi board does
 
 esphome:
-  # The oldest ESPHome these files were built with
   min_version: 2026.11.3
   includes:
     - ${ceza_modbus_path}/core/bus/modbus-rtu.h
@@ -42,7 +41,7 @@ sensor:
   # Counters since boot: requests sent, and those among them with no valid answer
   - platform: template
     id: device_sensor_stove_request_count
-    name: Stove request count
+    name: "Stove request count"
     icon: mdi:counter
     state_class: total_increasing
     accuracy_decimals: 0
@@ -52,7 +51,7 @@ sensor:
 
   - platform: template
     id: device_sensor_stove_failed_request_count
-    name: Stove failed request count
+    name: "Stove failed request count"
     icon: mdi:counter
     state_class: total_increasing
     accuracy_decimals: 0
@@ -64,7 +63,7 @@ binary_sensor:
   # On while the stove answers
   - platform: template
     id: device_binary_sensor_stove_connected
-    name: Stove connected
+    name: "Stove connected"
     device_class: connectivity
     entity_category: diagnostic
     lambda: 'return ceza_modbus::is_connected();'

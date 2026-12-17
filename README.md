@@ -52,16 +52,20 @@ registers about once a second, writes a setting when you change one, and reads i
 | "Clear alarm" | clears the stove's alarm and sends nothing after it: [Safety](docs/safety.md#clear-alarm) |
 | Sensors, numbers, switches, selects | every other reading and setting: [Entities](docs/entities.md) |
 
-When a command is refused, and why: [Safety](docs/safety.md#the-start-checks). Each result: [Entities](docs/entities.md#command-results).
+When a command is refused, and why: [Safety](docs/safety.md#the-start-checks). Each result:
+[Entities](docs/entities.md#command-results).
 
 ## Set it up
 
 1. **Wire it.** Unplug the Ceza Wi-Fi board, then connect three wires with three resistors; the power wire stays
    unconnected: [Wiring](docs/wiring.md). Check: with nothing connected, ground to power reads about 25 V.
 2. **Install it, read-only.** Copy this folder and the example, and keep `stove_read_only: "true"`:
-   [Setup](docs/setup.md). Check: the log shows "master started, read only".
-3. **Compare.** "Stove connected" is on, and the readings a client shows equal what the stove's panel shows.
-4. **Turn writes on.** Only then set `stove_read_only: "false"` and install again.
+   [Setup](docs/setup.md#install). Check: ESPHome shows the device online, and the log over USB shows "master
+   started, read only" at boot (it is logged before Wi-Fi is up, so a log over Wi-Fi does not show it).
+3. **Compare.** "Stove connected" is on, and the readings a client shows equal what the stove's panel shows:
+   [Setup](docs/setup.md#compare-with-the-panel).
+4. **Turn writes on.** Only then set `stove_read_only: "false"` and install again. On a firmware code the table
+   does not list: [Setup](docs/setup.md#a-firmware-code-the-table-does-not-list).
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
 ## Options
@@ -79,12 +83,12 @@ In the device file, as `substitutions:`:
 
 The example device file also sets `name` and `friendly_name`. The serial settings are fixed: 19200 baud, 8N1.
 
-In the stove file `stoves/air-pellet-insert.yaml`. Change them only if your stove's own limits differ: "Log stove
-values" logs the limits, and the ranges of the stove file are written by hand. A device file's substitution wins
-over the stove file's (ESPHome), but change these in a copy of the stove file, not in the device file: the
-thermostat's presets and fan modes are listed by hand beside them (`tests/check-climate-lists.py`). The
-thermostat's presets and fan modes take one digit: power and room fan levels 1 to 9. Its fan modes are the room
-fan's levels below the automatic level.
+The options below are set in the stove file `stoves/air-pellet-insert.yaml`. Change them only if your stove's own
+limits differ ("Log stove values" logs the limits; the ranges of the stove file are written by hand), and change
+them in a copy of the stove file, not in the device file: a device file's substitution would win over the stove
+file's (ESPHome), but the thermostat's presets and fan modes are listed by hand beside them
+(`tests/check-climate-lists.py`). The thermostat's presets and fan modes take one digit: power and room fan levels
+1 to 9. Its fan modes are the room fan's levels below the automatic level.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -103,8 +107,8 @@ limits").
 
 | Symptom | Fix |
 | --- | --- |
-| "Stove connected" stays off | Check ground, then swap the two data wires: [Wiring](docs/wiring.md#the-cable-for-a-board-with-a-grove-port). Unplug the Ceza Wi-Fi board |
-| Every write ends "not sent: unknown controller firmware" | The firmware code is not in the table: [Setup](docs/setup.md#the-first-start), step 6 |
+| "Stove connected" stays off | Check ground and the three resistors, then swap the two data wires: [Wiring](docs/wiring.md#the-cable-for-a-board-with-a-grove-port). Unplug the Ceza Wi-Fi board |
+| Every write ends "not sent: unknown controller firmware" | The firmware code is not in the table: [Setup](docs/setup.md#a-firmware-code-the-table-does-not-list) |
 | Every write ends "not sent: the board is set to read only" | Set `stove_read_only: "false"` once the readings match the panel |
 | A command ends "not sent: …" or "not confirmed …" | Look it up in [Command results](docs/entities.md#command-results) |
 | Sensors read `unknown` | The board does not reach the stove, or has not read the value yet: [Safety, Faults](docs/safety.md#faults) |
@@ -132,13 +136,13 @@ limits").
 | Reader | Page | What is in it |
 | --- | --- | --- |
 | Person who installs it | [Wiring](docs/wiring.md) | The four wires, the resistors, the cable, the pins of each board |
-| Person who installs it | [Setup](docs/setup.md) | Install, the first start, the board's time, what the board sends to the stove |
+| Person who installs it | [Setup](docs/setup.md) | Install, comparing with the panel, a firmware code the table does not list, the board's time, what the board sends to the stove |
 | Person who installs it | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
+| Person who installs it | [Examples](examples/README.md) | The example device file and its secrets file |
 | User | [Entities](docs/entities.md) | What a client shows, what to know before you press things, the command results |
-| User | [Safety](docs/safety.md) | What the firmware refuses, what it does on each fault, what it relies on, who can reach it |
+| Person who installs and uses it | [Safety](docs/safety.md) | What the firmware refuses, what it does on each fault, what it relies on, who can reach it |
 | Maintainer | [How it works](docs/how-it-works.md) | The layers, the data flow, where each rule lives, how to add a stove or a board, the tests |
 | Maintainer | [What is tested](docs/tested.md) | What ran on a real stove, what did not, the sources |
-| Person who installs it | [Examples](examples/README.md) | The example device file and its secrets file |
 
 ## Licence
 

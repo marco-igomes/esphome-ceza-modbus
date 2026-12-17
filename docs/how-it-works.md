@@ -30,8 +30,8 @@ device file ──┬──▶ stoves/<stove>.yaml  one file per kind of stove: 
   (`BusProfile`, `StoveProfile`, `CodeTable`, a function argument, a substitution).
 - The type of a stove (air or water) and its model are values its controller holds: the stove type (`C000`), the
   number of power levels (`C003`) and of fans (`C002`), hydro on or off (`F700`). They are not another program,
-  so the checks, the commands and the thermostat in `core/` are meant to be the same for every stove. Only one
-  stove was read ([What is tested](tested.md)).
+  so the checks, the commands and the thermostat in `core/` are meant to be the same for every stove:
+  [What is tested](tested.md) says on which stove they were read.
 - No code here is tied to 9 kW; only the recorded values in `tests/fixtures/` are: the factory values of a 9 kW
   stove, as its parameters code `D011` names them. A stove of another power holds other factory values, which the
   board reads and logs but does not use.
@@ -49,8 +49,9 @@ interval 50 ms ──▶ loop_stove ──▶ Stove::loop: ends the commands the
 entity update ──▶ Stove::get_number_if_connected("D508") ──▶ table row ──▶ register image ──▶ value
 ```
 
-A block not answered for `Bus::stale_block_ms` reads nothing. The stove's readings are one block (the input
-registers: firmware code, alarm, logic state, stove state). What a client sees then: [Safety](safety.md#faults).
+A block not answered for `Bus::stale_block_ms` reads nothing. On the Ph2 table the stove's readings are one block
+(the input registers: firmware code, alarm, logic state, stove state). What a client sees then:
+[Safety](safety.md#faults).
 
 ### One command
 
@@ -66,7 +67,8 @@ switch "Stove" on ──▶ send_start ──▶ Stove::send: its checks, in thi
 
 ### The order of requests
 
-- The master sends one request at a time, and paces its requests as a Ceza Wi-Fi board does.
+- The master sends one request at a time, and paces its requests as a Ceza Wi-Fi board does (the recordings:
+  [Sources](tested.md#sources)).
 - A command's requests go before those of the poll round, one after the other: nothing goes between them.
 - After a request with no valid answer, the next request is the poll of the input block (0x04). No other
   request has that function and size, so an answer that comes late lands in that poll and fails it, instead of
@@ -98,13 +100,13 @@ The rules themselves are in the code; [Safety](safety.md) says what a user sees.
 | The result texts | `command_result_to_string`, beside `CommandResult`, `core/stove/ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `core/bus/ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the `interval:` entries of `core/bus/ceza-bus.yaml` (10 ms bus loop) and `core/stove/ceza-stove.yaml` (50 ms stove loop, 1 s on time); `REFRESH_INTERVAL_MS` in `core/stove/ceza-stove-esphome.h` |
-| No switch or thermostat restores a state, no `api: actions:`, no web server, no MQTT, pellet loading and burner cleaning are `entity_category: config` | `tests/check-stove-safety.py` |
+| No switch or thermostat restores a state, no `api: actions:`, no web server, no MQTT, pellet loading and burner cleaning are `entity_category: config` | the stove file and the example device file; `tests/check-stove-safety.py` checks every YAML of the folder |
 | Which code is kept where | `tables/ceza-ph2-registers.h` |
 
 ## Ceza codes
 
 A Ceza code is a letter and three digits, such as `E001`. The table maps each code to a register. The code ids
-are Ceza's; the short names in this project's comments are our own.
+are Ceza's; the names beside them in the comments of the stove file and the table are this project's.
 
 | Letter | Kind |
 | --- | --- |
@@ -135,8 +137,9 @@ are Ceza's; the short names in this project's comments are our own.
    temperature")`. The last argument names who sent the command, for the log. A stove file holds entities, names
    and ranges only. A rule about when a command may go belongs in `core/stove/`, for every stove.
 3. Keep the refresh list in step with the entities (`tests/check-refresh-list.py` checks it). It is the
-   `interval:` entry under "REFRESH" at the end of the stove file, which calls `update()` on every polled entity
-   when `is_refresh_due()`, so each shows a new value within a second. Each stove file keeps its own list. Keep also
+   `interval:` entry under "REFRESH" at the end of the stove file. It runs every 20 ms and calls `update()` on
+   every polled entity when `is_refresh_due()`: at once after a command's result, and at most once per
+   `REFRESH_INTERVAL_MS` (1 s) for a new reading. Each stove file keeps its own list. Keep also
    the thermostat's presets and fan modes in step with the substitutions (`tests/check-climate-lists.py`). A stove
    file with a climate entity lists `core/stove/ceza-stove-climate.h` in its own includes.
 4. Start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
@@ -147,10 +150,13 @@ are Ceza's; the short names in this project's comments are our own.
 If the stove has another controller family, its codes may sit in other registers. Then it needs its own table.
 Nothing in `core/` changes.
 
-1. Add a new file in `tables/` with the same shape as `ceza-ph2-registers.h`: its registers, its `STOVE_PROFILE`
-   and the firmware codes it lists. Keep the rows sorted by code. Prove its `D002` row on the stove first: the
-   firmware check reads it. Keep the alarm (`D012`) and the stove state (`D009`) each in a poll block that a round
-   reads at least every `Stove::start_state_max_age_ms`, or every start is refused.
+1. Add a new file in `tables/` with the same shape as `ceza-ph2-registers.h`: its registers, its `StoveProfile`
+   (`STOVE_PROFILE` there) and the firmware codes it lists. Keep the rows sorted by code. Prove its `D002` row on
+   the stove first: the firmware check reads it. Keep the firmware code, the alarm, the logic state, the stove
+   state and the feeder bit (`D002`, `D012`, `D006`, `D009`, `D100`) in the first input block of `POLL_BLOCKS`,
+   and give no other input block that block's count: the tests check both. A start asked more than
+   `Stove::start_state_max_age_ms` after that block's last read is refused, so a round must read it at least that
+   often.
 2. End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does; their fields
    are in `struct BusProfile` (`core/bus/ceza-bus.h`) and `struct StoveProfile` (`core/stove/ceza-stove.h`).
 3. Give it a file name no other include of the device uses: ESPHome copies an included file under its name only.
@@ -166,22 +172,10 @@ wrong readings, and by default refuses every write while the stove's `D002` is n
 
 ## Add a board
 
-Copy `boards/esp32-devkit.yaml` and set the board type and the two pins. Pick pins that are free on your board:
-
-```yaml
-substitutions:
-  stove_uart_tx_pin: GPIO17
-  stove_uart_rx_pin: GPIO16
-
-esp32:
-  board: esp32dev
-  framework:
-    type: esp-idf
-```
+Copy `boards/esp32-devkit.yaml` and set the board type and the two pins. Pick pins that are free on your board.
 
 - The board files were built only for classic ESP32 boards (not S2, S3, C3 or C6).
-- Keep the ESP-IDF framework: it is the only one these files were built with, and the stove code reads NVS, which
-  is ESP-IDF's.
+- Keep the ESP-IDF framework: it is the only one these files were built with.
 - Anything only that board has (a screen, a power chip, an LED) goes in its board file, or in a file of its own
   beside it.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
@@ -200,11 +194,11 @@ tests with `--list`, such as `tests/build/ceza-stove-tests --list`. The tests on
 [Live tests](live-tests.md).
 
 - Each test program and each check script says what it covers in its first lines.
-- Run `check-private-data.py` before you publish a fork. `.gitignore` keeps a `secrets.yaml` in this folder out of
-  git.
+- Run `check-private-data.py` before you publish a fork. It finds IP, MAC and e-mail addresses, device numbers,
+  keys and passwords written out in a `.yaml` file, values in `examples/secrets.example.yaml` that are not
+  placeholders, and private values in the fixtures. It does not find names of people, rooms or hosts: read the
+  files too. `.gitignore` keeps a `secrets.yaml` in this folder out of git.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds were replaced.
-- Loop timing: most tests run both loops every 5 ms, and the stand-in stove answers a request at the next step.
-  The tests that call `use_board_loop_timing` run the bus loop every 10 ms and the stove loop every 50 ms, as on
-  the board, some with a stove loop held late; those that also call `use_wire_speed` answer each request after its
-  bytes' time at 19200 baud. None runs ESPHome's own scheduler.
+- Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
+  board's loop periods and the wire's speed. None runs ESPHome's own scheduler.

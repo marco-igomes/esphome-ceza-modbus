@@ -31,7 +31,8 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
     do not cause one.
 12. "Clear alarm" with no alarm: stove off, press it. Expect "D012=0 confirmed: already set" and nothing written.
 13. Pellet loading and burner cleaning, stove off. Leave 30 s between two "on" of the same switch that were sent:
-    a sooner one ends "not sent: repeated too soon". An "on" that was refused does not count.
+    a sooner one ends "not sent: repeated too soon". An "on" that was refused does not count. Within 10 s after
+    a run's "on" went out, any other start ends "not sent: pellet loading or burner cleaning is on".
     - (a) Turn pellet loading on, then off. Expect "confirmed" both ways, and "Burner cleaning" off while the run
       ends.
     - (b) Turn burner cleaning on, then off. Expect "confirmed" both ways. Turn it off again: expect "confirmed:
@@ -46,13 +47,15 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
     - (f) With the stove burning, turn one on: expect "not sent: the stove is not off".
 14. Eco stop: with "Room thermostat" on and nothing wired to the stove's thermostat terminal, turn "Eco stop" on
     while it burns. Expect the shutdown to start within a few seconds, and no relight while "Eco stop" stays on.
-    Turn "Eco stop" off: expect "F004=0 confirmed" and the stove to relight within a few seconds with no start
-    command. Then, 30 s later, after another eco stop: turn "Room thermostat" off, log the logic state (`D006`)
-    and the stove state (`D009`) every 10 s for 10 min after it, and note whether it relights.
+    Turn "Eco stop" off: expect "F004=0 confirmed". On `480611_06` expect the stove to relight within a few
+    seconds with no start command; on another stove note whether it relit. Then, 30 s later, after another eco
+    stop: turn "Room thermostat" off, log the logic state (`D006`) and the stove state (`D009`) every 10 s for
+    10 min after it, and note whether it relights.
 15. Unknown firmware: it runs on any stove, with `stove_allow_unknown_firmware: "false"`. For this test only, set
-    `FIRMWARE_CODES` in `tables/ceza-ph2-registers.h` to a code no stove has, such as `000000_00`, and install.
-    Move "Target temperature" one step. Expect "not sent: unknown controller firmware" and no write in the log,
-    not even the board info and the clock. Then put the file back and install again.
+    `FIRMWARE_CODES` in your table file (`tables/ceza-ph2-registers.h` on a Ph2 controller) to a code no stove
+    has, such as `000000_00`, and install. Move "Target temperature" one step. Expect "not sent: unknown controller
+    firmware" and no write in the log, not even the board info and the clock. Then put the file back and install
+    again.
 16. Thermostat heat with a target in one call: stove off, send one climate call that sets the target and mode heat
     together (in Home Assistant: `climate.set_temperature` with `temperature:` and `hvac_mode: heat`). Expect the
     target written before the start, both "confirmed".
@@ -61,10 +64,11 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
 18. Service: note "Hours since service" and "Operating hours" (`D004`). Press "Reset service time": expect
     `D005=0 confirmed` and "Operating hours" unchanged. Write the noted value back with the number "Hours since
     service": expect "confirmed". Then move "Service interval" one step and back: expect "confirmed" both ways.
-19. Stove start during a run: stove off, turn burner cleaning on. During it turn "Stove" on and set the
-    thermostat to heat. Expect "not sent: pellet loading or burner cleaning is on" for each, no command taken in
-    the log, and the cleaning still on. Turn burner cleaning off. Do the same during pellet loading. A start that
-    is not refused here lights the stove: pick the moment.
+19. Stove start during a run: stove off, turn burner cleaning on. Wait 10 s after its "on", so the refusal comes
+    from the run that shows, then turn "Stove" on and set the thermostat to heat. Expect "not sent: pellet
+    loading or burner cleaning is on" for each, no command taken in the log, and the cleaning still on. Turn
+    burner cleaning off. Do the same during pellet loading. A start that is not refused here lights the stove:
+    pick the moment.
 20. Run after a stove start: stove off, turn "Stove" on. Within 30 s turn pellet loading on, then burner cleaning
     on. Expect "not sent: the stove is turned on or was just turned on" for both, or "not sent: the stove is not
     off" once "Stove state" left "off", and no command taken in the log. This is a real start: pick the moment;

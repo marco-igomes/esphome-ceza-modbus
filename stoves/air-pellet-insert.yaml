@@ -6,10 +6,10 @@
 
 # The thermostat lists its presets and fan modes by hand (climate, below): change them with these values.
 substitutions:
-  # E601: the room fan level that means automatic, 1 to 9 (the thermostat reads one digit);
-  # the fixed levels are 1 to the level below it
+  # E601: the room fan level that means automatic, up to 10; the fixed levels, 1 to the level below it, are one
+  # digit each
   stove_room_fan_automatic_level: "6"
-  # E600: the highest power level; 1 to 9 (the thermostat reads one digit)
+  # E600: the highest power level, 1 to 9 (the thermostat reads one digit)
   stove_highest_power_level: "5"
   # E001: the stove's own limits for the target temperature, °C
   stove_target_temperature_min: "5"
@@ -19,7 +19,7 @@ substitutions:
   stove_steps_max: "10"
   # C101: the stove's own upper limit for the service interval, hours
   stove_service_interval_max_hours: "50000"
-  # The register table of this stove's controller family, a file of tables/; a device file only overrides it
+  # The register table of this stove's controller family, a file of tables/; a device file can override it
   stove_register_table: ceza-ph2-registers.h
 
 packages:
@@ -40,7 +40,7 @@ sensor:
   # D508: the stove's own room probe
   - platform: template
     id: device_sensor_room_temperature
-    name: Room temperature
+    name: "Room temperature"
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
@@ -51,7 +51,7 @@ sensor:
   # D507: the fumes temperature
   - platform: template
     id: device_sensor_fumes_temperature
-    name: Fumes temperature
+    name: "Fumes temperature"
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
@@ -62,7 +62,7 @@ sensor:
   # D506: the measured speed of the fumes extractor
   - platform: template
     id: device_sensor_fumes_extractor_speed
-    name: Fumes extractor speed
+    name: "Fumes extractor speed"
     icon: mdi:fan-chevron-up
     unit_of_measurement: "rpm"
     state_class: measurement
@@ -73,7 +73,7 @@ sensor:
   # D155: the speed the stove asks of the fumes extractor
   - platform: template
     id: device_sensor_fumes_extractor_target_speed
-    name: Fumes extractor target speed
+    name: "Fumes extractor target speed"
     icon: mdi:fan-chevron-up
     unit_of_measurement: "rpm"
     state_class: measurement
@@ -84,7 +84,7 @@ sensor:
   # D520: pellet consumption as computed by the stove, proportional to the feeder ratio
   - platform: template
     id: device_sensor_pellet_consumption
-    name: Pellet consumption
+    name: "Pellet consumption"
     icon: mdi:grain
     unit_of_measurement: "kg/h"
     state_class: measurement
@@ -95,7 +95,7 @@ sensor:
   # D004: the hours the stove has been on over its whole life
   - platform: template
     id: device_sensor_operating_hours
-    name: Operating hours
+    name: "Operating hours"
     unit_of_measurement: "h"
     device_class: duration
     state_class: total_increasing
@@ -108,7 +108,7 @@ sensor:
   # once the stove is off.
   - platform: template
     id: device_sensor_current_on_time
-    name: Current on time
+    name: "Current on time"
     unit_of_measurement: "h"
     device_class: duration
     state_class: measurement
@@ -121,7 +121,7 @@ sensor:
   # C101: the hours between two services. Below zero once the service is overdue.
   - platform: template
     id: device_sensor_hours_until_service
-    name: Hours until service
+    name: "Hours until service"
     unit_of_measurement: "h"
     device_class: duration
     state_class: measurement
@@ -135,7 +135,7 @@ sensor:
   # D152: the speed the stove asks of the room fan
   - platform: template
     id: device_sensor_room_fan_speed
-    name: Room fan speed
+    name: "Room fan speed"
     icon: mdi:fan
     unit_of_measurement: "rpm"
     state_class: measurement
@@ -146,7 +146,7 @@ sensor:
   # D154: the combustion airflow the stove asks for, read as cubic feet per minute
   - platform: template
     id: device_sensor_combustion_airflow
-    name: Combustion airflow
+    name: "Combustion airflow"
     unit_of_measurement: "m³/h"
     device_class: volume_flow_rate
     state_class: measurement
@@ -160,7 +160,7 @@ sensor:
   # D150 and D151: how long the pellet feeder runs and rests in each cycle
   - platform: template
     id: device_sensor_pellet_feeder_ratio
-    name: Pellet feeder ratio
+    name: "Pellet feeder ratio"
     icon: mdi:grain
     unit_of_measurement: "%"
     state_class: measurement
@@ -177,7 +177,7 @@ sensor:
   # E616: how much the combustion air offset changes the airflow and the extractor speed
   - platform: template
     id: device_sensor_combustion_air_offset_percentage
-    name: Combustion air offset percentage
+    name: "Combustion air offset percentage"
     icon: mdi:weather-windy
     unit_of_measurement: "%"
     state_class: measurement
@@ -188,7 +188,7 @@ sensor:
   # E618: how much the pellet recipe changes the time the pellet feeder runs in each cycle
   - platform: template
     id: device_sensor_pellet_recipe_percentage
-    name: Pellet recipe percentage
+    name: "Pellet recipe percentage"
     icon: mdi:grain
     unit_of_measurement: "%"
     state_class: measurement
@@ -201,7 +201,7 @@ binary_sensor:
   # D012 above 0.
   - platform: template
     id: device_binary_sensor_stove_alarm
-    name: Stove alarm
+    name: "Stove alarm"
     device_class: problem
     lambda: 'return ceza_modbus::get_bool_if_connected("D012", id(device_binary_sensor_stove_alarm));'
 
@@ -209,7 +209,7 @@ binary_sensor:
   # reports it only while it runs: off, it reads 0 even when the service is due.
   - platform: template
     id: device_binary_sensor_service_due
-    name: Service due
+    name: "Service due"
     device_class: problem
     entity_category: diagnostic
     lambda: 'return ceza_modbus::get_bool_if_connected("D402", id(device_binary_sensor_service_due));'
@@ -218,15 +218,15 @@ text_sensor:
   # D009: the state the stove reports: off, igniting, on, extinguishing or failure
   - platform: template
     id: device_text_sensor_stove_state
-    name: Stove state
+    name: "Stove state"
     icon: mdi:fireplace
     update_interval: 15s
     lambda: 'return ceza_modbus::get_text_if_connected("D009", ceza_modbus::state_to_string);'
 
-  # D006: the step the stove is in, finer than the five states of D009
+  # D006: the step the stove is in, finer than the states of D009
   - platform: template
     id: device_text_sensor_stove_logic_state_code
-    name: Stove logic state code
+    name: "Stove logic state code"
     icon: mdi:state-machine
     entity_category: diagnostic
     update_interval: 15s
@@ -236,7 +236,7 @@ text_sensor:
   # level, 1 to stove_highest_power_level.
   - platform: template
     id: device_text_sensor_stove_execution_state_code
-    name: Stove execution state code
+    name: "Stove execution state code"
     icon: mdi:state-machine
     entity_category: diagnostic
     update_interval: 15s
@@ -245,7 +245,7 @@ text_sensor:
   # D012: 0 when there is no alarm
   - platform: template
     id: device_text_sensor_stove_alarm_code
-    name: Stove alarm code
+    name: "Stove alarm code"
     icon: mdi:alert-circle-outline
     entity_category: diagnostic
     update_interval: 15s
@@ -254,7 +254,7 @@ text_sensor:
   # D012 as text, none when there is no alarm
   - platform: template
     id: device_text_sensor_stove_alarm_message
-    name: Stove alarm message
+    name: "Stove alarm message"
     icon: mdi:alert-circle-outline
     update_interval: 15s
     lambda: 'return ceza_modbus::get_text_if_connected("D012", ceza_modbus::alarm_to_string);'
@@ -262,7 +262,7 @@ text_sensor:
   # D002: the controller's firmware code. Writes are refused unless the table lists it.
   - platform: template
     id: device_text_sensor_stove_firmware_code
-    name: Stove firmware code
+    name: "Stove firmware code"
     icon: mdi:chip
     entity_category: diagnostic
     update_interval: 15s
@@ -271,7 +271,7 @@ text_sensor:
   # D011: the code of the parameter set the stove was given at the factory
   - platform: template
     id: device_text_sensor_stove_parameters_code
-    name: Stove parameters code
+    name: "Stove parameters code"
     icon: mdi:chip
     entity_category: diagnostic
     update_interval: 15s
@@ -289,7 +289,7 @@ number:
   # E001: the room temperature the stove aims for. It decides the power in automatic mode (F001 = 1) only.
   - platform: template
     id: device_number_target_temperature
-    name: Target temperature
+    name: "Target temperature"
     unit_of_measurement: "°C"
     device_class: temperature
     mode: box
@@ -305,7 +305,7 @@ number:
   # The stove's display shows pL1, pL2 and so on.
   - platform: template
     id: device_number_power_level
-    name: Power level
+    name: "Power level"
     icon: mdi:fire
     mode: box
     # The stove's own limits for E600
@@ -320,7 +320,7 @@ number:
   # E601: the room fan's level, from 1 to below stove_room_fan_automatic_level, or that level for automatic
   - platform: template
     id: device_number_room_fan_level
-    name: Room fan level
+    name: "Room fan level"
     icon: mdi:fan
     mode: box
     # The stove's own limits for E601
@@ -336,7 +336,7 @@ number:
   # E616 while the stove runs, E615 while it starts and stops; both get the same value, in one write.
   - platform: template
     id: device_number_combustion_air_offset
-    name: Combustion air offset
+    name: "Combustion air offset"
     icon: mdi:weather-windy
     mode: box
     entity_category: config
@@ -352,7 +352,7 @@ number:
   # E618 while the stove runs, E617 while it starts and stops; both get the same value, in one write.
   - platform: template
     id: device_number_pellet_recipe
-    name: Pellet recipe
+    name: "Pellet recipe"
     icon: mdi:grain
     mode: box
     entity_category: config
@@ -367,7 +367,7 @@ number:
   # D005: the hours the stove has been on since the last service. 0 after a service.
   - platform: template
     id: device_number_hours_since_service
-    name: Hours since service
+    name: "Hours since service"
     icon: mdi:wrench-clock
     unit_of_measurement: "h"
     device_class: duration
@@ -385,7 +385,7 @@ number:
   # C101: the hours between two services. Service due (D402) turns on once D005 passes it, while the stove runs.
   - platform: template
     id: device_number_service_interval
-    name: Service interval
+    name: "Service interval"
     icon: mdi:wrench-clock
     unit_of_measurement: "h"
     device_class: duration
@@ -403,11 +403,11 @@ number:
 select:
   - platform: template
     id: device_select_stove_mode
-    name: Stove mode
+    name: "Stove mode"
     icon: mdi:cog-play
     options:
-      - manual
-      - automatic
+      - "manual"
+      - "automatic"
     update_interval: 15s
     lambda: |-
       if (!ceza_modbus::has_value("F001")) {
@@ -423,7 +423,7 @@ switch:
   - platform: template
     id: device_switch_stove
     restore_mode: DISABLED # a reboot of this board must not send a command
-    name: Stove
+    name: "Stove"
     icon: mdi:fireplace
     lambda: 'return ceza_modbus::get_bool("F000");'
     turn_on_action:
@@ -436,7 +436,7 @@ switch:
   - platform: template
     id: device_switch_eco_stop
     restore_mode: DISABLED # a reboot of this board must not send a command
-    name: Eco stop
+    name: "Eco stop"
     icon: mdi:leaf
     lambda: 'return ceza_modbus::get_bool("F004");'
     turn_on_action:
@@ -449,7 +449,7 @@ switch:
   - platform: template
     id: device_switch_room_thermostat
     restore_mode: DISABLED # a reboot of this board must not send a command
-    name: Room thermostat
+    name: "Room thermostat"
     icon: mdi:thermostat
     entity_category: config
     lambda: 'return ceza_modbus::get_bool("F003");'
@@ -462,7 +462,7 @@ switch:
   - platform: template
     id: device_switch_pellet_loading
     restore_mode: DISABLED # a reboot of this board must not send a command
-    name: Pellet loading
+    name: "Pellet loading"
     icon: mdi:grain
     entity_category: config
     lambda: 'return ceza_modbus::get_motor_run_bool("D100");'
@@ -475,7 +475,7 @@ switch:
   - platform: template
     id: device_switch_burner_cleaning
     restore_mode: DISABLED # a reboot of this board must not send a command
-    name: Burner cleaning
+    name: "Burner cleaning"
     icon: mdi:broom
     entity_category: config
     lambda: 'return ceza_modbus::get_motor_run_bool("D104");'
@@ -488,7 +488,7 @@ button:
   # D012 = 0: clears the alarm.
   - platform: template
     id: device_button_clear_alarm
-    name: Clear alarm
+    name: "Clear alarm"
     icon: mdi:alert-remove-outline
     on_press:
       - lambda: 'ceza_modbus::send_clear_alarm("button Clear alarm");'
@@ -496,7 +496,7 @@ button:
   # D005 = 0: resets the hours since the last service; the operating hours (D004) stay.
   - platform: template
     id: device_button_reset_service_time
-    name: Reset service time
+    name: "Reset service time"
     icon: mdi:wrench-clock
     entity_category: config
     on_press:
@@ -530,11 +530,11 @@ climate:
     supported_presets:
       - NONE
     custom_presets:
-      - PL1
-      - PL2
-      - PL3
-      - PL4
-      - PL5
+      - "PL1"
+      - "PL2"
+      - "PL3"
+      - "PL4"
+      - "PL5"
     supports_action: true
     visual:
       min_temperature: ${stove_target_temperature_min}

@@ -32,7 +32,7 @@ codes, some may sit elsewhere: start read-only and compare each reading with the
 | The master's pacing, its waiting writes and late answers | unit tests |
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
-| The firmware compiles | a compile of a device file for each board, on one build of this folder; the Atom Lite device file also validated (test 1: valid, compiled). The code you install: compile it first ([Live tests](live-tests.md), test 1) |
+| The firmware compiles | a compile of a device file for each board, on one build of this folder; the oldest ESPHome it was compiled with: 2026.11.3; the Atom Lite device file also validated (test 1: valid, compiled). The code you install: compile it first ([Live tests](live-tests.md), test 1) |
 
 What each test program covers, and what the tests of the board's loop timing show: [How it works](how-it-works.md#tests).
 
@@ -40,7 +40,10 @@ What each test program covers, and what the tests of the board's loop timing sho
 
 Every row: the stove's controller firmware `480611_06`, through the three resistors of [Wiring](wiring.md), with
 USB powering the board. Build: "without checks" is a build without the start-type checks of
-[Safety](safety.md#the-start-checks); "with checks" has them.
+[Safety](safety.md#the-start-checks), from changes never committed, so it cannot be rebuilt; "with checks" has
+them. The three reading rows with no build named ran on a build with a 20 ms pause between requests and no 50 ms
+silence before each request (`Bus::silent_interval_ms`): the code here paces more slowly, so a minute holds fewer
+requests.
 
 | What | Board, port and build | Result |
 | --- | --- | --- |
@@ -74,7 +77,7 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | Thermostat presets PL2, none, then PL5 (test 17) | the same, with checks | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
 | "Reset service time", then the hours and "Service interval" back (test 18) | the same, with checks | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | the same, with checks | "confirmed" each way |
-| Clock write, `send_board_info_to_stove: "true"` | the same, with checks | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it |
+| Clock write, `send_board_info_to_stove: "true"` | the same, with checks | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
 | Install, stove off: the clock line at boot | the same, with checks | "clock write <date and time> confirmed", then the line of the clock registers |
 | Pellet loading on, then off 0.35 s later, stove off | the same, with checks | the off was sent, not "already set"; "D100=1 not confirmed by the stove" and "D100=0 confirmed" 10 s after the "on" |
 | Burner cleaning on, then off 0.40 s later, stove off | the same, with checks | the off was sent; "D104=1 not confirmed by the stove", "D104=0 confirmed" |
@@ -88,6 +91,7 @@ USB powering the board. Build: "without checks" is a build without the start-typ
   table are built from recorded frames (of a Ceza Wi-Fi board writing them) and have not run on hardware with this
   board. Every code an entity writes has run (the rows above), and the clock and the board info.
 - The thermostat's heat, off, target and fan modes: of the thermostat, only its presets ran (test 17).
+- What the input registers `0x006E`, `0x006F` and `0x0072`, logged after a clock write, hold.
 - The live tests no row of this page names ([Live tests](live-tests.md)), and part (f) of test 13 (a run asked
   for with the stove burning).
 - "Clear alarm" sending nothing during a motor run.

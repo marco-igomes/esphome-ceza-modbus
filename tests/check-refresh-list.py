@@ -34,7 +34,7 @@ def polled_entities(text: str) -> list[str]:
 def problems() -> list[str]:
     found = []
     for path in sorted(STOVES.glob("*.yaml")):
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         polled, refreshed = set(polled_entities(text)), set(REFRESHED.findall(text))
         found += [f"{path.name}: {entity_id} is polled and not in the refresh list" for entity_id in sorted(polled - refreshed)]
         found += [f"{path.name}: {entity_id} is in the refresh list and not polled" for entity_id in sorted(refreshed - polled)]

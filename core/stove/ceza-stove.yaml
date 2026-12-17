@@ -28,7 +28,7 @@ sensor:
   # Commands the bus took since boot, sent or not
   - platform: template
     id: device_sensor_stove_command_count
-    name: Stove command count
+    name: "Stove command count"
     icon: mdi:counter
     state_class: total_increasing
     accuracy_decimals: 0
@@ -41,7 +41,7 @@ button:
   # stove.
   - platform: template
     id: device_button_log_stove_values
-    name: Log stove values
+    name: "Log stove values"
     icon: mdi:text-box-search-outline
     entity_category: diagnostic
     on_press:
@@ -51,7 +51,7 @@ text_sensor:
   # Result of the last command: "<code>=<value> confirmed", or why not. Published as each command ends.
   - platform: template
     id: device_text_sensor_stove_last_command_result
-    name: Stove last command result
+    name: "Stove last command result"
     icon: mdi:message-check-outline
     entity_category: diagnostic
     update_interval: never

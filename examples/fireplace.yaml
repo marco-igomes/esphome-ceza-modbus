@@ -2,7 +2,7 @@
 
 substitutions:
   name: fireplace
-  friendly_name: Fireplace
+  friendly_name: "Fireplace"
   # This folder, from this file's folder
   ceza_modbus_path: ..
   # "true" (the default) for the first start on a new stove: the board only reads, and writes nothing to the
@@ -12,7 +12,7 @@ substitutions:
 packages:
   stove: !include ../stoves/air-pellet-insert.yaml
   board: !include ../boards/m5stack-atom-lite.yaml
-  # The Atom Lite's LED shows the link; only with the Atom Lite.
+  # The Atom Lite's LED shows the link; remove this line with another board.
   board_led: !include ../boards/m5stack-atom-lite-led.yaml
   # board: !include ../boards/m5stickc-plus.yaml
   # board: !include ../boards/esp32-devkit.yaml
@@ -22,7 +22,7 @@ esphome:
   friendly_name: ${friendly_name}
 
 logger:
-  level: INFO # each command and its result; VERBOSE adds every request and answer
+  level: INFO  # each command and its result; VERBOSE adds every request and answer
 
 api:
   encryption:

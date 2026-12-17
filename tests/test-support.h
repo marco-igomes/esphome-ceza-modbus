@@ -334,12 +334,18 @@ struct SimulatedStove {
 constexpr uint32_t STEP_MS = 5;
 // A late answer the master still takes: just under its answer timeout.
 constexpr uint32_t LATE_ANSWER_MS = 450;
-// The board's periods of the two loops (core/bus/ceza-bus.yaml, core/stove/ceza-stove.yaml).
+// The board's periods of the two loops.
 constexpr uint32_t BOARD_BUS_LOOP_INTERVAL_MS = 10;
 constexpr uint32_t BOARD_STOVE_LOOP_INTERVAL_MS = 50;
 // The board's serial line: 19200 baud, 8N1, so 10 bits a byte.
 constexpr uint32_t BOARD_BAUD_RATE = 19200;
 constexpr uint32_t BITS_PER_BYTE = 10;
+// A stove's own delay before it answers a request, for the tests at the wire's speed.
+constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
+// Longer than a poll round: every block that answers is read in it.
+constexpr uint32_t POLL_ROUND_WAIT_MS = 1500;
+// The most steps the bench waits for the master before it ends the test.
+constexpr int BENCH_WAIT_STEPS_MAX = 2000;
 
 // A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
 // answer_delay_ms after the request when that is set, or at the wire's speed after use_wire_speed.
@@ -357,6 +363,8 @@ template<typename StandIn> struct Bench {
   uint32_t stove_loop_interval_ms = 0;
   // In a step where both loops run, Stove::loop runs first.
   bool is_stove_loop_first = false;
+  // The time of every run of the stove loop.
+  std::vector<uint32_t> stove_loop_ms;
   // Every frame the master sent, in order.
   std::vector<Frame> sent;
   // When each of them was sent.
@@ -393,6 +401,11 @@ template<typename StandIn> struct Bench {
   // The board's periods: Bus::loop every BOARD_BUS_LOOP_INTERVAL_MS, Stove::loop every
   // BOARD_STOVE_LOOP_INTERVAL_MS, the next one in the first bus loop `stove_loop_phase_ms` or more from now.
   void use_board_loop_timing(uint32_t stove_loop_phase_ms, bool stove_loop_first) {
+    if (stove_loop_phase_ms < BOARD_BUS_LOOP_INTERVAL_MS || stove_loop_phase_ms > BOARD_STOVE_LOOP_INTERVAL_MS) {
+      std::fprintf(stderr, "stove_loop_phase_ms %u is outside one stove loop\n",
+                   static_cast<unsigned>(stove_loop_phase_ms));
+      std::exit(1);
+    }
     bus_loop_interval_ms = BOARD_BUS_LOOP_INTERVAL_MS;
     stove_loop_interval_ms = BOARD_STOVE_LOOP_INTERVAL_MS;
     is_stove_loop_first = stove_loop_first;
@@ -452,14 +465,14 @@ template<typename StandIn> struct Bench {
 
   // Runs until every poll block was read and the limits asked for. Ends the test when that takes too long.
   void run_until_ready() {
-    for (int steps = 0; steps < 2000 && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {
+    for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX && !(bus.is_ready() && bus.is_connected(now_ms)); steps++) {
       step();
     }
     if (!bus.is_ready()) {
       std::fprintf(stderr, "the master did not read the stove\n");
       std::exit(1);
     }
-    run(1500);
+    run(POLL_ROUND_WAIT_MS);
   }
 
   // The stove answers the first holding read of the next poll round and nothing after it. The round's other
@@ -467,7 +480,7 @@ template<typename StandIn> struct Bench {
   // starts.
   void silence_the_stove_in_a_poll_round() {
     const uint8_t holding_read = ceza_modbus::functions::READ_HOLDING_REGISTERS;
-    for (int steps = 0; steps < 2000; steps++) {
+    for (int steps = 0; steps < BENCH_WAIT_STEPS_MAX; steps++) {
       const size_t sent_before = sent.size();
       step();
       const bool is_first_holding_read = sent.size() > sent_before && sent.back()[1] == holding_read &&
@@ -537,6 +550,7 @@ template<typename StandIn> struct Bench {
  private:
   void run_stove_loop() {
     stove.loop(now_ms);
+    stove_loop_ms.push_back(now_ms);
     last_stove_loop_ms_ = now_ms;
     next_stove_loop_late_ms_ = 0;
   }

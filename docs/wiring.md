@@ -1,6 +1,7 @@
 # Wiring
 
-The stove's Ceza Wi-Fi board hangs on four wires. This board uses the same four. **Unplug the Ceza Wi-Fi
+The stove's Ceza Wi-Fi board hangs on four wires. This board uses three of them: the power wire stays
+unconnected. **Unplug the Ceza Wi-Fi
 board first:** two boards cannot both ask on the same wires.
 
 ## The four wires

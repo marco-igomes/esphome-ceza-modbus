@@ -25,8 +25,8 @@ enum class ValueType : uint8_t {
   BIT,            // one bit of a register; for CHRONO one bit of the days byte
   UNSIGNED_32,    // two registers, high word first
   TEXT,           // two characters per register, low byte first
-  VERSION,        // four registers, one number each: 48, 6, 11, 6 reads "480611_06"
-  HEX,            // each register as four hex digits: 0x3030, 0x0001 reads "30300001"
+  VERSION,        // four registers, one number each: 12, 3, 4, 5 reads "120304_05"
+  HEX,            // each register as four hex digits: 0x1234, 0x0001 reads "12340001"
   IP_ADDRESS,     // two registers, the four numbers with the low byte first
   QUARTER_HOURS,  // a time of day in quarter hours from 00:00; the code's value is in minutes
 };

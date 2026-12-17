@@ -191,7 +191,8 @@ class Bus {
     return has_answer_ && since_answer_ms < static_cast<int32_t>(connection_timeout_ms);
   }
 
-  // True once every poll block was read since the link came up.
+  // True while every poll block holds a good read: false after a link loss, and once a block was not read for
+  // stale_block_ms.
   bool is_ready() const {
     for (const BlockImage &block : blocks_) {
       if (!block.is_read) {
@@ -672,7 +673,6 @@ class Bus {
     Request finished = std::move(in_flight_);
     is_in_flight_ = false;
     is_after_failed_request_ = !is_valid;
-    // A late answer to the input block's poll has a shape no other request has
     const bool can_late_answer_pass_for_another = !is_valid && !finished.is_input_poll;
     if (can_late_answer_pass_for_another) {
       is_poll_after_no_answer_due_ = true;
@@ -910,7 +910,7 @@ class Bus {
       is_board_info_due_ = true;
     }
     const bool is_clock_due = is_clock_left_out_ && board_info_.local_time != 0;
-    // Asked last: it costs the most
+    // is_write_blocked() last: it costs the most
     const bool can_send = sends_board_info && !read_only && is_connected(now_ms) && board_info_.is_wifi_connected &&
                           (is_board_info_due_ || is_clock_due) && !is_write_blocked();
     if (!can_send) {

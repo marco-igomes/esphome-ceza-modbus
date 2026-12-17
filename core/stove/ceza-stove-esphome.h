@@ -2,7 +2,6 @@
 // time persisted in NVS, and the helpers the entities call.
 //
 // get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
-// Every send_ takes a source, the entity or path that asked, for the log.
 #pragma once
 
 #include <algorithm>
@@ -153,7 +152,7 @@ inline void loop_stove() {
   if (firmware_state != shown_firmware_state) {
     shown_firmware_state = firmware_state;
     if (firmware_state == 0) {
-      ESP_LOGW(STOVE_TAG, "controller firmware %s is not one the %s table was measured on: %s",
+      ESP_LOGW(STOVE_TAG, "controller firmware %s is not in the %s table's list: %s",
                stove().get_string(codes::FIRMWARE).c_str(), stove().table().family,
                stove().allow_unknown_firmware ? "writes allowed by stove_allow_unknown_firmware"
                                               : "every write is refused");

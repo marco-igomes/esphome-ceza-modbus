@@ -307,18 +307,19 @@ TEST(a_fan_mode_that_is_no_room_fan_level_sends_nothing) {
 
 // THE AGE OF THE ALARM READ AT THE WIRE'S SPEED
 
-// A stove's own delay before it answers a request.
-constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
+// How long the test watches the alarm read after the change.
+constexpr uint32_t WATCHED_AFTER_A_CHANGE_MS = 5000;
 // The oldest the alarm read gets in the 5 s after one thermostat change, at the wire's speed and the board's loop
 // periods, over every bus loop of one round the change can come in.
 constexpr uint32_t OLDEST_ALARM_READ_AFTER_A_CHANGE_MS = 1590;
 
 TEST(the_oldest_alarm_read_after_one_thermostat_change_at_the_wire_speed) {
   uint32_t oldest_read_age_ms = 0;
-  for (uint32_t offset_ms = 0; offset_ms < 1500; offset_ms += test_support::BOARD_BUS_LOOP_INTERVAL_MS) {
+  for (uint32_t offset_ms = 0; offset_ms < test_support::POLL_ROUND_WAIT_MS;
+       offset_ms += test_support::BOARD_BUS_LOOP_INTERVAL_MS) {
     SimulatedBench bench;
-    bench.use_wire_speed(STOVE_ANSWER_DELAY_MS);
-    bench.use_board_loop_timing(0, false);
+    bench.use_wire_speed(test_support::STOVE_ANSWER_DELAY_MS);
+    bench.use_board_loop_timing(test_support::BOARD_BUS_LOOP_INTERVAL_MS, false);
     load(bench, "poll-round-off.txt");
     bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
     bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
@@ -330,7 +331,7 @@ TEST(the_oldest_alarm_read_after_one_thermostat_change_at_the_wire_speed) {
     change.custom_preset = "PL3";
     send_climate_change(bench.stove, change, HIGHEST_POWER_LEVEL, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms, "thermostat");
     const uint32_t change_ms = bench.now_ms;
-    while (bench.now_ms - change_ms < 5000) {
+    while (bench.now_ms - change_ms < WATCHED_AFTER_A_CHANGE_MS) {
       bench.step();
       uint32_t read_ms = 0;
       CHECK(bench.bus.read_time_ms(RegisterKind::INPUT_REGISTER, test_support::ALARM_REGISTER, read_ms));

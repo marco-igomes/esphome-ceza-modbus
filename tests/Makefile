@@ -1,5 +1,5 @@
-# Builds and runs the host tests, then the checks of the folder. Needs a C++20 compiler and python3 (3.9 or
-# newer).
+# Builds and runs the host tests, then the checks of the folder.
+# Needs a C++20 compiler and python3 (3.9 or newer).
 #
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of ../tables; the tests assert
@@ -14,6 +14,7 @@ TABLE ?= ceza-ph2-registers.h
 INCLUDES := -Istubs -I../core/bus -I../core/stove -I../tables -DCEZA_TABLE_HEADER='"$(TABLE)"'
 BUILD := build
 PROGRAMS := $(patsubst %.cpp,$(BUILD)/%,$(wildcard *-tests.cpp))
+CHECKS := $(sort $(wildcard check-*.py))
 HEADERS := $(wildcard *.h ../core/bus/*.h ../core/stove/*.h ../tables/*.h)
 
 .PHONY: test checks clean
@@ -29,10 +30,7 @@ $(BUILD)/%: %.cpp $(HEADERS)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ $(CURDIR)/$<
 
 checks:
-	$(PYTHON) check-private-data.py
-	$(PYTHON) check-refresh-list.py
-	$(PYTHON) check-climate-lists.py
-	$(PYTHON) check-stove-safety.py
+	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
 	$(PYTHON) checks-tests.py
 
 clean:

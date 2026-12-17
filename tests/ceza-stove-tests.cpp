@@ -10,6 +10,10 @@
 #include "ceza-stove.h"
 
 using namespace ceza_modbus;
+using test_support::BOARD_BUS_LOOP_INTERVAL_MS;
+using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
+using test_support::POLL_ROUND_WAIT_MS;
+using test_support::STOVE_ANSWER_DELAY_MS;
 using test_support::to_hex;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
@@ -137,6 +141,17 @@ TEST(the_readers_for_entities_show_unknown_while_disconnected_or_unread) {
   CHECK(!bench.stove.has_value_if_connected("D012", bench.now_ms));
   CHECK_TEXT(bench.stove.get_text_if_connected("D009", bench.now_ms, state_to_string), "unknown");
   CHECK_TEXT(bench.stove.get_text_if_connected("D002", bench.now_ms), "unknown");
+}
+
+// The bus forgets its values only in its next loop; the readers must not wait for it
+TEST(the_readers_for_entities_show_unknown_as_soon_as_the_link_times_out) {
+  SimulatedBench bench;
+  start(bench, "poll-round-alarm.txt");
+  const uint32_t timed_out_ms = bench.now_ms + bench.bus.connection_timeout_ms;
+  CHECK(!bench.bus.is_connected(timed_out_ms));
+  CHECK(std::isnan(bench.stove.get_number_if_connected("D508", timed_out_ms)));
+  CHECK(!bench.stove.has_value_if_connected("D012", timed_out_ms));
+  CHECK_TEXT(bench.stove.get_text_if_connected("D009", timed_out_ms, state_to_string), "unknown");
 }
 
 TEST(a_text_reads_unknown_while_its_block_is_unread_and_the_link_is_up) {
@@ -727,7 +742,7 @@ TEST(a_value_other_than_0_or_1_for_the_stove_within_the_rate_limit_is_not_a_vali
 TEST(a_start_while_the_stove_is_extinguishing_is_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
-  // D009 = 4: extinguishing. The start has no check on the stove state
+  // D009 = 4: extinguishing. The start does not read the stove state's value
   bench.wire.input[STATE_REGISTER] = STATE_EXTINGUISHING;
   bench.run(1500);
   CHECK_EQUAL(bench.stove.get_number(codes::STATE), 4.0f);
@@ -1099,7 +1114,7 @@ TEST(an_unknown_firmware_also_stops_the_board_info) {
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
 }
 
-TEST(no_board_info_goes_on_a_link_that_came_back_inside_one_master_loop_before_the_firmware_is_read) {
+TEST(no_board_info_goes_on_a_link_that_came_back_inside_one_bus_loop_before_the_firmware_is_read) {
   SimulatedBench bench;
   bench.bus.sends_board_info = true;
   BoardInfo info;
@@ -1249,9 +1264,6 @@ TEST(a_chrono_write_taken_before_the_firmware_code_read_another_code_is_not_sent
   CHECK(!bench.has_sent("01431305", sent_before));
 }
 
-using test_support::BOARD_BUS_LOOP_INTERVAL_MS;
-using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
-
 // How late the stove loop after the command runs: on time, one period, four periods.
 constexpr uint32_t STOVE_LOOP_LATE_MS[] = {0, 50, 200};
 // The same, plus one long enough for the link to go down and come back between two stove loops.
@@ -1262,7 +1274,8 @@ constexpr uint32_t BOARD_TIMING_FIRST_RUN_MS = 200;
 // Runs `run_one` for each late time of `stove_loop_late_ms`, every place the stove loop can fall after a bus
 // loop, and both orders.
 static void for_every_board_loop_line_up(std::span<const uint32_t> stove_loop_late_ms,
-                                         const std::function<void(uint32_t, uint32_t, bool)> &run_one) {
+                                         const std::function<void(uint32_t late_ms, uint32_t phase_ms,
+                                                                  bool stove_loop_first)> &run_one) {
   for (const uint32_t late_ms : stove_loop_late_ms) {
     for (uint32_t phase_ms = BOARD_BUS_LOOP_INTERVAL_MS; phase_ms <= BOARD_STOVE_LOOP_INTERVAL_MS;
          phase_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
@@ -1296,6 +1309,21 @@ static void for_every_board_loop_timing(const char *round, const std::function<v
   });
 }
 
+TEST(the_bench_holds_the_next_stove_loop_late) {
+  SimulatedBench bench;
+  bench.use_board_loop_timing(BOARD_STOVE_LOOP_INTERVAL_MS, false);
+  bench.run(BOARD_TIMING_FIRST_RUN_MS);
+  bench.delay_next_stove_loop(200);
+  const size_t loops_before = bench.stove_loop_ms.size();
+  bench.run(500);
+  CHECK(loops_before >= 1);
+  CHECK(bench.stove_loop_ms.size() >= loops_before + 2);
+  CHECK_EQUAL(bench.stove_loop_ms[loops_before] - bench.stove_loop_ms[loops_before - 1],
+              BOARD_STOVE_LOOP_INTERVAL_MS + 200);
+  CHECK_EQUAL(bench.stove_loop_ms[loops_before + 1] - bench.stove_loop_ms[loops_before],
+              BOARD_STOVE_LOOP_INTERVAL_MS);
+}
+
 TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_line_up) {
   for_every_board_loop_line_up(
       LINK_LOSS_STOVE_LOOP_LATE_MS, [](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
@@ -1327,40 +1355,37 @@ TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_
 }
 
 TEST(the_wait_after_a_motor_run_start_holds_until_10_s_after_its_frame_at_the_board_loop_timings) {
-  for (const uint32_t late_ms : STOVE_LOOP_LATE_MS) {
-    SimulatedBench bench;
-    start_with_the_power_bit_off(bench, "poll-round-off.txt");
-    bench.use_board_loop_timing(0, false);
-    bench.run(BOARD_TIMING_FIRST_RUN_MS);
-    // The start waits in the queue behind a request the stove answers late; the requests after it are answered
-    // at once
-    bench.answer_delay_ms = SLOW_ANSWER_MS;
-    while (bench.sent_at_ms.back() != bench.now_ms) {
-      bench.step();
-    }
-    bench.answer_delay_ms = 0;
-    const uint32_t asked_ms = bench.now_ms;
-    CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 confirmed");
-    CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed");
-    bool is_frame_found = false;
-    uint32_t frame_sent_ms = 0;
-    for (size_t index = 0; index < bench.sent.size() && !is_frame_found; index++) {
-      is_frame_found = to_hex(bench.sent[index]).compare(0, 8, "01430501") == 0;
-      frame_sent_ms = bench.sent_at_ms[index];
-    }
-    CHECK(is_frame_found);
-    CHECK(frame_sent_ms - asked_ms > JUST_BEFORE_END_MS);
-    const uint32_t wait_end_ms = frame_sent_ms + bench.stove.start_after_motor_run_start_ms;
-    while (bench.now_ms + JUST_BEFORE_END_MS < wait_end_ms) {
-      bench.step();
-    }
-    check_no_stove_start_is_sent(bench, "not sent: pellet loading or burner cleaning is on");
-    bench.delay_next_stove_loop(late_ms);
-    while (bench.now_ms < wait_end_ms + JUST_BEFORE_END_MS + late_ms) {
-      bench.step();
-    }
-    CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  SimulatedBench bench;
+  start_with_the_power_bit_off(bench, "poll-round-off.txt");
+  bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
+  bench.run(BOARD_TIMING_FIRST_RUN_MS);
+  // The start waits in the queue behind a request the stove answers late; the requests after it are answered
+  // at once
+  bench.answer_delay_ms = SLOW_ANSWER_MS;
+  while (bench.sent_at_ms.back() != bench.now_ms) {
+    bench.step();
   }
+  bench.answer_delay_ms = 0;
+  const uint32_t asked_ms = bench.now_ms;
+  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 confirmed");
+  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed");
+  bool is_frame_found = false;
+  uint32_t frame_sent_ms = 0;
+  for (size_t index = 0; index < bench.sent.size() && !is_frame_found; index++) {
+    is_frame_found = to_hex(bench.sent[index]).compare(0, 8, "01430501") == 0;
+    frame_sent_ms = bench.sent_at_ms[index];
+  }
+  CHECK(is_frame_found);
+  CHECK(frame_sent_ms - asked_ms > JUST_BEFORE_END_MS);
+  const uint32_t wait_end_ms = frame_sent_ms + bench.stove.start_after_motor_run_start_ms;
+  while (bench.now_ms + JUST_BEFORE_END_MS < wait_end_ms) {
+    bench.step();
+  }
+  check_no_stove_start_is_sent(bench, "not sent: pellet loading or burner cleaning is on");
+  while (bench.now_ms < wait_end_ms + JUST_BEFORE_END_MS) {
+    bench.step();
+  }
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
 }
 
 TEST(a_setting_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {

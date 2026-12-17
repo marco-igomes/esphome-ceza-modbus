@@ -80,7 +80,7 @@ enum class CommandResult {
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
-  STOVE_NOT_OFF,     // not sent: a motor run starts, and is stopped before a read showed it, only with the stove off
+  STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of one no read has shown, needs the stove off
   STOVE_TURNED_ON,   // not sent: a motor run starts only while F000 reads 0 and no F000 = 1 waits or just went out
   MOTOR_RUN_ON,      // not sent: the stove and a motor run start only while no motor run is on or starting
   STATE_UNKNOWN,     // not sent: a state the command needs is unread, or for a start read too long ago
@@ -215,7 +215,7 @@ constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {code
                                            {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f}};
 constexpr size_t START_COMMAND_COUNT = sizeof(START_COMMANDS) / sizeof(START_COMMANDS[0]);
 
-// The codes a start-type command needs read within Stove::start_state_max_age_ms: the alarm and the stove state.
+// The codes a start-type command needs read within Stove::start_state_max_age_ms.
 constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
 
 // What the board remembers of the start-type commands of one code.
@@ -260,8 +260,8 @@ class Stove {
   // Every start-type command is refused for this long after a motor-run start of the board went out, also
   // across a link loss.
   uint32_t start_after_motor_run_start_ms = 10000;
-  // A start-type command is refused when the alarm (D012) or the stove state (D009) was read longer ago than
-  // this when it was asked for.
+  // A start-type command is refused when a code of START_STATE_CODES was read longer ago than this when it was
+  // asked for.
   uint32_t start_state_max_age_ms = 1500;
   // Burner cleaning shows off for this long after the feeder bit (D100) went off in a motor run, or first read
   // off after unread values: at the end of pellet loading that bit can go off before the logic state leaves the
@@ -327,8 +327,8 @@ class Stove {
   // True while the stove reports an alarm. False when unread: ask has_value(codes::ALARM) first.
   bool has_alarm() const { return get_number(codes::ALARM) > 0.0f; }
 
-  // True while logic state 10 (motor_run_logic_state) shows and the feeder bit (D100) matches `code`: on for
-  // pellet loading, off for burner cleaning.
+  // True while the motor-run logic state (motor_run_logic_state) shows and the feeder bit (D100) matches `code`:
+  // on for pellet loading, off for burner cleaning.
   bool is_motor_run_on(const std::string &code) const {
     const bool is_motor_run = get_number(codes::LOGIC_STATE) == stove_profile().motor_run_logic_state;
     const bool is_feeder_on = is_on(codes::PELLET_LOADING);
@@ -352,8 +352,8 @@ class Stove {
   // True once both values is_motor_run_on reads were read: the logic state (D006) and the feeder bit (D100).
   bool is_motor_run_read() const { return has_value(codes::LOGIC_STATE) && has_value(codes::PELLET_LOADING); }
 
-  // The _if_connected readers: once the bus loop marks the link down, read_register gives nothing; these
-  // readers give unknown from the moment the link is down.
+  // The _if_connected readers: once the bus loop marks the link down, read_register gives nothing; these readers
+  // give unknown from the moment the link is down.
 
   // The code's value as a number while the stove answers. NAN (unknown) while it does not, or while unread.
   float get_number_if_connected(const char *code, uint32_t now_ms) const {
@@ -366,7 +366,7 @@ class Stove {
   }
 
   // The code's value for a text sensor; "unknown" while the stove does not answer or the code is unread.
-  // `to_string`, when given, converts the code's number.
+  // `to_string`, when given, converts the code's number: only for an UNSIGNED, SIGNED or BIT row of scale 1.
   std::string get_text_if_connected(const char *code, uint32_t now_ms,
                                     std::string (*to_string)(int) = nullptr) const {
     if (!has_value_if_connected(code, now_ms)) {
@@ -449,15 +449,13 @@ class Stove {
     return mark_taken_if(bus_.write_registers(first->address, registers, command.at_ms, on_done), command);
   }
 
-  // Starts the stove (F000 = 1). Refused while an alarm is present or unread: an alarm is cleared only by
-  // send_clear_alarm. Refused too while a motor run is on or starting, or the logic state is unread.
+  // Starts the stove (F000 = 1) when every start check passes.
   bool send_start(uint32_t now_ms, const std::string &source) {
     now_ms_ = now_ms;
     return send({codes::STOVE_POWER, 1.0f, now_ms, source});
   }
 
-  // Clears the alarm (D012 = 0) and sends nothing after it. With no alarm it sends nothing; its other checks are
-  // those of send_start.
+  // Clears the alarm (D012 = 0) and sends nothing after it. With no alarm it sends nothing.
   bool send_clear_alarm(uint32_t now_ms, const std::string &source) {
     now_ms_ = now_ms;
     return send({codes::ALARM, 0.0f, now_ms, source});
@@ -740,8 +738,9 @@ class Stove {
     return command.code == codes::STOVE_POWER && command.value == 0.0f;
   }
 
-  // The checks every command passes before its own: writable, not read only, connected, known firmware. Reports
-  // why not. The firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough.
+  // The checks every command passes before its own: writable, not read only, connected, known firmware. The
+  // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough. Reports
+  // why not.
   bool is_sendable(const CodeRow *row, const Command &command) {
     if (row == nullptr || row->write == WriteMethod::NONE) {
       return report(command, CommandResult::NOT_WRITABLE);
@@ -767,8 +766,8 @@ class Stove {
     return true;
   }
 
-  // A start goes out only with no read of the alarm (D012) or the stove state (D009) older than
-  // start_state_max_age_ms when it was asked for. Reports why not.
+  // A start goes out only with no read of a code of START_STATE_CODES older than start_state_max_age_ms when it
+  // was asked for. Reports why not.
   bool is_start_state_fresh(const Command &command) {
     for (const char *code : START_STATE_CODES) {
       uint32_t age_ms = 0;
@@ -782,11 +781,11 @@ class Stove {
     return true;
   }
 
-  // A start goes out only with the alarm (D012) and the stove state (D009) read. Reports why not.
+  // A start goes out only with every code of START_STATE_CODES read. Reports why not.
   bool is_start_state_read(const Command &command) {
     for (const char *code : START_STATE_CODES) {
-      uint32_t age_ms = 0;
-      if (!get_read_age_ms(code, command.at_ms, age_ms)) {
+      uint32_t unused_age_ms = 0;
+      if (!get_read_age_ms(code, command.at_ms, unused_age_ms)) {
         return report_unread(command, code);
       }
     }
@@ -830,7 +829,7 @@ class Stove {
 
   // A motor run starts only with the stove off and not turned on (F000 reads 0, no stove start on the bus, none
   // that went out in the last motor_run_after_stove_start_ms), no motor run on and no motor-run start
-  // unfinished. Nothing is sent while a value that decides it is unread. Reports why not.
+  // unfinished. Nothing is sent while a value it reads is unread. Reports why not.
   bool is_motor_run_start_sendable(const Command &command) {
     if (!is_stove_off(command)) {
       return false;
@@ -845,7 +844,7 @@ class Stove {
       return report(command, CommandResult::STOVE_TURNED_ON);
     }
     // The stove keeps a second run's request and starts it when the first ends. A start the last read does not
-    // show yet counts as a run on.
+    // show yet counts as a run on. The codes of START_STATE_CODES must be read too.
     return is_free_of_motor_run(command) && is_start_state_read(command);
   }
 
@@ -942,7 +941,7 @@ class Stove {
     return mark_taken_if(bus_.write_registers(row.address, registers, command.at_ms, on_done), command);
   }
 
-  // Sends nothing with no alarm present, nor while a motor run is on or starting.
+  // Sends the clear (function 0x42) when an alarm is present and its checks pass.
   bool send_clear_alarm_command(const Command &command) {
     if (command.value != 0.0f) {
       return report(command, CommandResult::INVALID_VALUE);
@@ -953,7 +952,7 @@ class Stove {
     if (!has_alarm()) {
       return report(command, CommandResult::ALREADY_SET);
     }
-    // A stove can relight by itself once cleared: the clear passes the motor-run check of a stove start
+    // A stove can relight by itself once cleared: the clear passes the motor-run and read checks of a stove start
     if (!is_free_of_motor_run(command) || !is_start_state_read(command)) {
       return false;
     }
@@ -1086,9 +1085,9 @@ class Stove {
   // is over.
   std::optional<uint32_t> motor_run_start_went_out_ms_;
   // True from pellet loading, or a pellet loading start of the board that is unfinished, until a read shows the
-  // logic state left the motor run; and when the feeder bit (D100) was last on or unread in it, or that start
-  // was last unfinished.
+  // logic state left the motor run.
   bool has_seen_pellet_loading_ = false;
+  // When the feeder bit (D100) was last on or unread in that run, or that start was last unfinished.
   uint32_t pellet_loading_last_seen_ms_ = 0;
 };
 
@@ -1173,7 +1172,8 @@ struct EntityRefresh {
     const bool has_new_data = data_version != shown_data_version;
     const bool has_new_command_result = command_result_count != shown_command_result_count;
     const bool is_interval_over = now_ms - refreshed_ms >= interval_ms;
-    if (!has_new_command_result && !(has_new_data && is_interval_over)) {
+    const bool is_refresh_due = has_new_command_result || (has_new_data && is_interval_over);
+    if (!is_refresh_due) {
       return false;
     }
     shown_data_version = data_version;

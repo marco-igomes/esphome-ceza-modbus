@@ -199,6 +199,54 @@ TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
   }
 }
 
+// The profile's first poll block of input registers; none when it has no such block.
+static const RegisterBlock *first_input_block(const BusProfile &profile) {
+  for (size_t block = 0; block < profile.poll_block_count; block++) {
+    if (profile.poll_blocks[block].kind == RegisterKind::INPUT_REGISTER) {
+      return &profile.poll_blocks[block];
+    }
+  }
+  return nullptr;
+}
+
+TEST(the_first_input_block_holds_the_firmware_code_and_the_codes_a_start_reads) {
+  const RegisterBlock *input_block = first_input_block(bus_profile());
+  CHECK(input_block != nullptr);
+  for (const char *code : {codes::FIRMWARE, codes::LOGIC_STATE, codes::STATE, codes::ALARM, codes::PELLET_LOADING}) {
+    const CodeRow *row = find_code(code_table(), code);
+    CHECK(row != nullptr);
+    for (uint16_t offset = 0; offset < row->count; offset++) {
+      CHECK(is_inside(*input_block, register_kind(row->location), static_cast<uint16_t>(row->address + offset)));
+    }
+  }
+}
+
+// The firmware code (D002) enters the register image only from a poll answer
+TEST(the_firmware_code_is_an_input_register_or_no_row_writes_it) {
+  const CodeTable &table = code_table();
+  const CodeRow *firmware = find_code(table, codes::FIRMWARE);
+  CHECK(firmware != nullptr);
+  bool is_written = false;
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    const bool overlaps_firmware = row.location == firmware->location &&
+                                   row.address < firmware->address + firmware->count &&
+                                   firmware->address < row.address + row.count;
+    is_written = is_written || (row.write != WriteMethod::NONE && overlaps_firmware);
+  }
+  CHECK(firmware->location == ValueLocation::INPUT_REGISTER || !is_written);
+}
+
+TEST(no_other_input_block_has_the_count_of_the_first) {
+  const BusProfile &profile = bus_profile();
+  const RegisterBlock *input_block = first_input_block(profile);
+  CHECK(input_block != nullptr);
+  for (size_t block = 0; block < profile.poll_block_count; block++) {
+    const RegisterBlock &other = profile.poll_blocks[block];
+    CHECK(&other == input_block || other.kind != RegisterKind::INPUT_REGISTER || other.count != input_block->count);
+  }
+}
+
 // DECODING
 
 TEST(an_unsigned_register_is_divided_by_its_scale) {

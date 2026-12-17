@@ -1,7 +1,8 @@
 # Setup
 
 For the person who installs it. Read [Safety](safety.md) first. Then wire the board: [Wiring](wiring.md). The
-options of the device file: [README, Options](../README.md#options).
+steps and their checks: [README, Set it up](../README.md#set-it-up); this page holds their detail. The options of
+the device file: [README, Options](../README.md#options).
 
 ## Install
 
@@ -12,9 +13,8 @@ options of the device file: [README, Options](../README.md#options).
    - the board line, to your board. `board_led` goes with the Atom Lite only: remove it for another board
 3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`. `examples/secrets.example.yaml`
    lists them. Make the key with `openssl rand -base64 32`. OTA uploads are encrypted with the same key: ESPHome
-   refuses an OTA key that differs from the API key.
-4. Keep `stove_read_only: "true"` and install.
-5. Check: ESPHome shows the device online, and the log shows "master started, read only".
+   refuses an OTA key that differs from the API key. Anyone who holds the key can install any firmware: see
+   [Safety](safety.md#who-can-reach-it).
 
 Your config folder then holds:
 
@@ -25,20 +25,18 @@ your ESPHome config folder
   └── ceza-modbus/         this folder
 ```
 
-## The first start
+## Compare with the panel
 
-1. Watch the log. "Stove connected" turns on when the stove answers.
-2. If it stays off: check ground, then swap the two data wires. See [Wiring](wiring.md).
-3. Compare the readings with the stove's own panel: state, room temperature, target temperature, power level.
-   Compare your stove with [the stove it was measured on](tested.md#the-stove-it-was-measured-on).
-4. Check "Stove firmware code". On a code the table does not list, every write is refused.
-5. Press "Log stove values". The log then lists every code of the table with the value your stove holds, and the
+1. Compare at least the state, the room temperature, the target temperature and the power level.
+2. Press "Log stove values". The log then lists every code of the table with the value your stove holds, and the
    limits of its settings. A code that holds a private value (the IP address and the Wi-Fi name of the board
    info, the technical menu's password) logs "not logged: private". Set the stove file's ranges from this log.
-6. Only when the readings are right, set `stove_read_only: "false"` and install again. On another firmware code,
-   also `stove_allow_unknown_firmware: "true"`, and send that firmware code upstream, with what you compared, so
-   it joins `FIRMWARE_CODES` in the table.
-7. Run the [live tests](live-tests.md) that fit your stove.
+
+## A firmware code the table does not list
+
+"Stove firmware code" shows the stove's `D002`. On a code the table does not list, also set
+`stove_allow_unknown_firmware: "true"` when you turn writes on, and send that firmware code upstream, with what
+you compared, so it joins `FIRMWARE_CODES` in the table.
 
 ## The board's time
 

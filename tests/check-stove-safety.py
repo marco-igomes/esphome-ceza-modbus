@@ -6,16 +6,16 @@
     send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
   - a lambda that calls a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
     write_chrono_program) or stove().send: each skips every check of the stove
-  - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware or a wait or limit
-    of the bus or the stove, or calls setup_bus or setup_stove other than once in its own package of core/: each
-    would undo a check of the board
+  - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit
+    of the bus or the stove, or a hook of the command log, or calls setup_bus or setup_stove other than once in
+    its own package of core/: each would undo a check of the board or its log
   - a pellet loading or burner cleaning switch without `entity_category: config`; the code as text (D100, D104) or
     as codes::PELLET_LOADING and codes::BURNER_CLEANING
   - `actions:` (or the older `services:`) under `api:`, a `web_server:` or an `mqtt:`, in any YAML of the folder:
     a way in that sends commands
 """
 
-# Keeps the type hints as text: `str | None` then also runs on Python 3.9
+# Keeps the type hints as text, so `str | None` also runs on Python 3.9
 from __future__ import annotations
 
 import re
@@ -39,14 +39,15 @@ ALARM_COMMAND = re.compile(r"send_\w+\(\s*(?:\"D012\"|(?:\w+::)*codes::ALARM\b)"
 # A write of the bus, called on bus() or on a variable that holds it
 BUS_WRITE = re.compile(r"\b(?:write_registers|write_register_bits|clear_alarm|run_motor|write_chrono_program)\s*\(")
 STOVE_SEND = re.compile(r"\bstove\(\)\s*(?:\.|->)\s*send\s*\(")
-# Members of the bus and the stove that hold a check of the board, or one of its waits and limits
+# Members of the bus and the stove that hold a check of the board, one of its waits and limits, or a hook of
+# its command log
 BOARD_CHECK_MEMBERS = (
     "is_write_allowed", "read_only", "transmit", "sends_board_info", "answer_timeout_ms", "request_gap_ms",
     "silent_interval_ms", "late_answer_wait_ms", "frame_gap_ms", "poll_interval_ms", "stale_block_ms",
     "input_block_max_age_ms", "connection_timeout_ms", "command_max_age_ms", "max_waiting_writes",
     "board_info_interval_ms", "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms",
     "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_state_max_age_ms",
-    "feeder_off_before_motor_run_end_ms",
+    "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result", "on_exchange", "on_clock_result",
 )
 # One of those members, named in a lambda
 WRITE_CONTROL = re.compile(rf"(?:\.|->)(?:{'|'.join(BOARD_CHECK_MEMBERS)})\b")
@@ -148,7 +149,7 @@ def problems(folder: Path = FOLDER) -> list[str]:
     if not sorted((folder / "stoves").glob("*.yaml")):
         sys.exit("no stove file found in stoves/: the check cannot run")
     for path in folder_yaml_files(folder):
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         relative = path.relative_to(folder)
         found += restore_mode_problems(relative, text)
         found += motor_run_category_problems(relative, text)

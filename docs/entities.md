@@ -41,8 +41,8 @@ Home Assistant, and what to know before you press things. When a command is refu
   the stove or has not read the value; Home Assistant shows them as unknown.
 - "Service due" is reported by the stove only while it runs: with the stove off it reads off, even when the
   service is due.
-- "Combustion airflow" shows m³/h: the stove's `D154` has no documented unit, and the board reads it as cubic feet
-  per minute.
+- "Combustion airflow" (`D154`) has no documented unit: the stove file reads it as cubic feet per minute and shows
+  it in m³/h.
 - "Fumes temperature" (`D507`): over 230 °C is alarm 4; the low limit of alarm 2 (no flame) is 30 °C in Ceza's
   `E152` and 40 to 45 °C in the manual.
 - "Stove command count" counts the commands the board took since it started, sent or not: one that then ended
@@ -56,7 +56,8 @@ Home Assistant, and what to know before you press things. When a command is refu
 ## Chrono programs and the clock
 
 - The chrono programs (`Z311` to `Z426`) are read, but no entity shows or sets them.
-- The panel's "Cro" picks preset programs on a whole-hour grid (0 to 23): 10 weekly ones, P01 to P10, for weekdays
+- On the measured stove's line (its maker's manual: [Sources](tested.md#sources)), the panel's "Cro" picks preset
+  programs on a whole-hour grid (0 to 23): 10 weekly ones, P01 to P10, for weekdays
   and the weekend, or 60 daily ones chosen with "Prog"; only one of weekly or daily is active. It writes nothing
   the board reads.
 - On firmware `480611_06` the panel keeps its own date, time and weekday: the board's clock write does not set
@@ -82,14 +83,14 @@ The result texts are in English only.
 | `not sent in time` | it waited more than 2 s for its turn | press again |
 | `not sent: too many commands waiting` | 8 commands already waited | wait, then press again |
 | `not sent: repeated too soon` | the board took the same start less than 30 s ago, sent or not | wait 30 s |
-| `not sent: unknown controller firmware` | `D002` is not one the table lists | see [Setup](setup.md#the-first-start) |
+| `not sent: unknown controller firmware` | `D002` is not one the table lists | see [Setup](setup.md#a-firmware-code-the-table-does-not-list) |
 | `not sent: controller firmware unread or unknown` | when its turn came, `D002` had read a code the table does not list | check "Stove firmware code", then press again |
 | `not sent: alarm present, clear it first` | a start, "Eco stop" off or "Room thermostat" off while the stove shows an alarm | read the alarm; "Clear alarm" |
-| `not sent: the alarm is not read yet` | the alarm was not read since the link came up | wait a second, then press again |
+| `not sent: the alarm is not read yet` | the alarm was not read since the link came up, or not read for 5 s | wait a second, then press again; if it stays, the stove does not answer these reads: use its panel |
 | `not sent: the stove is not off` | pellet loading or burner cleaning "on" while the stove is not off; or their "off" while their own "on" waits and the stove is not off | "on": turn the stove off first; "off": check the stove, and press "off" again if the run shows |
 | `not sent: the stove is turned on or was just turned on` | pellet loading or burner cleaning "on" while "Stove" reads on, while a stove start of the board waits, or within 30 s of one that went out | turn "Stove" off first; after a stove start, wait 30 s |
 | `not sent: pellet loading or burner cleaning is on` | a start-type command ([the start checks](safety.md#the-start-checks)) while a run shows, a start of a run waits, or less than 10 s after a start of a run went out | turn the running one off first; after a start of a run, wait 10 s |
-| `not sent: the stove's state is not read yet` | `D002`, `D006`, `D009`, `D100` or `F000` not read since the link came up, or not read for 5 s; for a start-type command also `D012` or `D009` read more than 1.5 s before, or `D009` not read; for "Pellet loading" on and "Burner cleaning" on also `D012` not read; for "Stove" off and the thermostat's off: only `D002` not read since the link came up | wait a second, then press again; if it stays, the stove does not answer these reads: use its panel. The log line names the code (such as `(read 1.8 s ago: D012)`), and "Log stove values" logs `value <code>=not read` for each code not read |
+| `not sent: the stove's state is not read yet` | a value the command needs is not read, or for a start-type command the alarm or the stove state was read more than 1.5 s before. Which values each command needs: [the start checks](safety.md#the-start-checks), [Stops](safety.md#stops) | wait a second, then press again; if it stays, the stove does not answer these reads: use its panel. The log line names the code (such as `(read 1.8 s ago: D012)`), and "Log stove values" logs `value <code>=not read` for each code not read |
 | `not sent: outside the stove's limits` | outside the limits the stove gave for the setting | pick a value inside them |
 | `not sent: the stove's limits are not read yet` | the limits were not read since the link came up | wait a few seconds, then press again |
 | `not sent: not a valid value` | the code cannot take this value, such as a fraction of a whole step, or a value other than 0 or 1 for an on/off code | pick another value |

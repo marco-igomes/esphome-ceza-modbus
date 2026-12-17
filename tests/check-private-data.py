@@ -1,18 +1,20 @@
 """Fails when a file of this folder holds a value that looks private.
 
 Run before publishing: `python3 check-private-data.py`. It reads every file of the folder and checks:
-  - an IP address outside the ranges kept for documentation (192.0.2.x, 198.51.100.x, 203.0.113.x)
+  - an IP address (IPv4 or IPv6) outside the ranges kept for documentation (192.0.2.x, 198.51.100.x,
+    203.0.113.x, 2001:db8::/32)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
   - an entity id with a three-digit device number: custom_NNN or esphome_NNN
-  - a Wi-Fi name, password, key, token, PSK or user name written out in a YAML file instead of `!secret`, also as
-    a list item; in secrets.example.yaml, a value that is not a placeholder ("your ..." or "replace with ...")
+  - a Wi-Fi name, password, key, token, PSK, user name or secret written out in a YAML file instead of `!secret`,
+    also as a list item, in quotes or in a `{...}` mapping; in secrets.example.yaml, a value that is not a
+    placeholder ("your ..." or "replace with ...")
   - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds
     private values: the board's IP address, the Wi-Fi name and the technical menu's password (their registers
     are read from the BUS_PROFILE of each table file, tables/*.h). The chrono answers (function 0x43) are not
     checked
 """
 
-# Keeps the type hints as text: `list[int] | None` then also runs on Python 3.9
+# Keeps the type hints as text, so `list[int] | None` also runs on Python 3.9
 from __future__ import annotations
 
 import ipaddress
@@ -26,13 +28,17 @@ TABLES = FOLDER / "tables"
 SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
 EXAMPLE_SECRETS = "secrets.example.yaml"
 
-DOCUMENTATION_NETWORKS = [ipaddress.ip_network(network) for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+DOCUMENTATION_NETWORKS = [ipaddress.ip_network(network)
+                          for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")]
 IP_ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+IPV6_ADDRESS = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:.])")
 MAC_ADDRESS = re.compile(r"(?<![0-9A-Fa-f:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])")
 EMAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}")
 DEVICE_NUMBER = re.compile(r"\[\d{3}\]")
-HOUSE_ENTITY_ID = re.compile(r"\b(?:custom|esphome)_\d{3}\b")
-SECRET_KEY = re.compile(r"^\s*(?:-\s+)?(\w*ssid|\w*password|\w*key|\w*token|\w*psk|\w*username)\s*:\s*(\S.*)$")
+DEVICE_ENTITY_ID = re.compile(r"\b(?:custom|esphome)_\d{3}\b")
+# A key at the start of a line, after `- `, or inside a flow mapping; its name also in quotes
+SECRET_KEY = re.compile(r"(?:^\s*(?:-\s+)?|[{,]\s*)[\"']?(\w*(?:ssid|password|key|token|psk|username|secret))[\"']?"
+                        r"\s*:\s*([^,}\s][^,}]*)")
 # How every value of secrets.example.yaml starts
 EXAMPLE_PLACEHOLDERS = ("your ", "replace with")
 # The private registers of a table file's BUS_PROFILE, by field name
@@ -59,7 +65,7 @@ def board_info_registers() -> list[tuple[int, int, int]]:
     """The IP address register, the Wi-Fi name register and its count, of every table file."""
     found = []
     for path in table_files():
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
         fields = [IP_ADDRESS_REGISTER.search(text), SSID_REGISTER.search(text), SSID_REGISTER_COUNT.search(text)]
         if not all(fields):
             sys.exit(f"tables/{path.name}: no board info registers found: the check cannot run")
@@ -71,7 +77,7 @@ def password_registers() -> list[tuple[int, int]]:
     """The read function and the address of each register of the technical menu's password, of every table file."""
     found = []
     for path in table_files():
-        match = PASSWORD_REGISTERS.search(path.read_text(encoding="utf-8"))
+        match = PASSWORD_REGISTERS.search(path.read_text(encoding="utf-8-sig"))
         if match is None:
             sys.exit(f"tables/{path.name}: no password registers found: the check cannot run")
         first = int(match.group(2), 16)
@@ -94,7 +100,7 @@ def is_documentation_address(text: str) -> bool:
 
 def text_problems(path: Path, folder: Path = FOLDER) -> list[str]:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except UnicodeDecodeError:
         return [f"{path.relative_to(folder)}: not a text file"]
     problems = []
@@ -102,15 +108,19 @@ def text_problems(path: Path, folder: Path = FOLDER) -> list[str]:
         where = f"{path.relative_to(folder)}:{number}"
         if any(not is_documentation_address(found) for found in IP_ADDRESS.findall(line)):
             problems.append(f"{where}: an IP address outside the documentation ranges")
+        # A hex digit keeps a bare `::` out
+        if any(re.search(r"[0-9A-Fa-f]", found) and not is_documentation_address(found)
+               for found in IPV6_ADDRESS.findall(line)):
+            problems.append(f"{where}: an IPv6 address outside the documentation range")
         if MAC_ADDRESS.search(line):
             problems.append(f"{where}: a MAC address")
         if EMAIL_ADDRESS.search(line):
             problems.append(f"{where}: an e-mail address")
         if DEVICE_NUMBER.search(line):
             problems.append(f"{where}: a device number")
-        if HOUSE_ENTITY_ID.search(line):
-            problems.append(f"{where}: a house entity id")
-        secret = SECRET_KEY.match(line)
+        if DEVICE_ENTITY_ID.search(line):
+            problems.append(f"{where}: an entity id with a device number")
+        secret = SECRET_KEY.search(line)
         if secret and path.name == EXAMPLE_SECRETS:
             if not secret.group(2).strip("'\"").lower().startswith(EXAMPLE_PLACEHOLDERS):
                 problems.append(f"{where}: {secret.group(1)} holds a value, not a placeholder")
@@ -179,7 +189,7 @@ def exchange_problems(request: bytes, answer: bytes) -> list[str]:
 
 def fixture_problems(path: Path) -> list[str]:
     problems = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not line or line.startswith("#"):
             continue
         try:
