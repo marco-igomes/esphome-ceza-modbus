@@ -1,0 +1,17 @@
+extends: default
+
+ignore: |
+  tests/build/
+  .esphome/
+
+rules:
+  line-length:
+    max: 120
+  document-start: disable
+  # ESPHome uses true and false; "on" and "off" appear only as values a stove reports
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  # A commented-out alternative sits at the indent of the item it replaces
+  comments-indentation: disable

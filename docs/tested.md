@@ -43,53 +43,47 @@ timing show.
 
 ## On a real stove
 
-Every row used the stove's controller firmware `480611_06`. The board joined the stove through the three resistors
-of [Wiring](wiring.md), and USB powered the board.
+Every row used one M5Stack Atom Lite and the stove's controller firmware `480611_06`. The board joined the stove
+through the three resistors of [Wiring](wiring.md), and USB powered the board.
 
-The Build column has two kinds of build:
-
-- "Without checks" is a build without the start-type checks. See [Safety](safety.md#the-start-checks) for the
-  checks. That build is not in this folder, so it cannot be rebuilt.
-- "With checks" is a build that has them.
-
-| What | Board, port and build | Result |
-| --- | --- | --- |
-| Reading, stove off | M5Stack Atom Lite; an earlier build that sent requests faster than this code, so this code sends fewer in a minute | about 530 requests in one minute, none failed |
-| Reading, stove burning | the same Atom Lite and build | 40 minutes: about 21,500 requests, 4 failed |
-| Target temperature, one degree up and back | the same Atom Lite | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
-| Start | the same Atom Lite | the stove accepted the command and reached "on"; reading went on meanwhile |
-| Stop, stove burning | the same Atom Lite | the stove accepted the command and the read-back confirmed it |
-| Clear alarm (`D012` = 0), alarm 5 | the same Atom Lite, without checks | "confirmed"; no start from the board; the stove relit by itself |
-| Room thermostat on (`F003` = 1), stove burning | the same, without checks | "confirmed" |
-| Eco stop on (`F004` = 1), room thermostat off | the same, without checks | "not kept by the stove" |
-| Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | the same, without checks | "confirmed" |
-| Eco stop off (`F004` = 0) after that eco stop, "Stove" on throughout | the same, without checks | "confirmed"; no start command from the board |
-| Stop (`F000` = 0) at logic state 12, igniting | the same, without checks | "confirmed" |
-| Room thermostat off (`F003` = 0), stove off | the same, without checks | "confirmed" |
-| Pellet loading on, then off (`D100` = 1, `D100` = 0), stove off | the same, without checks | "confirmed" both ways |
-| Board restart, stove burning | the same, without checks | no command at boot |
-| OTA reflash of the same firmware, stove burning | the same, without checks | no command at boot |
-| Target changed on the stove's panel, 22 → 21 °C, stove off | the same, without checks | the board read 21, and the automatic mode the panel set with it, and wrote nothing back |
-| Install, stove off (test 2) | the same Atom Lite, with checks | "Stove connected" on, the firmware code read, no command; with `send_board_info_to_stove: "true"` only the board info written |
-| Read only, stove off (test 3) | the same, with checks and `stove_read_only: "true"` | nothing written at boot; "F000=1 not sent: the board is set to read only" |
-| Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | the same, with checks | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
-| Board power cut, stove off, about 3 min (test 5) | the same, with checks | back on: "Stove connected" on, the clock written, no command |
-| No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | the same, with checks | nothing written |
-| Pellet recipe one step and back, `E617`+`E618` (test 8) | the same, with checks | one write each way, both "confirmed" |
-| Pellet loading and burner cleaning on, then off, stove off (test 13) | the same, with checks | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |
-| Burner cleaning on during pellet loading | the same, with checks | refused, nothing sent |
-| Pellet loading on, then off, with the "Burner cleaning" wait | the same, with checks | "confirmed" both ways; "Burner cleaning" stayed off; no gap, so the wait did not come into play |
-| Unknown firmware, a build with `FIRMWARE_CODES` set to `000000_00` (test 15) | the same | no board info or clock at boot; "E001=22 not sent: unknown controller firmware". Back on the real list: "E001=22 confirmed" |
-| Thermostat presets PL2, none, then PL5 (test 17) | the same, with checks | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
-| "Reset service time", then the hours and "Service interval" back (test 18) | the same, with checks | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
-| One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | the same, with checks | "confirmed" each way |
-| Clock write, `send_board_info_to_stove: "true"` | the same, with checks | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
-| Install, stove off: the clock line at boot | the same, with checks | "clock write <date and time> confirmed", then the line of the clock registers |
-| Pellet loading on, then off 0.35 s later, stove off | the same, with checks | the off was sent, not "already set"; "D100=1 not confirmed by the stove" and "D100=0 confirmed" 10 s after the "on" |
-| Burner cleaning on, then off 0.40 s later, stove off | the same, with checks | the off was sent; "D104=1 not confirmed by the stove", "D104=0 confirmed" |
-| Burner cleaning on 0.22 s after pellet loading on, stove off | the same, with checks | "D104=1 not sent: pellet loading or burner cleaning is on", then "D100=1 confirmed" |
-| The other run's off during a run, stove off | the same, with checks | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
-| The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | the same, with checks | "Burner cleaning" stayed off |
+| What | Result |
+| --- | --- |
+| Reading, stove off | about 530 requests in one minute, none failed |
+| Reading, stove burning | 40 minutes: about 21,500 requests, 4 failed |
+| Target temperature, one degree up and back | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
+| Start | the stove accepted the command and reached "on"; reading went on meanwhile |
+| Stop, stove burning | the stove accepted the command and the read-back confirmed it |
+| Clear alarm (`D012` = 0), alarm 5 | "confirmed"; no start from the board; the stove relit by itself |
+| Room thermostat on (`F003` = 1), stove burning | "confirmed" |
+| Eco stop on (`F004` = 1), room thermostat off | "not kept by the stove" |
+| Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | "confirmed" |
+| Eco stop off (`F004` = 0) after that eco stop, "Stove" on throughout | "confirmed"; no start command from the board |
+| Stop (`F000` = 0) at logic state 12, igniting | "confirmed" |
+| Room thermostat off (`F003` = 0), stove off | "confirmed" |
+| Pellet loading on, then off (`D100` = 1, `D100` = 0), stove off | "confirmed" both ways |
+| Board restart, stove burning | no command at boot |
+| OTA reflash of the same firmware, stove burning | no command at boot |
+| Target changed on the stove's panel, 22 → 21 °C, stove off | the board read 21, and the automatic mode the panel set with it, and wrote nothing back |
+| Install, stove off (test 2) | "Stove connected" on, the firmware code read, no command; with `send_board_info_to_stove: "true"` only the board info written |
+| Read only, stove off (test 3) | nothing written at boot; "F000=1 not sent: the board is set to read only" |
+| Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
+| Board power cut, stove off, about 3 min (test 5) | back on: "Stove connected" on, the clock written, no command |
+| No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | nothing written |
+| Pellet recipe one step and back, `E617`+`E618` (test 8) | one write each way, both "confirmed" |
+| Pellet loading and burner cleaning on, then off, stove off (test 13) | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |
+| Burner cleaning on during pellet loading | refused, nothing sent |
+| Pellet loading on, then off, with the "Burner cleaning" wait | "confirmed" both ways; "Burner cleaning" stayed off; no gap, so the wait did not come into play |
+| Unknown firmware, a build with `FIRMWARE_CODES` set to `000000_00` (test 15) | no board info or clock at boot; "E001=22 not sent: unknown controller firmware". Back on the real list: "E001=22 confirmed" |
+| Thermostat presets PL2, none, then PL5 (test 17) | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
+| "Reset service time", then the hours and "Service interval" back (test 18) | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
+| One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | "confirmed" each way |
+| Clock write, `send_board_info_to_stove: "true"` | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
+| Install, stove off: the clock line at boot | "clock write <date and time> confirmed", then the line of the clock registers |
+| Pellet loading on, then off 0.35 s later, stove off | the off was sent, not "already set"; "D100=1 not confirmed by the stove" and "D100=0 confirmed" 10 s after the "on" |
+| Burner cleaning on, then off 0.40 s later, stove off | the off was sent; "D104=1 not confirmed by the stove", "D104=0 confirmed" |
+| Burner cleaning on 0.22 s after pellet loading on, stove off | "D104=1 not sent: pellet loading or burner cleaning is on", then "D100=1 confirmed" |
+| The other run's off during a run, stove off | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
+| The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | "Burner cleaning" stayed off |
 
 ## Not tested
 

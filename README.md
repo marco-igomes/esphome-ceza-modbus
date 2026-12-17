@@ -1,5 +1,12 @@
 # Ceza pellet stove controller for ESPHome: stoves, inserts and hydro stoves, local control over Modbus
 
+[![CI](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml/badge.svg)](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml)
+[![Checks](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/checks.yml/badge.svg)](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/checks.yml)
+[![ESPHome 2026.11.3 or newer](https://img.shields.io/badge/ESPHome-2026.11.3%2B-000000?logo=esphome)](https://esphome.io/)
+[![ESP32, ESP-IDF](https://img.shields.io/badge/board-ESP32%2C%20ESP--IDF-3a72b0)](docs/wiring.md)
+[![Local only, no cloud](https://img.shields.io/badge/cloud-none-3a72b0)](docs/safety.md)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey)](LICENSE)
+
 This is ESPHome firmware for pellet appliances that have a Ceza controller. That means pellet stoves, fireplace
 inserts and hydro (water) stoves. In this project, "stove" stands for any of them.
 
@@ -129,6 +136,14 @@ See [examples/fireplace.yaml](examples/fireplace.yaml) for the full example.
 | [What is tested](docs/tested.md) | What ran on a real stove and what did not |
 | [How it works](docs/how-it-works.md) | The layers of the firmware, and how to add a stove or a board |
 | [Examples](examples/README.md) | The example device file and its secrets file |
+
+## Help and contributing
+
+- **Your stove.** Report it with the "My stove" issue form, even when it works. See
+  [Contributing](CONTRIBUTING.md).
+- **A problem.** Read [Troubleshooting](docs/troubleshooting.md), then open a "Problem" issue.
+- **A safety problem.** A way to send a command that the checks should refuse: report it privately. See
+  [Security](SECURITY.md).
 
 ## Licence
 

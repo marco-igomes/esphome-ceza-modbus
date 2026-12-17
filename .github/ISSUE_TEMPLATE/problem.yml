@@ -1,0 +1,48 @@
+name: Problem
+description: Something does not work as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A way around a safety check? Do not open an issue: report it privately, as SECURITY.md says.
+        Read [Troubleshooting][troubleshooting] first. Remove your Wi-Fi name, IP addresses and API key from
+        anything you paste.
+
+        [troubleshooting]: https://github.com/marco-igomes/esphome-ceza-modbus/blob/main/docs/troubleshooting.md
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what the board or the stove did.
+    validations:
+      required: true
+  - type: input
+    id: firmware_code
+    attributes:
+      label: Stove firmware code
+      description: The "Stove firmware code" entity, the stove's D002.
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: ESP32 board
+    validations:
+      required: true
+  - type: input
+    id: esphome_version
+    attributes:
+      label: ESPHome version
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit of this repository
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The board's log around the problem, at INFO or VERBOSE.
+      render: text

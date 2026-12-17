@@ -2,10 +2,10 @@
 
 | File | What it is |
 | --- | --- |
-| `fireplace.yaml` | A device file: one stove file, one board file, Wi-Fi, the native API with its key for a client such as Home Assistant, and the clock from internet time servers |
-| `secrets.example.yaml` | The keys `fireplace.yaml` reads from your `secrets.yaml`, with placeholder text in place of values |
+| `fireplace.yaml` | A device file. It holds one stove file, one board file and the Wi-Fi settings. It also holds the native API with its key, for any ESPHome client, and the clock from internet time servers. |
+| `secrets.example.yaml` | The keys that `fireplace.yaml` reads from your `secrets.yaml`. Placeholder text stands in for the values. |
 
-The example names the M5Stack Atom Lite. For another board: [Setup, Install](../docs/setup.md#install).
+The example uses the M5Stack Atom Lite board. For another board, see [Setup, Install](../docs/setup.md#install).
 
-It starts with `stove_read_only: "true"`: the board only reads. How to install it and when to turn writes
-on: [Setup](../docs/setup.md).
+The example starts with `stove_read_only: "true"`, so the board only reads. See [Setup](../docs/setup.md) for how to
+install it and when to turn writes on.

@@ -1,0 +1,54 @@
+name: My stove
+description: Report a stove this firmware runs on, or one it does not know yet
+labels: [stove report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Remove your Wi-Fi name, IP addresses and API key from anything you paste.
+  - type: input
+    id: firmware_code
+    attributes:
+      label: Stove firmware code
+      description: The "Stove firmware code" entity, the stove's D002.
+      placeholder: "480611_06"
+    validations:
+      required: true
+  - type: dropdown
+    id: appliance
+    attributes:
+      label: Appliance type
+      options:
+        - Pellet stove, air
+        - Fireplace insert, air
+        - Hydro stove (heats water)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: brand_model
+    attributes:
+      label: Brand and model
+      placeholder: "Brand, model, year"
+  - type: input
+    id: board
+    attributes:
+      label: ESP32 board
+      placeholder: "M5Stack Atom Lite"
+  - type: textarea
+    id: readings
+    attributes:
+      label: Readings compared with the stove's panel
+      description: Which readings match the panel, and which do not.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands tried
+      description: Leave empty if you ran it read only. Otherwise, each command and its "Stove last command result".
+  - type: input
+    id: esphome_version
+    attributes:
+      label: ESPHome version
+      placeholder: "2026.12.1"

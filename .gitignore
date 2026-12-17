@@ -1,2 +1,30 @@
+# ESPHome: secrets, and the build folder, which can hold them in plain text
 secrets.yaml
+.esphome/
+
+# Firmware images: a factory backup of the Ceza board holds the Wi-Fi password
+*.bin
+*.elf
+
+# Serial and bus captures: they hold the network's IP address and Wi-Fi name
+*.log
+
+# Test builds
+build/
+*.dSYM/
+*.o
+
+# Python
 __pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Editors and the OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+._*
