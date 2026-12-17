@@ -910,7 +910,7 @@ class Bus {
       is_board_info_due_ = true;
     }
     const bool is_clock_due = is_clock_left_out_ && board_info_.local_time != 0;
-    // The write check reads the stove's values: asked last, only when something is due
+    // Asked last: it costs the most
     const bool can_send = sends_board_info && !read_only && is_connected(now_ms) && board_info_.is_wifi_connected &&
                           (is_board_info_due_ || is_clock_due) && !is_write_blocked();
     if (!can_send) {

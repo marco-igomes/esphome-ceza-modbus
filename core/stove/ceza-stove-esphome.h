@@ -1,7 +1,7 @@
 // ESPHome binding of the stove: one ceza_modbus::Stove on the board's master, the current on
 // time persisted in NVS, and the helpers the entities call.
 //
-// Naming: get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
+// get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
 // Every send_ takes a source, the entity or path that asked, for the log.
 #pragma once
 
@@ -263,10 +263,8 @@ inline bool send_command_pair(const char *first_code, const char *second_code, f
   return stove().send_command_pair(first_code, second_code, value, esphome::millis(), source);
 }
 
-// Starts the stove.
 inline bool send_start(const char *source) { return stove().send_start(esphome::millis(), source); }
 
-// Clears the alarm.
 inline bool send_clear_alarm(const char *source) { return stove().send_clear_alarm(esphome::millis(), source); }
 
 // Ends a command that was not sent, such as a preset with no power level, so its result shows.

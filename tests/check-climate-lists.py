@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 STOVES = Path(__file__).resolve().parent.parent / "stoves"
-SUBSTITUTION = re.compile(r"^  (\w+): '(-?\d+)'", re.MULTILINE)
-LIST_ITEM = re.compile(r"^      - '?([\w]+)'?\s*$")
+SUBSTITUTION = re.compile(r'^  (\w+): "(-?\d+)"', re.MULTILINE)
+LIST_ITEM = re.compile(r'^      - "?([\w]+)"?\s*$')
 
 
 def listed(text: str, key: str) -> list[str] | None:

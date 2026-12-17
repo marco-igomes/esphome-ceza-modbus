@@ -32,7 +32,7 @@ codes, some may sit elsewhere: start read-only and compare each reading with the
 | The master's pacing, its waiting writes and late answers | unit tests |
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
-| The firmware compiles for each board | a compile at some version of this folder, not repeated on the current code: compile it again before you install ([Live tests](live-tests.md), test 1) |
+| The firmware compiles | a compile of a device file for each board, on one build of this folder; the Atom Lite device file also validated (test 1: valid, compiled). The code you install: compile it first ([Live tests](live-tests.md), test 1) |
 
 What each test program covers, and what the tests of the board's loop timing show: [How it works](how-it-works.md#tests).
 
@@ -50,7 +50,7 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | Target temperature, one degree up and back | both boards | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
 | Start | the same Atom Lite | the stove accepted the command and reached "on"; reading went on meanwhile |
 | Stop, stove burning | the same Atom Lite | the stove accepted the command and the read-back confirmed it |
-| Clear alarm (`D012` = 0), alarm 5 | the same Atom Lite, without checks | "confirmed"; the clear went alone, with no start after it |
+| Clear alarm (`D012` = 0), alarm 5 | the same Atom Lite, without checks | "confirmed"; no start from the board; the stove relit by itself |
 | Room thermostat on (`F003` = 1), stove burning | the same, without checks | "confirmed" |
 | Eco stop on (`F004` = 1), room thermostat off | the same, without checks | "not kept by the stove" |
 | Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | the same, without checks | "confirmed" |
@@ -61,9 +61,8 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | Board restart, stove burning | the same, without checks | no command at boot |
 | OTA reflash of the same firmware, stove burning | the same, without checks | no command at boot |
 | Target changed on the stove's panel, 22 → 21 °C, stove off | the same, without checks | the board read 21, and the automatic mode the panel set with it, and wrote nothing back |
-| Validate and compile (test 1) | the Atom Lite device | valid, compiled |
-| Install, stove off (test 2) | the same Atom Lite, with checks | "Stove connected" on, the firmware code read, no command; with `send_board_info_to_stove: 'true'` only the board info written |
-| Read only, stove off (test 3) | the same, with checks and `stove_read_only: 'true'` | nothing written at boot; "F000=1 not sent: the board is set to read only" |
+| Install, stove off (test 2) | the same Atom Lite, with checks | "Stove connected" on, the firmware code read, no command; with `send_board_info_to_stove: "true"` only the board info written |
+| Read only, stove off (test 3) | the same, with checks and `stove_read_only: "true"` | nothing written at boot; "F000=1 not sent: the board is set to read only" |
 | Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | the same, with checks | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
 | Board power cut, stove off, about 3 min (test 5) | the same, with checks | back on: "Stove connected" on, the clock written, no command |
 | Home Assistant away: the device disabled in Home Assistant for about 3 min, stove off (test 6) | the same, with checks | nothing written |
@@ -75,7 +74,7 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | Thermostat presets PL2, none, then PL5 (test 17) | the same, with checks | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
 | "Reset service time", then the hours and "Service interval" back (test 18) | the same, with checks | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | the same, with checks | "confirmed" each way |
-| Clock write, `send_board_info_to_stove: 'true'` | the same, with checks | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it |
+| Clock write, `send_board_info_to_stove: "true"` | the same, with checks | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it |
 | Install, stove off: the clock line at boot | the same, with checks | "clock write <date and time> confirmed", then the line of the clock registers |
 | Pellet loading on, then off 0.35 s later, stove off | the same, with checks | the off was sent, not "already set"; "D100=1 not confirmed by the stove" and "D100=0 confirmed" 10 s after the "on" |
 | Burner cleaning on, then off 0.40 s later, stove off | the same, with checks | the off was sent; "D104=1 not confirmed by the stove", "D104=0 confirmed" |
@@ -83,39 +82,15 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | The other run's off during a run, stove off | the same, with checks | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
 | The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | the same, with checks | "Burner cleaning" stayed off |
 
-Each entity that writes, from the rows above:
-
-| Entity | Code | Written live by this board |
-| --- | --- | --- |
-| Stove | `F000` | yes, start and stop |
-| Thermostat | `F000`, `E001`, `E600`, `F001`, `E601` | presets only (test 17); heat, off, target and fan modes from the thermostat: no |
-| Stove mode | `F001` | yes, through the presets |
-| Target temperature | `E001` | yes |
-| Power level | `E600` | yes, through the presets |
-| Room fan level | `E601` | yes |
-| Combustion air offset | `E615`+`E616` | yes |
-| Pellet recipe | `E617`+`E618` | yes |
-| Hours since service | `D005` | yes |
-| Reset service time | `D005` = 0 | yes |
-| Service interval | `C101` | yes |
-| Room thermostat | `F003` | yes |
-| Eco stop | `F004` | yes |
-| Pellet loading | `D100` | yes |
-| Burner cleaning | `D104` | yes |
-| Clear alarm | `D012` = 0 | yes, without checks |
-
 ## Not tested
 
 - **Writes no entity sends.** The chrono programs (`Z311` to `Z426`), `D004` and the other writable codes of the
   table are built from recorded frames (of a Ceza Wi-Fi board writing them) and have not run on hardware with this
-  board. Every code an entity writes has run, and the clock and the board info.
-- Live tests not run yet: 7 (the rate limit on a real start; run for pellet loading and burner cleaning), 9 (the
-  thermostat's action while extinguishing), 10 (the refused start with an alarm), 11 and 12 ("Clear alarm", with
-  and without an alarm), 13 (f) (a run asked for with the stove burning), 14 (room thermostat off after an eco
-  stop), 16 (the thermostat's order), 19 and 20 (a stove start during a motor run, a motor run after a stove
-  start).
-- A stove start refused during a motor run, "Clear alarm" sending nothing during one, and a motor run refused while
-  "Stove" reads on or within 30 s of a stove start.
+  board. Every code an entity writes has run (the rows above), and the clock and the board info.
+- The thermostat's heat, off, target and fan modes: of the thermostat, only its presets ran (test 17).
+- The live tests no row of this page names ([Live tests](live-tests.md)), and part (f) of test 13 (a run asked
+  for with the stove burning).
+- "Clear alarm" sending nothing during a motor run.
 - Every start-type command refused for 10 s after a motor-run start went out, also across a link loss; a
   start-type command refused when the alarm or the stove state was read more than 1.5 s before; "Eco stop" off and
   "Room thermostat" off refused like a stove start.
@@ -181,6 +156,6 @@ Facts in the other pages taken from these documents:
 | With "Room thermostat" on, automatic mode follows the thermostat terminal's contact | Ceza's technical manual, p13 |
 | The panel stops pellet loading and burner cleaning with esc or On/Off | Ceza's technical manual, p25-26 |
 | That the controller refuses a start while in alarm, or a motor run while it burns: not checked on the stove; where to check it | Ceza, "Operation of CEZA Ph2 control board" |
-| Fumes temperature over 230 °C is alarm 4; the low limit of alarm 2 is 40 to 45 °C (30 °C in Ceza's `E152`) | the stove maker's manual; Ceza's code list |
+| The alarm limits of "Fumes temperature" ([Entities](entities.md#good-to-know-before-you-press-things)) | the stove maker's manual; Ceza's code list |
 | The panel's "Cro" programs: 10 weekly (P01 to P10) or 60 daily on a whole-hour grid | the sibling insert's manual, section 11.3.9 and annex 26.2 |
 | The panel's date, time and weekday are on its main screen with the stove off | the sibling insert's manual, section 11.3.1 |

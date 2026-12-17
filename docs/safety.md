@@ -18,35 +18,34 @@ the code: [How it works](how-it-works.md#where-each-rule-lives).
 
 ## The start checks
 
-A start-type command is one that can start the stove or a motor run: `F000` = 1, `D012` = 0, `F004` = 0,
-`F003` = 0, `D100` = 1, `D104` = 1. Each of them:
+A start-type command is one that can start the stove or a motor run: the paths of the table above, "Pellet
+loading" on and "Burner cleaning" on (`START_COMMANDS` in the code). Each of them:
 
 - goes out only when someone asks, never on boot, link-up, restore or retry;
 - is logged with who asked ("from switch Stove", "from thermostat");
-- if it is `F000` = 1, `F004` = 0 or `F003` = 0: is refused while an alarm is present ("not sent: alarm present,
-  clear it first") or not read yet ("not sent: the alarm is not read yet"). The clear and the two runs have checks
-  of their own, below;
-- is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before it was asked for
-  ("not sent: the stove's state is not read yet"); the log line says how old the read was, such as
-  `(read 1.8 s ago: D012)`;
+- if it is `F000` = 1, `F004` = 0 or `F003` = 0: is refused while an alarm is present or not read yet. The clear
+  and the two runs have checks of their own, below;
+- is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before it was asked for,
+  or is not read; the log line says how old the read was, such as `(read 1.8 s ago: D012)`, or names the code not
+  read, such as `(unread: D009)`;
 - is refused while pellet loading or burner cleaning shows (logic state `D006` 10), while a start of either run
   waits (in the queue, or sent and not yet shown by a poll, up to 10 s), and for 10 s after a start of either run
-  went out, also across a link loss ("not sent: pellet loading or burner cleaning is on"). While `D006` is unread
-  it ends "not sent: the stove's state is not read yet". A run started on the stove's panel after the board's last
-  read is not seen by this check; that read is at most 1.5 s old;
-- is refused when the board took the same start less than 30 s ago, sent or not ("not sent: repeated too soon").
-  The checks above come first, and a start refused by them does not count. A stop is never refused for this; a
-  command the board did not take (too many waiting) or that ended "already set" does not count. The count is per
-  code: "Stove" on and the thermostat's heat share `F000`; the clear, "Eco stop" off, "Room thermostat" off,
-  pellet loading and burner cleaning have one each;
-- is dropped when it waited more than 2 s for its turn ("not sent in time");
-- is refused while the stove's firmware code (`D002`) is not read since the link came up or not read for 5 s
-  ("not sent: the stove's state is not read yet"), or is not one the table lists ("not sent: unknown controller
-  firmware"), unless the device sets `stove_allow_unknown_firmware: 'true'`. A command waiting for its turn when
-  `D002` reads a code the table does not list ends "not sent: controller firmware unread or unknown": it is
-  dropped at its turn and nothing of it is written. One the board took less than 2 s before `D002` went unread for
-  5 s still goes out: its checks passed on the values read when it was asked for, as for any command that waits
-  for its turn.
+  went out, also across a link loss; and while `D006` is unread. A run started on the stove's panel after the
+  board's last read of `D006` is not seen by this check; when the table keeps `D006` in the block of the alarm and
+  the stove state, as the Ph2 table does, that read is at most 1.5 s old;
+- is refused when the board took the same start less than 30 s ago, sent or not. The checks above come first, and
+  a start refused by them does not count. A stop is never refused for this; a command the board did not take (too
+  many waiting) or that ended "already set" does not count. The count is per code: "Stove" on and the
+  thermostat's heat share `F000`; the clear, "Eco stop" off, "Room thermostat" off, pellet loading and burner
+  cleaning have one each;
+- is dropped when it waited more than 2 s for its turn;
+- is refused while the stove's firmware code (`D002`) is not read since the link came up or not read for 5 s, or
+  is not one the table lists, unless the device sets `stove_allow_unknown_firmware: "true"`. A command waiting for
+  its turn when `D002` reads a code the table does not list is dropped at its turn, and nothing of it is written.
+  One the board took less than 2 s before `D002` went unread for 5 s still goes out: its checks passed on the
+  values read when it was asked for, as for any command that waits for its turn.
+
+The result text of each refusal, and what to do: [Command results](entities.md#command-results).
 
 The board asks for no confirmation: one press sends. A confirmation is each client's job (a dashboard, an app, a
 script). The commands a client should ask before: "Stove" on, the thermostat's heat, "Clear alarm", "Eco stop"
@@ -85,18 +84,10 @@ panel; the panel stops either run with esc or On/Off.
     starts no 30 s.
   - While `F000` is unread it ends "not sent: the stove's state is not read yet". A start the board did not send
     (the panel, a chrono program) is seen only if `F000` then reads 1, at the next poll.
-- A start that went out waits for a poll to show its run whatever the stove answered: an answer, an exception, a
-  broken or late answer, or none. It ends "confirmed" once a poll shows the run, else "not confirmed by the stove"
-  10 s after it was asked for or when the link goes down; never "no answer from the stove" or "refused by the
-  stove".
 - "Pellet loading" and "Burner cleaning" have `entity_category: config`, like "Room thermostat" and "Reset service
   time". Home Assistant then leaves them out of an action aimed at an area, a device or a floor. "Stove" and the
   thermostat stay main entities: such an action still asks "Stove" on. A command by entity id is not changed.
-- How a run shows: logic state code 10, with the pellet feeder bit (`D100`) on for pellet loading and off for
-  burner cleaning. At the end of pellet loading the stove can turn the feeder bit off before it leaves logic
-  state 10. So "Burner cleaning" shows on only once that bit has read off for 5 s, counted from the first read
-  after a gap in the reads, and stays off while a pellet loading "on" of the board waits and for 5 s after it in
-  the same run. A "Burner cleaning" off in those 5 s is still sent.
+- How a run shows, and how long "on" waits for it: [Entities](entities.md#good-to-know-before-you-press-things).
 
 ## Stops
 
@@ -112,14 +103,13 @@ are sent as before during a run, while a start waits and in the 30 s after a sto
   while `D006` or `D100` is unread.
 - A stop is not sent when the board is set to read only, the link is down, 8 commands already wait, it waited more
   than 2 s for its turn, or the firmware rule refuses it.
-- "Stove" off (`F000` = 0, also the thermostat's off) needs the firmware code (`D002`) read once since the link
-  came up, not in the last 5 s: it uses no reading of the stove, only its own register, which it reads before it
-  writes. So when the stove stops answering the reads of its readings (the input registers) while the link stays
-  up, "Stove" off still goes out and is confirmed by its read-back. It is refused after a link loss until `D002`
-  is read again, after a board restart until its first read, and once `D002` reads a code the table does not list.
+- "Stove" off (`F000` = 0, also the thermostat's off) uses no reading of the stove, only its own register. So
+  when the stove stops answering the reads of its readings while the link stays up, "Stove" off still goes out
+  and is confirmed. It is refused after a link loss until the firmware code (`D002`) is read again, after a board
+  restart until its first read, and once `D002` reads a code the table does not list.
 - Pellet loading off and burner cleaning off are refused when the readings are unread: they need `D006` and `D100`.
   Use the stove's panel. A stop of any kind the board took just before the readings went unread still goes out.
-- With `stove_allow_unknown_firmware: 'true'` the firmware rule refuses nothing, so a setting also goes out in
+- With `stove_allow_unknown_firmware: "true"` the firmware rule refuses nothing, so a setting also goes out in
   that state; a start of the stove or of a run is still refused by its own checks.
 
 ## Faults
@@ -128,13 +118,13 @@ On every fault the board is passive: it sends no command, and the stove runs und
 
 | Fault | What the board does | What a client such as Home Assistant shows |
 | --- | --- | --- |
-| The stove stops answering (cable, controller off) | after 10 s: not connected; every command waiting for its turn ends "not sent: no link to the stove", every command waiting for the stove to confirm it ends "not confirmed by the stove"; a write already sent whose read-back had not run ends "not confirmed (read-back lost)"; new commands are refused; once it answers again only reads go out, and the board info and the clock when `send_board_info_to_stove` is `'true'` | "Stove connected" off; sensors and numbers unknown; "Stove alarm" and "Service due" unknown; switches, select and thermostat keep their last state |
+| The stove stops answering (cable, controller off) | after 10 s: not connected; every command waiting for its turn ends "not sent: no link to the stove", every command waiting for the stove to confirm it ends "not confirmed by the stove"; a write already sent whose read-back had not run ends "not confirmed (read-back lost)"; new commands are refused; once it answers again only reads go out, and the board info and the clock when `send_board_info_to_stove` is `"true"` | "Stove connected" off; sensors and numbers unknown; "Stove alarm" and "Service due" unknown; switches, select and thermostat keep their last state |
 | One block of registers stops answering | after 5 s its values read nothing; the chrono programs the same. When it is the block of readings (firmware code, alarm, logic state, stove state): every new command is refused, "not sent: the stove's state is not read yet", but "Stove" off and the thermostat's off still go out | its sensors and numbers unknown; switches, select and thermostat keep their last state; "Stove connected" stays on |
-| A late or broken answer | the request ends with no answer; the next one waits until the line was silent 200 ms, and is the poll of the readings, so a late answer fails that poll; commands wait for it, except "Stove" off and the thermostat's off. An answer more than about 1.4 s late, after the stove answered a later request, can still pass for another request's answer | the command's result |
+| A late or broken answer | the request ends with no answer; commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer: [How it works](how-it-works.md#the-order-of-requests) | the command's result |
 | More than 8 commands waiting | the next is refused | "not sent: too many commands waiting" |
 | A stove state the table does not know | "unknown"; the on time and the thermostat's action are not updated | "Stove state" unknown |
-| Wi-Fi or Home Assistant lost | polling goes on, no command is sent; with Wi-Fi up and `send_board_info_to_stove: 'true'`, the board info still goes every 15 minutes, with the clock while the board has a valid time; after 15 min with no client on the native API, such as Home Assistant, ESPHome's default `reboot_timeout` restarts the board, and it starts passive | the device unavailable |
-| Board reboot, power cut, crash | starts passive: switches and thermostat restore nothing; nothing is written at boot or link-up but the board info and the clock, when `send_board_info_to_stove` is `'true'` | until the first read: sensors unknown; switches and the board's thermostat off; any Home Assistant entity built on it unavailable |
+| Wi-Fi or Home Assistant lost | polling goes on, no command is sent; with Wi-Fi up and `send_board_info_to_stove: "true"`, the board info still goes every 15 minutes, with the clock while the board has a valid time; after 15 min with no client on the native API, such as Home Assistant, ESPHome's default `reboot_timeout` restarts the board, and it starts passive | the device unavailable |
+| Board reboot, power cut, crash | starts passive: switches and thermostat restore nothing; nothing is written at boot or link-up but the board info and the clock, when `send_board_info_to_stove` is `"true"` | until the first read: sensors unknown; switches and the board's thermostat off; any Home Assistant entity built on it unavailable |
 | Stove alarm | shown; the board clears it only through "Clear alarm" | "Stove alarm" on, code and message |
 | A second master on the wire | a warning in the log; its traffic breaks the answers, so the link goes down as above | as "the stove stops answering" |
 
@@ -162,7 +152,7 @@ Check each in your stove's manual: they were not checked on every stove. The doc
 | --- | --- | --- |
 | ESPHome native API, without the key | anyone on the network | `api: encryption: key`, set in the example: no command without the key. Such a device can find the board by mDNS. A device on the network can hold the API's connections: ESPHome takes 5 at most and drops one that did not log in after 60 s. The stove's panel still works |
 | ESPHome native API, with the key | any client that holds the key: Home Assistant, an app, a script | none past the key. It can send every command of every entity; no check reads which client asked. The board's checks still apply (read only, firmware code, alarm, pellet loading or burner cleaning, the 30 s limit), and no command can turn one off. The same key also installs firmware: see "OTA upload" |
-| The board's time | any client that holds the key, with `platform: homeassistant` as the time | none. ESPHome takes a time from any client that logged in, asked for or not. With `send_board_info_to_stove: 'true'` the board writes that time to the stove with the next board info, within 15 min |
+| The board's time | any client that holds the key, with `platform: homeassistant` as the time | none. ESPHome takes a time from any client that logged in, asked for or not. With `send_board_info_to_stove: "true"` the board writes that time to the stove with the next board info, within 15 min |
 | OTA upload | anyone on the network | OTA `encryption:`, set in the example; it uses the API key, so every client that holds the API key can install any firmware, which can turn off every check of the board |
 | Home Assistant | any Home Assistant user | Home Assistant's login. Any user can start the stove: keep it off voice assistants and HomeKit |
 | Home Assistant taken over | whoever controls it | none. It holds the API key and gives the time: the rows "with the key", "The board's time" and "OTA upload". If it also runs the ESPHome Device Builder, the two "ESPHome Device Builder" rows too |
@@ -175,11 +165,11 @@ Check each in your stove's manual: they were not checked on every stove. The doc
 | The wire | physical access | none, as with the Ceza Wi-Fi board |
 | The stove's controller, or the wire, taken over | physical access | none. Every check reads what the controller answers (firmware code, alarm, stove state, limits): a controller that gives false answers passes them. "Log stove values" logs the brand and model texts as the controller gives them |
 | The log | whoever reads it | requests and answers only at VERBOSE; the Wi-Fi name, the IP address and the technical menu's password: the code of this folder never logs them, but ESPHome's own lines log the IP address and the Wi-Fi names it scans, and at VERBOSE the two `wifi_info` sensors (IP address, Wi-Fi name). It holds each command with its value and the entity that asked, and each clock write with the time written (one not confirmed at WARNING, with the stove's answer when it was a wrong one); after "Log stove values" also every code of the table with its value, the six chrono programs (`Z311` to `Z426`) and the brand and model texts included. A log sent to another host with ESPHome's `syslog:` travels as plain UDP. Read a log before you share it |
-| Values written into the stove | the stove and Ceza's app | the board info is off unless `send_board_info_to_stove: 'true'`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal and the clock. The IP address and the Wi-Fi name stay in the controller after the option is back to `'false'` |
+| Values written into the stove | the stove and Ceza's app | the board info is off unless `send_board_info_to_stove: "true"`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal and the clock. The IP address and the Wi-Fi name stay in the controller after the option is back to `"false"` |
 
 - An ESPHome Device Builder with no login lets anyone who reaches it install any firmware, which can turn off
   every check of the board, and run any code on its host. It also holds the device files and their secrets: the
   API key and the Wi-Fi password. A build server paired with it builds the firmware too: the same trust.
 - `tests/check-stove-safety.py` checks the "Web server" and "MQTT" rows for the files of this folder only, not for
   your device file.
-- With `stove_read_only: 'true'` the board sends no write, command or board info, whichever way in asks.
+- With `stove_read_only: "true"` the board sends no write, command or board info, whichever way in asks.

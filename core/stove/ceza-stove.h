@@ -215,6 +215,9 @@ constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {code
                                            {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f}};
 constexpr size_t START_COMMAND_COUNT = sizeof(START_COMMANDS) / sizeof(START_COMMANDS[0]);
 
+// The codes a start-type command needs read within Stove::start_state_max_age_ms: the alarm and the stove state.
+constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
+
 // What the board remembers of the start-type commands of one code.
 struct StartRecord {
   // Starts handed to the bus that the bus has not ended yet.
@@ -335,10 +338,8 @@ class Stove {
     return is_motor_run && !is_feeder_on;
   }
 
-  // is_motor_run_on as the switches show it at `now_ms`. In a motor run in which the feeder bit (D100) was on,
-  // burner cleaning shows on only once that bit has read off for feeder_off_before_motor_run_end_ms. It also
-  // shows off while a pellet loading start of the board is unfinished, and for that long after it in the same
-  // motor run.
+  // is_motor_run_on as the switches show it at `now_ms`: burner cleaning shows off during a pellet loading start
+  // of the board and for feeder_off_before_motor_run_end_ms after the feeder bit read off.
   bool is_motor_run_shown_on(const std::string &code, uint32_t now_ms) const {
     const bool is_in_wait_after_pellet_loading =
         has_seen_pellet_loading_ && now_ms - pellet_loading_last_seen_ms_ < feeder_off_before_motor_run_end_ms;
@@ -543,9 +544,10 @@ class Stove {
     if (is_start && !is_start_state_fresh(command)) {
       return false;
     }
-    // F000 = 1, F004 = 0 and F003 = 0: the clear and the motor runs have checks of their own
+    // The clear and the motor runs have checks of their own
     const bool has_stove_start_checks = is_start && command.code != codes::ALARM && !is_motor_run_code(command.code);
-    if (has_stove_start_checks && (!is_free_of_alarm(command) || !is_free_of_motor_run(command))) {
+    if (has_stove_start_checks &&
+        (!is_free_of_alarm(command) || !is_free_of_motor_run(command) || !is_start_state_read(command))) {
       return false;
     }
     if (is_start && is_rate_limited(command)) {
@@ -599,18 +601,27 @@ class Stove {
     return true;
   }
 
-  // How long before `at_ms` the poll block holding the code's first register was last read. False for a code
-  // not in the table, a CHRONO code, or a block that is unread or stale.
+  // How long before `at_ms` the code's oldest register was last read. False for a code not in the table, a CHRONO
+  // code, a row with no register, or a register whose poll block is unread or stale.
   bool get_read_age_ms(const char *code, uint32_t at_ms, uint32_t &age_ms) const {
     const CodeRow *row = find_code(table_, code);
-    uint32_t read_ms = 0;
-    if (row == nullptr || row->location == ValueLocation::CHRONO ||
-        !bus_.read_time_ms(register_kind(row->location), row->address, read_ms)) {
+    if (row == nullptr || row->location == ValueLocation::CHRONO || row->count == 0) {
       return false;
     }
-    // A read after `at_ms` is no age
-    const int32_t since_read_ms = static_cast<int32_t>(at_ms - read_ms);
-    age_ms = since_read_ms > 0 ? static_cast<uint32_t>(since_read_ms) : 0;
+    uint32_t oldest_age_ms = 0;
+    for (size_t index = 0; index < row->count && index < ROW_REGISTERS_MAX; index++) {
+      uint32_t read_ms = 0;
+      const uint16_t address = static_cast<uint16_t>(row->address + index);
+      if (!bus_.read_time_ms(register_kind(row->location), address, read_ms)) {
+        return false;
+      }
+      // A read after `at_ms` is no age
+      const int32_t since_read_ms = static_cast<int32_t>(at_ms - read_ms);
+      if (since_read_ms > 0 && static_cast<uint32_t>(since_read_ms) > oldest_age_ms) {
+        oldest_age_ms = static_cast<uint32_t>(since_read_ms);
+      }
+    }
+    age_ms = oldest_age_ms;
     return true;
   }
 
@@ -756,16 +767,27 @@ class Stove {
     return true;
   }
 
-  // A start goes out only with the alarm (D012) and the stove state (D009) read within start_state_max_age_ms
-  // before it was asked for. An unread one is left to the checks that read it. Reports why not.
+  // A start goes out only with no read of the alarm (D012) or the stove state (D009) older than
+  // start_state_max_age_ms when it was asked for. Reports why not.
   bool is_start_state_fresh(const Command &command) {
-    for (const char *code : {codes::ALARM, codes::STATE}) {
+    for (const char *code : START_STATE_CODES) {
       uint32_t age_ms = 0;
       if (get_read_age_ms(code, command.at_ms, age_ms) && age_ms > start_state_max_age_ms) {
         // Rounded up to a tenth, so a refused age never shows as the limit
         const float age_seconds = std::ceil(static_cast<float>(age_ms) / 100.0f) / 10.0f;
         return report(command, CommandResult::STATE_UNKNOWN,
                       "read " + format_number(age_seconds, 1) + " s ago: " + code);
+      }
+    }
+    return true;
+  }
+
+  // A start goes out only with the alarm (D012) and the stove state (D009) read. Reports why not.
+  bool is_start_state_read(const Command &command) {
+    for (const char *code : START_STATE_CODES) {
+      uint32_t age_ms = 0;
+      if (!get_read_age_ms(code, command.at_ms, age_ms)) {
+        return report_unread(command, code);
       }
     }
     return true;
@@ -824,7 +846,7 @@ class Stove {
     }
     // The stove keeps a second run's request and starts it when the first ends. A start the last read does not
     // show yet counts as a run on.
-    return is_free_of_motor_run(command);
+    return is_free_of_motor_run(command) && is_start_state_read(command);
   }
 
   // A motor run's stop is sent while that run is on, or while its own start is unfinished with the stove off.
@@ -932,7 +954,7 @@ class Stove {
       return report(command, CommandResult::ALREADY_SET);
     }
     // A stove can relight by itself once cleared: the clear passes the motor-run check of a stove start
-    if (!is_free_of_motor_run(command)) {
+    if (!is_free_of_motor_run(command) || !is_start_state_read(command)) {
       return false;
     }
     const WriteHandler on_done = [this, command](WriteResult result) {

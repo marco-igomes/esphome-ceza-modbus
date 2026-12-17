@@ -7,16 +7,16 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
 1. Validate and compile the device file (`esphome config <file>`, then `esphome compile <file>`). Expect no
    error.
 2. Install. Expect "Stove connected" on within 10 s, "Stove firmware code" and "Stove parameters code" read, and
-   no write in the log after boot (with `send_board_info_to_stove: 'true'`: only the board info and the clock).
-3. Read-only: set `stove_read_only: 'true'`, install, turn "Stove" on. Expect "not sent: the board is set to
+   no write in the log after boot (with `send_board_info_to_stove: "true"`: only the board info and the clock).
+3. Read-only: set `stove_read_only: "true"`, install, turn "Stove" on. Expect "not sent: the board is set to
    read only" and no write in the log. Set it back.
 4. Link loss: stove off, unplug the answer wire. Expect after 10 s "Stove connected" off and "Stove alarm"
    unknown. Turn "Stove" on: expect "not sent: no link to the stove". Plug back: expect reads only (and the board
-   info and the clock with `send_board_info_to_stove: 'true'`).
+   info and the clock with `send_board_info_to_stove: "true"`).
 5. Board power cut, stove off: unplug the board, wait, plug back. Expect nothing written at boot (with
-   `send_board_info_to_stove: 'true'`: only the board info and the clock).
-6. Home Assistant away: disable the device in Home Assistant for a few minutes. Expect the stove to go on as it
-   was, and nothing written (with `send_board_info_to_stove: 'true'`: only the board info and the clock).
+   `send_board_info_to_stove: "true"`: only the board info and the clock).
+6. No client: disconnect every client of the native API for a few minutes (in Home Assistant: disable the
+   device). Expect the stove to go on as it was, and nothing written (with `send_board_info_to_stove: "true"`: only the board info and the clock).
 7. Rate limit: stove off; turn "Stove" on, then off at once, then on again within 30 s. Expect the second start
    refused, "not sent: repeated too soon", and the stop sent. This is a real start, and its stop lands during
    ignition: pick the moment.
@@ -49,12 +49,13 @@ otherwise, its panel in reach, the log open. What the checks refuse and why: [Sa
     Turn "Eco stop" off: expect "F004=0 confirmed" and the stove to relight within a few seconds with no start
     command. Then, 30 s later, after another eco stop: turn "Room thermostat" off, log the logic state (`D006`)
     and the stove state (`D009`) every 10 s for 10 min after it, and note whether it relights.
-15. Unknown firmware: it runs on any stove, with `stove_allow_unknown_firmware: 'false'`. For this test only, set
+15. Unknown firmware: it runs on any stove, with `stove_allow_unknown_firmware: "false"`. For this test only, set
     `FIRMWARE_CODES` in `tables/ceza-ph2-registers.h` to a code no stove has, such as `000000_00`, and install.
     Move "Target temperature" one step. Expect "not sent: unknown controller firmware" and no write in the log,
     not even the board info and the clock. Then put the file back and install again.
-16. Thermostat heat with a target in one call: stove off, call `climate.set_temperature` with `temperature:` and
-    `hvac_mode: heat` in one call. Expect the target written before the start, both "confirmed".
+16. Thermostat heat with a target in one call: stove off, send one climate call that sets the target and mode heat
+    together (in Home Assistant: `climate.set_temperature` with `temperature:` and `hvac_mode: heat`). Expect the
+    target written before the start, both "confirmed".
 17. Thermostat presets: pick PL2. Expect `E600` = 2, then `F001` = 0, both "confirmed". Pick none. Expect
     `F001` = 1.
 18. Service: note "Hours since service" and "Operating hours" (`D004`). Press "Reset service time": expect

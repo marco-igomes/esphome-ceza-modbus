@@ -1,5 +1,4 @@
-// A stand-in for ESPHome's climate_mode.h on the host: only the ClimateAction values ceza-stove-climate.h uses,
-// with ESPHome's numbers.
+// A stand-in for ESPHome's climate_mode.h on the host: ClimateAction with ESPHome's numbers.
 #pragma once
 
 #include <cstdint>

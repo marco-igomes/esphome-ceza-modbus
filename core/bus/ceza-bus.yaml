@@ -6,8 +6,8 @@
 
 substitutions:
   ceza_modbus_path: ceza-modbus  # this folder, from the device file's folder
-  stove_read_only: 'true'  # 'false': the controls send commands
-  send_board_info_to_stove: 'false'  # 'true': sends the board info to the stove, as a Ceza Wi-Fi board does
+  stove_read_only: "true"  # "false": the controls send commands
+  send_board_info_to_stove: "false"  # "true": sends the board info to the stove, as a Ceza Wi-Fi board does
 
 esphome:
   # The oldest ESPHome these files were built with

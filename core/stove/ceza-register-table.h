@@ -1,8 +1,5 @@
-// What a register table is: one row per Ceza code, saying where the stove keeps the code's value and how to
-// read and write it. The tables themselves are data, one file per controller family, in tables/. This file
-// holds the row format and the conversions between a code's value and its registers. Platform-independent C++.
-//
-// A Ceza code is a letter and three digits, such as E001. Scale: register value = code value x scale.
+// The row format of a register table and the conversions between a code's value and its registers.
+// Scale: register value = code value x scale.
 #pragma once
 
 #include <cmath>

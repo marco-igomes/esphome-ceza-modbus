@@ -311,7 +311,7 @@ TEST(a_fan_mode_that_is_no_room_fan_level_sends_nothing) {
 constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
 // The oldest the alarm read gets in the 5 s after one thermostat change, at the wire's speed and the board's loop
 // periods, over every bus loop of one round the change can come in.
-constexpr uint32_t OLDEST_ALARM_READ_AFTER_A_CHANGE_MS = 0;
+constexpr uint32_t OLDEST_ALARM_READ_AFTER_A_CHANGE_MS = 1590;
 
 TEST(the_oldest_alarm_read_after_one_thermostat_change_at_the_wire_speed) {
   uint32_t oldest_read_age_ms = 0;

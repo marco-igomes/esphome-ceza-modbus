@@ -1332,6 +1332,14 @@ TEST(the_wait_after_a_motor_run_start_holds_until_10_s_after_its_frame_at_the_bo
     start_with_the_power_bit_off(bench, "poll-round-off.txt");
     bench.use_board_loop_timing(0, false);
     bench.run(BOARD_TIMING_FIRST_RUN_MS);
+    // The start waits in the queue behind a request the stove answers late; the requests after it are answered
+    // at once
+    bench.answer_delay_ms = SLOW_ANSWER_MS;
+    while (bench.sent_at_ms.back() != bench.now_ms) {
+      bench.step();
+    }
+    bench.answer_delay_ms = 0;
+    const uint32_t asked_ms = bench.now_ms;
     CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 confirmed");
     CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed");
     bool is_frame_found = false;
@@ -1341,6 +1349,7 @@ TEST(the_wait_after_a_motor_run_start_holds_until_10_s_after_its_frame_at_the_bo
       frame_sent_ms = bench.sent_at_ms[index];
     }
     CHECK(is_frame_found);
+    CHECK(frame_sent_ms - asked_ms > JUST_BEFORE_END_MS);
     const uint32_t wait_end_ms = frame_sent_ms + bench.stove.start_after_motor_run_start_ms;
     while (bench.now_ms + JUST_BEFORE_END_MS < wait_end_ms) {
       bench.step();

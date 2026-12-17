@@ -13,7 +13,7 @@ options of the device file: [README, Options](../README.md#options).
 3. Put your Wi-Fi name, Wi-Fi password and an API key in your `secrets.yaml`. `examples/secrets.example.yaml`
    lists them. Make the key with `openssl rand -base64 32`. OTA uploads are encrypted with the same key: ESPHome
    refuses an OTA key that differs from the API key.
-4. Keep `stove_read_only: 'true'` and install.
+4. Keep `stove_read_only: "true"` and install.
 5. Check: ESPHome shows the device online, and the log shows "master started, read only".
 
 Your config folder then holds:
@@ -35,8 +35,8 @@ your ESPHome config folder
 5. Press "Log stove values". The log then lists every code of the table with the value your stove holds, and the
    limits of its settings. A code that holds a private value (the IP address and the Wi-Fi name of the board
    info, the technical menu's password) logs "not logged: private". Set the stove file's ranges from this log.
-6. Only when the readings are right, set `stove_read_only: 'false'` and install again. On another firmware code,
-   also `stove_allow_unknown_firmware: 'true'`, and send that firmware code upstream, with what you compared, so
+6. Only when the readings are right, set `stove_read_only: "false"` and install again. On another firmware code,
+   also `stove_allow_unknown_firmware: "true"`, and send that firmware code upstream, with what you compared, so
    it joins `FIRMWARE_CODES` in the table.
 7. Run the [live tests](live-tests.md) that fit your stove.
 
@@ -62,17 +62,17 @@ The time zone is the board's:
 
 ## What the board sends to the stove
 
-With `stove_read_only: 'true'`: only reads. Otherwise, like a Ceza Wi-Fi board:
+With `stove_read_only: "true"`: only reads. Otherwise, like a Ceza Wi-Fi board:
 
-- With `send_board_info_to_stove: 'true'`, when the stove starts answering and every 15 minutes: its IP address,
+- With `send_board_info_to_stove: "true"`, when the stove starts answering and every 15 minutes: its IP address,
   Wi-Fi name, Wi-Fi signal, the clock (in the board's time zone, above), and one state value. They wait for Wi-Fi
   and, like every write, for a known firmware code. The clock also waits for the board to have a valid time: when
   that comes after the first send, the clock goes alone as soon as it comes, then with the rest every 15 minutes.
-  With `'false'` (the default) none of them is sent.
+  With `"false"` (the default) none of them is sent.
 - Each clock write is logged: at INFO "clock write <date and time> confirmed" once the stove confirmed it, at
-  WARNING "clock write <date and time> not confirmed: <why>" otherwise. After a confirmed one, an INFO line lists
-  input registers 0x006E to 0x0072 from the next poll that reads them, unless the link goes down first. The
-  panel's date and time do not follow the clock write: [Entities](entities.md#chrono-programs-and-the-clock).
+  WARNING "clock write <date and time> not confirmed: <why>" otherwise. The panel's date and time do not follow
+  the clock write: [Entities](entities.md#chrono-programs-and-the-clock).
 - A command, when you change a control in a client, such as Home Assistant.
 
 A restart of the board sends no command. Switches and the thermostat do not restore a saved state.
+

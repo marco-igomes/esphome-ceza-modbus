@@ -337,9 +337,12 @@ constexpr uint32_t LATE_ANSWER_MS = 450;
 // The board's periods of the two loops (core/bus/ceza-bus.yaml, core/stove/ceza-stove.yaml).
 constexpr uint32_t BOARD_BUS_LOOP_INTERVAL_MS = 10;
 constexpr uint32_t BOARD_STOVE_LOOP_INTERVAL_MS = 50;
+// The board's serial line: 19200 baud, 8N1, so 10 bits a byte.
+constexpr uint32_t BOARD_BAUD_RATE = 19200;
+constexpr uint32_t BITS_PER_BYTE = 10;
 
 // A master and a stove on a stand-in for the wire. The answer to a request arrives at the next step, or
-// answer_delay_ms after the request when that is set.
+// answer_delay_ms after the request when that is set, or at the wire's speed after use_wire_speed.
 template<typename StandIn> struct Bench {
   StandIn wire;
   ceza_modbus::Bus bus;
@@ -366,13 +369,17 @@ template<typename StandIn> struct Bench {
   std::vector<std::string> taken_lines;
 
   // `start_ms`: the clock's first reading, such as one just before the 32-bit millisecond wrap. `profile`: the
-  // master's; it must outlive the bench.
-  explicit Bench(uint32_t start_ms = 0, const ceza_modbus::BusProfile &profile = ceza_modbus::bus_profile())
-      : bus(profile), stove(bus, ceza_modbus::code_table()), now_ms(start_ms) {
+  // master's; it must outlive the bench. `table`: the stove's; it must outlive the bench too.
+  explicit Bench(uint32_t start_ms = 0, const ceza_modbus::BusProfile &profile = ceza_modbus::bus_profile(),
+                 const ceza_modbus::CodeTable &table = ceza_modbus::code_table())
+      : bus(profile), stove(bus, table), now_ms(start_ms) {
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);
-      arriving_.push_back({now_ms + answer_delay_ms, wire.answer(request)});
+      Frame answer = wire.answer(request);
+      const uint32_t delay_ms =
+          is_at_wire_speed_ ? stove_answer_delay_ms_ + wire_time_ms(answer.size()) : answer_delay_ms;
+      arriving_.push_back({now_ms + delay_ms, std::move(answer)});
     };
     stove.on_command_taken = [this](const std::string &line) { taken_lines.push_back(line); };
     stove.on_command_result = [this](const std::string &result, const std::string &source,
@@ -391,6 +398,18 @@ template<typename StandIn> struct Bench {
     is_stove_loop_first = stove_loop_first;
     last_stove_loop_ms_ = now_ms + stove_loop_phase_ms - BOARD_STOVE_LOOP_INTERVAL_MS;
     next_stove_loop_late_ms_ = 0;
+  }
+
+  // Each answer arrives `stove_delay_ms` after its request plus the time its bytes take at BOARD_BAUD_RATE.
+  void use_wire_speed(uint32_t stove_delay_ms) {
+    is_at_wire_speed_ = true;
+    stove_answer_delay_ms_ = stove_delay_ms;
+  }
+
+  // The time `byte_count` bytes take on the board's serial line, rounded up to a millisecond.
+  static uint32_t wire_time_ms(size_t byte_count) {
+    const uint32_t bits = static_cast<uint32_t>(byte_count) * BITS_PER_BYTE;
+    return (bits * 1000 + BOARD_BAUD_RATE - 1) / BOARD_BAUD_RATE;
   }
 
   // The next Stove::loop runs `late_ms` after it is due; the later ones count from it, as an ESPHome interval
@@ -524,6 +543,8 @@ template<typename StandIn> struct Bench {
 
   // Answers on their way, with the time each arrives.
   std::vector<std::pair<uint32_t, Frame>> arriving_;
+  bool is_at_wire_speed_ = false;
+  uint32_t stove_answer_delay_ms_ = 0;
   uint32_t last_stove_loop_ms_ = 0;
   uint32_t next_stove_loop_late_ms_ = 0;
 };

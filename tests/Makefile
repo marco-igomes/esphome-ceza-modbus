@@ -33,6 +33,7 @@ checks:
 	$(PYTHON) check-refresh-list.py
 	$(PYTHON) check-climate-lists.py
 	$(PYTHON) check-stove-safety.py
+	$(PYTHON) checks-tests.py
 
 clean:
 	rm -rf $(BUILD)

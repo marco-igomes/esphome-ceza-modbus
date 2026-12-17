@@ -5,7 +5,7 @@
 # https://esphome.io/components/packages/
 
 substitutions:
-  stove_allow_unknown_firmware: 'false'  # 'true': writes go out whatever firmware code D002 reads
+  stove_allow_unknown_firmware: "false"  # "true": writes go out whatever firmware code D002 reads
 
 esphome:
   includes:

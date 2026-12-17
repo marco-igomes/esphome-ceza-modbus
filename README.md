@@ -18,7 +18,8 @@ registers about once a second, writes a setting when you change one, and reads i
 >   works with. Use it at your own risk.
 > - You are responsible for your stove, its installation and its safety. The stove's own safety devices must be
 >   installed and working. This firmware never replaces them. Keep the stove's own panel within reach.
-> - It was measured on one stove only, and most write commands have not run on a real stove
+> - It was measured on one stove only. Not run on a real stove: the writable codes no entity sends, most refusals
+>   of [the start checks](docs/safety.md#the-start-checks), and the thermostat's heat, off, target and fan modes
 >   ([What is tested](docs/tested.md)). Another stove can keep a code elsewhere.
 > - Compile it ([live test 1](docs/live-tests.md)) before you trust it: the code may differ from the builds of
 >   [What is tested](docs/tested.md).
@@ -47,7 +48,7 @@ registers about once a second, writes a setting when you change one, and reads i
 | --- | --- |
 | Thermostat, mode `off` | stops the stove |
 | Thermostat, mode `heat`, preset `none` | starts the stove in automatic mode: it follows the target temperature; with "Room thermostat" on, the thermostat terminal instead |
-| Thermostat, mode `heat`, preset `PL1` to `PL5` | starts the stove in manual mode, at that power level |
+| Thermostat, mode `heat`, a preset `PL1` up to the highest power level (`stove_highest_power_level`) | starts the stove in manual mode, at that power level |
 | "Clear alarm" | clears the stove's alarm and sends nothing after it: [Safety](docs/safety.md#clear-alarm) |
 | Sensors, numbers, switches, selects | every other reading and setting: [Entities](docs/entities.md) |
 
@@ -57,10 +58,10 @@ When a command is refused, and why: [Safety](docs/safety.md#the-start-checks). E
 
 1. **Wire it.** Unplug the Ceza Wi-Fi board, then connect three wires with three resistors; the power wire stays
    unconnected: [Wiring](docs/wiring.md). Check: with nothing connected, ground to power reads about 25 V.
-2. **Install it, read-only.** Copy this folder and the example, and keep `stove_read_only: 'true'`:
+2. **Install it, read-only.** Copy this folder and the example, and keep `stove_read_only: "true"`:
    [Setup](docs/setup.md). Check: the log shows "master started, read only".
 3. **Compare.** "Stove connected" is on, and the readings a client shows equal what the stove's panel shows.
-4. **Turn writes on.** Only then set `stove_read_only: 'false'` and install again.
+4. **Turn writes on.** Only then set `stove_read_only: "false"` and install again.
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
 ## Options
@@ -70,10 +71,10 @@ In the device file, as `substitutions:`:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `ceza_modbus_path` | `ceza-modbus` | This folder, from the device file's folder |
-| `stove_read_only` | `'true'` | nothing is ever written to the stove; `'false'`: the controls send commands |
-| `stove_allow_unknown_firmware` | `'false'` | `'true'`: writes go out whatever the stove's firmware code (`D002`) reads. While it is not one the table lists, every write is refused: "not sent: unknown controller firmware". Lift this only once the readings match the panel |
-| `send_board_info_to_stove` | `'false'` | `'true'`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock is in the board's time zone ([Setup](docs/setup.md#the-boards-time)) |
-| `stove_register_table` | `ceza-ph2-registers.h`, set by the stove file | The register table, a file of `tables/`. Set another only for a controller of another family ([Add a kind of stove](docs/how-it-works.md#add-a-kind-of-stove)) |
+| `stove_read_only` | `"true"` | nothing is ever written to the stove; `"false"`: the controls send commands |
+| `stove_allow_unknown_firmware` | `"false"` | `"true"`: writes go out whatever the stove's firmware code (`D002`) reads. While it is not one the table lists, every write is refused: "not sent: unknown controller firmware". Lift this only once the readings match the panel |
+| `send_board_info_to_stove` | `"false"` | `"true"`: the board's IP address, Wi-Fi name, Wi-Fi signal and the clock are sent, as a Ceza Wi-Fi board does. The clock is in the board's time zone ([Setup](docs/setup.md#the-boards-time)) |
+| `stove_register_table` | `ceza-ph2-registers.h`, set by the stove file | The register table, a file of `tables/`. Set another only for a controller of another family ([Add a register table](docs/how-it-works.md#add-a-register-table)) |
 | `stove_uart_tx_pin`, `stove_uart_rx_pin` | set by the board file | The pin that sends and the pin that receives. A device file may override them |
 
 The example device file also sets `name` and `friendly_name`. The serial settings are fixed: 19200 baud, 8N1.
@@ -87,11 +88,11 @@ fan's levels below the automatic level.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `stove_room_fan_automatic_level` | `'6'` | `E601`: the room fan level that means automatic |
-| `stove_highest_power_level` | `'5'` | `E600`: the highest power level |
-| `stove_target_temperature_min`, `stove_target_temperature_max` | `'5'`, `'40'` | `E001`: the target temperature limits, °C |
-| `stove_steps_min`, `stove_steps_max` | `'-10'`, `'10'` | `E615` to `E618`: the limits of the combustion air offset and the pellet recipe, in steps |
-| `stove_service_interval_max_hours` | `'50000'` | `C101`: the upper limit of the service interval, hours |
+| `stove_room_fan_automatic_level` | `"6"` | `E601`: the room fan level that means automatic |
+| `stove_highest_power_level` | `"5"` | `E600`: the highest power level |
+| `stove_target_temperature_min`, `stove_target_temperature_max` | `"5"`, `"40"` | `E001`: the target temperature limits, °C |
+| `stove_steps_min`, `stove_steps_max` | `"-10"`, `"10"` | `E615` to `E618`: the limits of the combustion air offset and the pellet recipe, in steps |
+| `stove_service_interval_max_hours` | `"50000"` | `C101`: the upper limit of the service interval, hours |
 
 Some limits of the stove file are numbers, not options: power level and room fan level from 1, "Hours since
 service" 0 to 65535, "Service interval" in steps of 100. Whatever an entity allows, the board also checks each
@@ -104,7 +105,7 @@ limits").
 | --- | --- |
 | "Stove connected" stays off | Check ground, then swap the two data wires: [Wiring](docs/wiring.md#the-cable-for-a-board-with-a-grove-port). Unplug the Ceza Wi-Fi board |
 | Every write ends "not sent: unknown controller firmware" | The firmware code is not in the table: [Setup](docs/setup.md#the-first-start), step 6 |
-| Every write ends "not sent: the board is set to read only" | Set `stove_read_only: 'false'` once the readings match the panel |
+| Every write ends "not sent: the board is set to read only" | Set `stove_read_only: "false"` once the readings match the panel |
 | A command ends "not sent: …" or "not confirmed …" | Look it up in [Command results](docs/entities.md#command-results) |
 | Sensors read `unknown` | The board does not reach the stove, or has not read the value yet: [Safety, Faults](docs/safety.md#faults) |
 | ESPHome stops on the `time:` id | Give `device_time_homeassistant` once: [Setup](docs/setup.md#the-boards-time) |
@@ -113,16 +114,15 @@ limits").
 
 ## Known limits
 
-- Measured on one stove, one controller firmware (`D002` = `480611_06`). Most write commands have not run on a
-  real stove.
-- No maximum run time from the board for "Pellet loading" and "Burner cleaning".
-- No automatic stop on any fault. The board is passive by design.
+- Measured on one stove, one controller firmware (`D002` = `480611_06`). What has not run on a real stove, no
+  time limit on "Pellet loading" and "Burner cleaning", no automatic stop on any fault: the
+  [warning](#ceza-stove-on-an-esp32-board-with-esphome) at the top.
 - Switches, the select and the thermostat keep their last state while the stove is not reached: ESPHome cannot
   show them as unknown.
 - One stove per board.
 - The chrono programs are read, but no entity shows or sets them.
-- The clock the board sends the stove comes from the board's time: Home Assistant's in the example, or any ESPHome
-  time platform. The stove confirms it, but the date and time on its panel do not follow it.
+- The date and time on the stove's panel do not follow the clock the board sends:
+  [Entities](docs/entities.md#chrono-programs-and-the-clock).
 - A time from `platform: sntp` asks internet time servers: [Setup](docs/setup.md#the-boards-time).
 - Wi-Fi boards only: the bus package reads the board's Wi-Fi, so a board on Ethernet does not build.
 - ESP-IDF framework only. ESPHome 2026.11.3 or newer.
@@ -131,14 +131,14 @@ limits").
 
 | Reader | Page | What is in it |
 | --- | --- | --- |
-| Installer | [Wiring](docs/wiring.md) | The four wires, the resistors, the cable, the pins of each board |
-| Installer | [Setup](docs/setup.md) | Install, the first start, the board's time, what the board sends to the stove |
-| Installer | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
+| Person who installs it | [Wiring](docs/wiring.md) | The four wires, the resistors, the cable, the pins of each board |
+| Person who installs it | [Setup](docs/setup.md) | Install, the first start, the board's time, what the board sends to the stove |
+| Person who installs it | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
 | User | [Entities](docs/entities.md) | What a client shows, what to know before you press things, the command results |
 | User | [Safety](docs/safety.md) | What the firmware refuses, what it does on each fault, what it relies on, who can reach it |
 | Maintainer | [How it works](docs/how-it-works.md) | The layers, the data flow, where each rule lives, how to add a stove or a board, the tests |
 | Maintainer | [What is tested](docs/tested.md) | What ran on a real stove, what did not, the sources |
-| Installer | [Examples](examples/README.md) | The example device file and its secrets file |
+| Person who installs it | [Examples](examples/README.md) | The example device file and its secrets file |
 
 ## Licence
 
@@ -152,3 +152,4 @@ commercial use.
   maintainer may also license it under other terms.
 - The licence covers the source in this folder. A built firmware also contains ESPHome's C++, which is under
   GPLv3: whoever shares a built firmware must check both licences.
+

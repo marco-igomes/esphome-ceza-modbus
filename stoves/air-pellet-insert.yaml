@@ -8,17 +8,17 @@
 substitutions:
   # E601: the room fan level that means automatic, 1 to 9 (the thermostat reads one digit);
   # the fixed levels are 1 to the level below it
-  stove_room_fan_automatic_level: '6'
+  stove_room_fan_automatic_level: "6"
   # E600: the highest power level; 1 to 9 (the thermostat reads one digit)
-  stove_highest_power_level: '5'
+  stove_highest_power_level: "5"
   # E001: the stove's own limits for the target temperature, °C
-  stove_target_temperature_min: '5'
-  stove_target_temperature_max: '40'
+  stove_target_temperature_min: "5"
+  stove_target_temperature_max: "40"
   # E615 to E618: the stove's own limits for the combustion air offset and the pellet recipe, in its steps
-  stove_steps_min: '-10'
-  stove_steps_max: '10'
+  stove_steps_min: "-10"
+  stove_steps_max: "10"
   # C101: the stove's own upper limit for the service interval, hours
-  stove_service_interval_max_hours: '50000'
+  stove_service_interval_max_hours: "50000"
   # The register table of this stove's controller family, a file of tables/; a device file only overrides it
   stove_register_table: ceza-ph2-registers.h
 
@@ -41,7 +41,7 @@ sensor:
   - platform: template
     id: device_sensor_room_temperature
     name: Room temperature
-    unit_of_measurement: '°C'
+    unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
@@ -52,7 +52,7 @@ sensor:
   - platform: template
     id: device_sensor_fumes_temperature
     name: Fumes temperature
-    unit_of_measurement: '°C'
+    unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement
     accuracy_decimals: 0
@@ -64,7 +64,7 @@ sensor:
     id: device_sensor_fumes_extractor_speed
     name: Fumes extractor speed
     icon: mdi:fan-chevron-up
-    unit_of_measurement: 'rpm'
+    unit_of_measurement: "rpm"
     state_class: measurement
     accuracy_decimals: 0
     update_interval: 15s
@@ -75,7 +75,7 @@ sensor:
     id: device_sensor_fumes_extractor_target_speed
     name: Fumes extractor target speed
     icon: mdi:fan-chevron-up
-    unit_of_measurement: 'rpm'
+    unit_of_measurement: "rpm"
     state_class: measurement
     accuracy_decimals: 0
     update_interval: 15s
@@ -86,7 +86,7 @@ sensor:
     id: device_sensor_pellet_consumption
     name: Pellet consumption
     icon: mdi:grain
-    unit_of_measurement: 'kg/h'
+    unit_of_measurement: "kg/h"
     state_class: measurement
     accuracy_decimals: 2
     update_interval: 15s
@@ -96,7 +96,7 @@ sensor:
   - platform: template
     id: device_sensor_operating_hours
     name: Operating hours
-    unit_of_measurement: 'h'
+    unit_of_measurement: "h"
     device_class: duration
     state_class: total_increasing
     accuracy_decimals: 0
@@ -109,7 +109,7 @@ sensor:
   - platform: template
     id: device_sensor_current_on_time
     name: Current on time
-    unit_of_measurement: 'h'
+    unit_of_measurement: "h"
     device_class: duration
     state_class: measurement
     accuracy_decimals: 2
@@ -122,7 +122,7 @@ sensor:
   - platform: template
     id: device_sensor_hours_until_service
     name: Hours until service
-    unit_of_measurement: 'h'
+    unit_of_measurement: "h"
     device_class: duration
     state_class: measurement
     accuracy_decimals: 0
@@ -137,7 +137,7 @@ sensor:
     id: device_sensor_room_fan_speed
     name: Room fan speed
     icon: mdi:fan
-    unit_of_measurement: 'rpm'
+    unit_of_measurement: "rpm"
     state_class: measurement
     accuracy_decimals: 0
     update_interval: 15s
@@ -147,7 +147,7 @@ sensor:
   - platform: template
     id: device_sensor_combustion_airflow
     name: Combustion airflow
-    unit_of_measurement: 'm³/h'
+    unit_of_measurement: "m³/h"
     device_class: volume_flow_rate
     state_class: measurement
     accuracy_decimals: 0
@@ -162,7 +162,7 @@ sensor:
     id: device_sensor_pellet_feeder_ratio
     name: Pellet feeder ratio
     icon: mdi:grain
-    unit_of_measurement: '%'
+    unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 0
     update_interval: 15s
@@ -179,7 +179,7 @@ sensor:
     id: device_sensor_combustion_air_offset_percentage
     name: Combustion air offset percentage
     icon: mdi:weather-windy
-    unit_of_measurement: '%'
+    unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 1
     update_interval: 15s
@@ -190,7 +190,7 @@ sensor:
     id: device_sensor_pellet_recipe_percentage
     name: Pellet recipe percentage
     icon: mdi:grain
-    unit_of_measurement: '%'
+    unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 1
     update_interval: 15s
@@ -290,7 +290,7 @@ number:
   - platform: template
     id: device_number_target_temperature
     name: Target temperature
-    unit_of_measurement: '°C'
+    unit_of_measurement: "°C"
     device_class: temperature
     mode: box
     min_value: ${stove_target_temperature_min}
@@ -369,7 +369,7 @@ number:
     id: device_number_hours_since_service
     name: Hours since service
     icon: mdi:wrench-clock
-    unit_of_measurement: 'h'
+    unit_of_measurement: "h"
     device_class: duration
     mode: box
     entity_category: config
@@ -387,7 +387,7 @@ number:
     id: device_number_service_interval
     name: Service interval
     icon: mdi:wrench-clock
-    unit_of_measurement: 'h'
+    unit_of_measurement: "h"
     device_class: duration
     mode: box
     entity_category: config
@@ -517,16 +517,16 @@ climate:
     optimistic: false
     sensor: device_sensor_room_temperature
     supported_modes:
-      - 'OFF'
+      - "OFF"
       - HEAT
     supported_fan_modes:
       - AUTO
     custom_fan_modes:
-      - '1'
-      - '2'
-      - '3'
-      - '4'
-      - '5'
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
     supported_presets:
       - NONE
     custom_presets:
