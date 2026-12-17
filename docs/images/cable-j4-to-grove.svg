@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 612" role="img" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
 <title>Cable from the adapter's J4 header to the Grove port of the board</title>
-<desc>Top: the adapter board in the stove, print side up, with the THERM. terminal, the RJ socket and the J4 header. J4's pins are numbered 4, 3, 2, 1 from left to right: pin 4, ground, is next to the RJ socket; pin 3 carries the answers; pin 2 the requests; pin 1, at the outer edge, 25 volts. Bottom: a Grove plug with pins 1 black, 2 red, 3 yellow, 4 white, on the board's Grove port: GND, 5 V, the pin that sends, the pin that receives. The black wire runs straight from J4 pin 4 to Grove pin 1. The white wire runs from J4 pin 3 through 1 kilo-ohm to Grove pin 4, crossing the yellow wire without touching it. A 2 kilo-ohm resistor joins the white wire, on the Grove side of its 1 kilo-ohm, to the black wire. The yellow wire runs from J4 pin 2 through 1 kilo-ohm to Grove pin 3. J4 pin 1 gets no wire. The red Grove wire is cut short and insulated.</desc>
+<desc>Top: the adapter board in the stove, print side up, with the THERM. terminal, the RJ socket and the J4 header. J4's pins are numbered 4, 3, 2, 1 from left to right: pin 4, ground, is next to the RJ socket; pin 3 carries the answers; pin 2 the requests; pin 1, at the outer edge, 25 volts. Bottom: a Grove plug with pins 1 black, 2 red, 3 yellow, 4 white, on the board's Grove port: GND, 5 V, the pin that sends, the pin that receives. The black wire runs straight from J4 pin 4 to Grove pin 1. The white wire runs from J4 pin 3 through 1 kilo-ohm to Grove pin 4, crossing the yellow wire without touching it. A 2 kilo-ohm resistor joins the white wire, on the Grove side of its 1 kilo-ohm, to the black wire. The yellow wire runs from J4 pin 2 through 1 kilo-ohm to Grove pin 3. J4 pin 1 gets no wire. The cable is a Grove-to-DuPont cable: its DuPont ends plug onto J4. The red wire is not used; its DuPont end stays off J4, insulated.</desc>
 <rect x="0" y="0" width="680" height="612" fill="#FFFFFF"/>
 <text x="40" y="22" font-size="13" fill="#1A1A1A" text-anchor="start" font-weight="500" dominant-baseline="central">Adapter board in the stove, print side up</text>
 <rect x="40" y="38" width="600" height="124" rx="8" fill="#FFFFFF" stroke="#B4B2A9" stroke-width="1.5"/>
@@ -41,7 +41,7 @@
 <circle cx="470" cy="300" r="5.5" fill="#1A1A1A" stroke="#FFFFFF" stroke-width="1"/>
 <path d="M470 486V452" fill="none" stroke="#77766F" stroke-width="6" stroke-linejoin="round"/><path d="M470 486V452" fill="none" stroke="#D8453A" stroke-width="4" stroke-linejoin="round"/>
 <line x1="461" y1="452" x2="479" y2="452" stroke="#1A1A1A" stroke-width="3"/>
-<text x="470" y="438" font-size="12" fill="#515151" text-anchor="middle" font-weight="400" dominant-baseline="central">cut</text>
+<text x="470" y="438" font-size="12" fill="#515151" text-anchor="middle" font-weight="400" dominant-baseline="central">not used</text>
 <rect x="372" y="486" width="254" height="52" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1"/>
 <text x="360" y="512" font-size="12" fill="#515151" text-anchor="end" font-weight="400" dominant-baseline="central">Grove plug</text>
 <rect x="372" y="546" width="254" height="44" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1"/>
@@ -70,7 +70,7 @@
 <rect x="40" y="285" width="14" height="14" rx="2" fill="#EFC62F" stroke="#77766F" stroke-width="1"/>
 <text x="64" y="292" font-size="12" fill="#515151" text-anchor="start" font-weight="400" dominant-baseline="central">Yellow: requests, board → stove</text>
 <rect x="40" y="311" width="14" height="14" rx="2" fill="#D8453A" stroke="#77766F" stroke-width="1"/>
-<text x="64" y="318" font-size="12" fill="#515151" text-anchor="start" font-weight="400" dominant-baseline="central">Red: 5 V, not used. Cut short, insulate.</text>
+<text x="64" y="318" font-size="12" fill="#515151" text-anchor="start" font-weight="400" dominant-baseline="central">Red: 5 V, not used. Insulate its end.</text>
 <circle cx="47" cy="350" r="5.5" fill="#1A1A1A"/>
 <text x="64" y="350" font-size="12" fill="#515151" text-anchor="start" font-weight="400" dominant-baseline="central">Solder joint</text>
 <path d="M36 380H40A7 7 0 0 1 54 380H58" fill="none" stroke="#77766F" stroke-width="2"/>

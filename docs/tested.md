@@ -1,11 +1,12 @@
 # What is tested
 
-For a maintainer: how each fact is known. Everything here was measured on one stove. The tests to run on yours:
-[Live tests](live-tests.md).
+This page is for a maintainer. It says how each fact is known. Everything here was measured on one stove. See
+[Live tests](live-tests.md) for the tests to run on yours.
 
 ## The stove it was measured on
 
-Compare yours with this list before you trust a register.
+Compare your stove with this list before you trust a register. A register is a numbered memory cell in the
+controller.
 
 | | |
 | --- | --- |
@@ -20,9 +21,12 @@ Compare yours with this list before you trust a register.
 | Adapter board in the stove | label `FSECZ051P0`, print `ECSWMZ051V4`: a THERM. terminal, an RJ socket and a four-pin header, J4 |
 | Ceza Wi-Fi board it had | `ECSWCZ102V3` |
 
-The firmware code (`D002`) says where the controller keeps each value, and the parameters code (`D011`) which
-factory values it holds. A stove that reads the same two codes may keep every value in the same place; with other
-codes, some may sit elsewhere: start read-only and compare each reading with the stove's panel.
+The firmware code (`D002`) says where the controller keeps each value. The parameters code (`D011`) says which
+factory values it holds.
+
+- A stove that reads the same two codes may keep every value in the same place.
+- A stove with other codes may keep some values elsewhere. Start read-only and compare each reading with the
+  stove's panel.
 
 ## On a computer
 
@@ -32,19 +36,25 @@ codes, some may sit elsewhere: start read-only and compare each reading with the
 | The master's pacing, its waiting writes and late answers | unit tests |
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
-| The firmware compiles | a compile of a device file for each board, on one build of this folder; the oldest ESPHome it was compiled with: 2026.11.3; the Atom Lite device file also validated (test 1: valid, compiled). The code you install: compile it first ([Live tests](live-tests.md), test 1) |
+| The firmware compiles | A device file for each board compiled on one build of this folder. The oldest ESPHome it compiled with is 2026.11.3. The Atom Lite device file also validated (test 1: valid, compiled). Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
 
-What each test program covers, and what the tests of the board's loop timing show: [How it works](how-it-works.md#tests).
+See [How it works](how-it-works.md#tests) for what each test program covers and what the tests of the board's loop
+timing show.
 
 ## On a real stove
 
-Every row: the stove's controller firmware `480611_06`, through the three resistors of [Wiring](wiring.md), with
-USB powering the board. Build: "without checks" is a build without the start-type checks of
-[Safety](safety.md#the-start-checks), not in this folder, so it cannot be rebuilt; "with checks" has them.
+Every row used the stove's controller firmware `480611_06`. The board joined the stove through the three resistors
+of [Wiring](wiring.md), and USB powered the board.
+
+The Build column has two kinds of build:
+
+- "Without checks" is a build without the start-type checks. See [Safety](safety.md#the-start-checks) for the
+  checks. That build is not in this folder, so it cannot be rebuilt.
+- "With checks" is a build that has them.
 
 | What | Board, port and build | Result |
 | --- | --- | --- |
-| Reading, stove off | M5Stack Atom Lite on an Atomic PortABC base, Port C; a build with a 20 ms pause between requests and no 50 ms silence before each (`Bus::silent_interval_ms`): the code here paces more slowly, so a minute holds fewer requests | about 530 requests in one minute, none failed |
+| Reading, stove off | M5Stack Atom Lite; an earlier build that sent requests faster than this code, so this code sends fewer in a minute | about 530 requests in one minute, none failed |
 | Reading, stove burning | the same Atom Lite and build | 40 minutes: about 21,500 requests, 4 failed |
 | Target temperature, one degree up and back | the same Atom Lite | the stove accepted both, the read-back confirmed both, the stove's display showed the new value |
 | Start | the same Atom Lite | the stove accepted the command and reached "on"; reading went on meanwhile |
@@ -64,7 +74,7 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 | Read only, stove off (test 3) | the same, with checks and `stove_read_only: "true"` | nothing written at boot; "F000=1 not sent: the board is set to read only" |
 | Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | the same, with checks | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
 | Board power cut, stove off, about 3 min (test 5) | the same, with checks | back on: "Stove connected" on, the clock written, no command |
-| Home Assistant away: the device disabled in Home Assistant for about 3 min, stove off (test 6) | the same, with checks | nothing written |
+| No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | the same, with checks | nothing written |
 | Pellet recipe one step and back, `E617`+`E618` (test 8) | the same, with checks | one write each way, both "confirmed" |
 | Pellet loading and burner cleaning on, then off, stove off (test 13) | the same, with checks | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |
 | Burner cleaning on during pellet loading | the same, with checks | refused, nothing sent |
@@ -84,52 +94,56 @@ USB powering the board. Build: "without checks" is a build without the start-typ
 ## Not tested
 
 - **Writes no entity sends.** The chrono programs (`Z311` to `Z426`), `D004` and the other writable codes of the
-  table are built from recorded frames (of a Ceza Wi-Fi board writing them) and have not run on hardware with this
-  board. Every code an entity writes has run (the rows above), and the clock and the board info.
-- The thermostat's heat, off, target and fan modes: of the thermostat, only its presets ran (test 17).
-- What the input registers `0x006E`, `0x006F` and `0x0072`, logged after a clock write, hold.
-- The live tests no row of this page names ([Live tests](live-tests.md)), and part (f) of test 13 (a run asked
-  for with the stove burning).
+  table are built from recorded frames. A Ceza Wi-Fi board wrote those frames. They have not run on hardware with
+  this board. Every code an entity writes has run (the rows above). So have the clock and the board info.
+- The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17).
+- What the input registers `0x006E`, `0x006F` and `0x0072` hold. They were logged after a clock write.
+- The live tests that no row of this page names. See [Live tests](live-tests.md). Also part (f) of test 13, which
+  asks for a run with the stove burning.
 - "Clear alarm" sending nothing during a motor run.
-- Every start-type command refused for 10 s after a motor-run start went out, also across a link loss; a
-  start-type command refused when the alarm or the stove state is too old (1.5 s,
-  [Safety](safety.md#the-start-checks)); "Eco stop" off and
-  "Room thermostat" off refused like a stove start.
-- "Stove" off and the thermostat's off while the stove does not answer the reads of its readings, and a command the
-  board took just before those reads went unread.
+- Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
+- A start-type command refused when the alarm or the stove state is too old (1.5 s). See
+  [Safety](safety.md#the-start-checks).
+- "Eco stop" off and "Room thermostat" off refused like a stove start.
+- "Stove" off and the thermostat's off while the stove does not answer the reads of its readings. Also a command
+  the board took just before those reads went unread.
 - "Burner cleaning" staying off while a pellet loading "on" of the board waits, and for 5 s after.
 - A motor-run stop asked for while its own start waits and the stove is not off.
 - A pellet loading or burner cleaning "on" with a lost, late or broken answer, or an exception.
 - A whole burn, from the start to the end of the shutdown.
-- The M5Stack Atom Lite on its own Grove port (the pins of `boards/m5stack-atom-lite.yaml`), and the plain ESP32
-  board on a stove.
-- Power from the stove through a step-down converter, and a 3.3 V to 5 V level shifter in place of the resistors.
-- Any other stove, and any stove that heats water. Its codes are in the table, read from a stove with no water
-  circuit.
-- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer, and that a client shows no
+- The M5Stack Atom Lite on its own Grove port (the pins of `boards/m5stack-atom-lite.yaml`).
+- The plain ESP32 board on a stove.
+- Power from the stove through a step-down converter.
+- A 3.3 V to 5 V level shifter in place of the resistors.
+- Any other stove, and any stove that heats water. Its codes are in the table, but they were read from a stove
+  with no water circuit.
+- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer. Also that a client shows no
   light for it.
-- The board's time from `platform: sntp`, as the example gives it: every clock row above ran with Home Assistant's
+- The board's time from `platform: sntp`, as the example gives it. Every clock row above ran with Home Assistant's
   time.
-- Not decoded: the board info state value, the chrono state byte (`01 43 13 02`), the byte after the six chrono
-  records, and the firmware codes `D001`, `D003`, `D010`.
+- Not decoded:
+  - the board info state value;
+  - the chrono state byte (`01 43 13 02`);
+  - the byte after the six chrono records;
+  - the firmware codes `D001`, `D003` and `D010`.
 
 ## Table rows not proven
 
 Every row of the register table was seen changing with its code, or is the one register that fits the code's
 value and limits, except these:
 
-- Fits by value or time, not proven: `C000`, `C007`, `C100`, `D153`, `D161` to `D164`, `D400`, `D409`, `D510`,
+- These fit by value or time, but are not proven: `C000`, `C007`, `C100`, `D153`, `D161` to `D164`, `D400`, `D409`, `D510`,
   `E209`, `H011`, `H031`, `H111`, `H131`, `H211`, `H231`, `H311`, `H331`, `H411`, `H431`, `L111`, `L131`, `L211`,
   `L231`, `L311`, `L331`, `L411`, `L431`, `L511`, `L531`, `L611`, `L631`, `P111`, `P131`, `P211`, `P231`, `P311`,
   `P331`, `P411`, `P431`, `P511`, `P531`, `P611`, `P631`, `P711`, `P731`, `P811`, `P831`.
-- A group of codes fits a group of registers, and the order inside the group is assumed: `C010`, `C030`, `C036`,
+- Each group of codes below fits a group of registers. The order inside the group is assumed: `C010`, `C030`, `C036`,
   `C037`, `D155`, `D156`, `E160`, `E161`, `E201` to `E203`, `E303`, `E304`, `E308`, `E312`, `E324` to `E328`,
   `E333`, `E334`, `E602` to `E604`, `E608`, `E615` to `E618`.
 
 ## Sources
 
-What the docs and comments call "Ceza's tables", "Ceza's manual", "the manual", "the sibling insert's manual" and
-the code names:
+The docs and comments use these names for their sources. They are "Ceza's tables", "Ceza's manual", "the manual",
+"the sibling insert's manual" and the code names.
 
 - Ceza code names: Ceza's own code list, as Ceza's app loads it. Not published as a document.
 - Ceza's manual (also "Ceza's technical manual"): Ceza, "Manuale Tecnico Ceza", product specification
@@ -151,7 +165,7 @@ the code names:
 - The ESPHome Device Builder's login: ESPHome's add-on `DOCS.md` and `config.yaml` (add-on 2026.12.0), and the
   Device Builder's `README.md` and `docs/THREAT_MODEL.md`.
 
-Facts in the other pages taken from these documents:
+These facts in the other pages come from the documents above:
 
 | Fact | Source |
 | --- | --- |
