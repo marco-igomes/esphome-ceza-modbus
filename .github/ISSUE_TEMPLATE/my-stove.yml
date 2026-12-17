@@ -19,9 +19,9 @@ body:
     attributes:
       label: Appliance type
       options:
-        - Pellet stove, air
-        - Fireplace insert, air
-        - Hydro stove (heats water)
+        - Pellet stove, heats the room air
+        - Pellet fireplace insert, heats the room air
+        - Pellet stove or insert that heats water for radiators or floor heating (hydro)
         - Other
     validations:
       required: true
@@ -39,16 +39,65 @@ body:
     id: readings
     attributes:
       label: Readings compared with the stove's panel
-      description: Which readings match the panel, and which do not.
+      description: Fill in the table. Add a row for any reading it does not list.
+      value: |
+        For each reading, write what the stove's own display shows, and what the ESP32 board
+        reports for the same reading (in Home Assistant, the ESPHome web page or another client).
+
+        | Reading                                | Stove's display shows | ESP32 board reports |
+        | -------------------------------------- | --------------------- | ------------------- |
+        | Stove state                            |                       |                     |
+        | Stove alarm code                       |                       |                     |
+        | Room temperature                       |                       |                     |
+        | Target temperature                     |                       |                     |
+        | Power level                            |                       |                     |
+        | Room fan level                         |                       |                     |
+        | Stove mode (manual, automatic, eco)    |                       |                     |
+        | Fumes temperature                      |                       |                     |
+        | Operating hours                        |                       |                     |
+        | Hours since service                    |                       |                     |
+        | Pellet recipe                          |                       |                     |
+        | Combustion air offset                  |                       |                     |
+        | (any other reading your display shows) |                       |                     |
     validations:
       required: true
+  - type: textarea
+    id: log_stove_values
+    attributes:
+      label: Log lines from "Log stove values"
+      description: The board's log lines while the "Log stove values" button runs.
+      render: text
   - type: textarea
     id: commands
     attributes:
       label: Commands tried
-      description: Leave empty if you ran it read only. Otherwise, each command and its "Stove last command result".
+      value: |
+        Leave this empty if you ran the board read only (stove_read_only: "true").
+        Try a command only while you watch the stove. One command at a time, and wait for its result.
+
+        | Command            | Value you sent | "Stove last command result" shows | Stove's display after |
+        | ------------------ | -------------- | --------------------------------- | --------------------- |
+        | Target temperature |                |                                   |                       |
+        | Power level        |                |                                   |                       |
+        | Room fan level     |                |                                   |                       |
+        | Stove on           |                |                                   |                       |
+        | Stove off          |                |                                   |                       |
+        | Clear alarm        |                |                                   |                       |
+        | Eco stop           |                |                                   |                       |
+        | Room thermostat    |                |                                   |                       |
+        | Pellet loading     |                |                                   |                       |
+        | Burner cleaning    |                |                                   |                       |
+        | (any other)        |                |                                   |                       |
   - type: input
     id: esphome_version
     attributes:
       label: ESPHome version
       placeholder: "2026.12.1"
+  - type: textarea
+    id: anything_else
+    attributes:
+      label: Anything else
+      description: >-
+        What else did you notice: a reading that looks wrong, something the board does that the stove's own app
+        or display does differently, a photo of the display. Remove your Wi-Fi name, IP addresses and API key
+        first.

@@ -4,8 +4,12 @@ Thank you for helping. Reports from other stoves are the most useful thing you c
 
 ## Report your stove
 
-Open an issue with the **My stove** form. It asks for the firmware code (`D002`), the appliance type, and the
-readings you compared with the stove's panel. With that, the code can join the list of known firmware codes.
+Open an issue with the [**My stove** form][my-stove-form]. It asks for the firmware code (`D002`), the appliance
+type, and a table of readings, each next to what the stove's display shows. It also asks for the "Log stove values"
+log lines and, if you tried commands, a table of their results. With that, the code can join the list of known
+firmware codes.
+
+[my-stove-form]: https://github.com/marco-igomes/esphome-ceza-modbus/issues/new?template=my-stove.yml
 
 ## Change the code
 
