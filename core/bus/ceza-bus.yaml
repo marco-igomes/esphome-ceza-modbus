@@ -1,11 +1,12 @@
 # The link to the stove: a UART on the board's pins and the Modbus master on it.
 # Requires: substitutions stove_uart_tx_pin and stove_uart_rx_pin, set by the board file
 # Requires: a table file from tables/ in the includes (the stove file lists it), and a Wi-Fi board (wifi_info)
-# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
+# Requires: a time with id ${time_id}, from the device file: any ESPHome time platform with now()
 # https://esphome.io/components/packages/
 
 substitutions:
   ceza_modbus_path: ceza-modbus  # this folder, from the device file's folder
+  time_id: device_time  # the id of the device file's time
   stove_read_only: "true"  # "false": the controls send commands
   send_board_info_to_stove: "false"  # "true": sends the board info to the stove, as a Ceza Wi-Fi board does
 
@@ -96,7 +97,7 @@ interval:
               info.ssid = id(device_text_sensor_board_ssid).state;
               info.signal_dbm = wifi::global_wifi_component->wifi_rssi();
             }
-            const ESPTime now = id(device_time_homeassistant).now();
+            const ESPTime now = id(${time_id}).now();
             if (now.is_valid()) {
               info.local_time = static_cast<uint32_t>(now.timestamp + now.timezone_offset());
             }

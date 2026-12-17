@@ -31,7 +31,7 @@ wifi:
     - script.stop: device_script_show_wifi_connected
     - script.execute: device_script_show_status
 
-# The RGB LED: blinks blue with no Wi-Fi, is blue for 30 s once connected, then blinks yellow while the stove does not answer
+# The RGB LED: blinks blue with no Wi-Fi, blue for 30 s once connected, blinks yellow while the stove does not answer
 # https://esphome.io/components/light/esp32_rmt_led_strip.html
 light:
   - platform: esp32_rmt_led_strip
@@ -84,7 +84,7 @@ script:
             if (!is_stove_connected) {
               id(device_status_led).turn_on().set_effect("Blink yellow").perform();
             } else {
-              id(device_status_led).make_call().set_effect("none").perform();
+              id(device_status_led).turn_on().set_effect("none").perform();
               id(device_script_show_when_connected).execute();
             }
           }
@@ -113,7 +113,6 @@ script:
           blue: 100%
           effect: none
       - delay: 30s
-      - light.turn_on: device_status_led
 
   - id: device_script_turn_off_status_led
     then:

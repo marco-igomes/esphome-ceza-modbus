@@ -69,6 +69,15 @@ the stove's own cable stays whole.
 | M5Stack Atom Lite on an Atomic PortABC base | the same | Port C | G22 | G19 | the same |
 | Plain ESP32 development board | `boards/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | nothing shows on the board |
 
+The LED of the M5Stack Atom Lite:
+
+| The LED | Means |
+| --- | --- |
+| blinks blue | no Wi-Fi; the stove link is not shown |
+| blue, steady | Wi-Fi has just connected, for 30 s; the stove link is not shown |
+| blinks yellow | the stove does not answer |
+| off | Wi-Fi is up and the stove answers. A device file may show something else here |
+
 Every board also has a "Stove connected" entity. Another board is a file of a few lines:
 [Add a board](how-it-works.md#add-a-board).
 

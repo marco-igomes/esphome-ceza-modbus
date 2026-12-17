@@ -1149,8 +1149,8 @@ struct EntityRefresh {
   uint32_t shown_command_result_count = 0;
   uint32_t refreshed_ms = 0;
 
-  // `data_version` is Bus::data_version(), `command_result_count` Stove::command_result_count. True once per
-  // refresh that is due.
+  // True once per refresh that is due. `data_version` is Bus::data_version(), `command_result_count`
+  // Stove::command_result_count.
   bool is_due(uint32_t data_version, uint32_t command_result_count, uint32_t now_ms) {
     const bool has_new_data = data_version != shown_data_version;
     const bool has_new_command_result = command_result_count != shown_command_result_count;

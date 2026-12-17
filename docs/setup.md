@@ -40,14 +40,15 @@ you compared, so it joins `FIRMWARE_CODES` in the table.
 
 ## The board's time
 
-No file of this folder defines the board's time: the device file gives one `time:` entry with
-`id: device_time_homeassistant`. Give it once: ESPHome stops on a second one with the same id.
+No file of this folder defines the board's time: the device file gives one `time:` entry with the id that the
+substitution `time_id` names, `device_time` unless the device file sets `time_id` to its own time's id. Give it
+once: ESPHome stops on a second one with the same id.
 
-- `examples/fireplace.yaml` gives `platform: homeassistant`: the time comes from Home Assistant over the native
-  API.
+- `examples/fireplace.yaml` gives `platform: sntp`: the time comes from internet time servers. With Home Assistant
+  on the native API, `platform: homeassistant` is the commented alternative there.
 - Any ESPHome time platform with `now()` works under that id: see
-  [ESPHome's time platforms](https://esphome.io/components/time/). Without Home Assistant on the native API, use
-  one of them. `platform: sntp` asks internet time servers unless its `servers:` are set.
+  [ESPHome's time platforms](https://esphome.io/components/time/). `platform: sntp` asks internet time servers
+  unless its `servers:` are set.
 - Without a valid time the board sends no clock, and "Current on time" is unknown while the stove is on.
 
 The time zone is the board's:

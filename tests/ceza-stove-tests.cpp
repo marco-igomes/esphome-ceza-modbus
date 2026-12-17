@@ -16,6 +16,7 @@ using test_support::ask_a_start_where_the_alarm_read_is_oldest;
 using test_support::BOARD_BUS_LOOP_INTERVAL_MS;
 using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
 using test_support::CLIENT_COMMAND_AFTER_BUS_LOOP_MS;
+using test_support::INPUT_POLL_HEX;
 using test_support::POLL_ROUND_WAIT_MS;
 using test_support::POWER_BIT;
 using test_support::POWER_REGISTER;
@@ -1584,9 +1585,6 @@ TEST(the_stove_is_turned_off_after_the_input_registers_gave_no_answer_for_longer
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
   CHECK_EQUAL(bench.wire.holding[POWER_REGISTER] & POWER_BIT, 0);
 }
-
-// The frame of the input block's poll.
-static const std::string INPUT_POLL_HEX = "010400000074";
 
 // Sends a clear the stove does not answer: the next request follows a request with no answer.
 static void send_a_clear_that_gets_no_answer(SimulatedBench &bench) {

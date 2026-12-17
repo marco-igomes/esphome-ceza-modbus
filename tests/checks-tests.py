@@ -147,6 +147,86 @@ PLANTED_REFRESH_BREAKS = {
 }
 
 
+# The files of a clean folder for the time id check, by path
+TIME_ID_FILES = {
+    "core/bus/ceza-bus.yaml": "substitutions:\n  time_id: device_time\n",
+    "stoves/stove.yaml": "sensor:\n  - platform: template\n    lambda: 'return id(${time_id}).now().timestamp;'\n",
+    "examples/device.yaml": "packages:\n  stove: !include ../stoves/stove.yaml\ntime:\n  - platform: sntp\n"
+                            "    id: device_time\n  # - platform: homeassistant\n  #   id: device_time\n",
+}
+OWN_TIME_ID = "substitutions:\n  time_id: device_time_homeassistant\npackages:"
+# One planted file per rule of the time id check, by path: each breaks the rule once
+PLANTED_TIME_ID_BREAKS = {
+    "no_default": {"core/bus/ceza-bus.yaml": "substitutions:\n  ceza_modbus_path: ceza-modbus\n"},
+    "lambda_reads_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
+        "${time_id}", "device_time")},
+    "example_time_with_another_id": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
+        "    id: device_time\n", "    id: device_time_sntp\n")},
+    "example_time_id_naming_no_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
+        "packages:", OWN_TIME_ID)},
+    "example_without_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].split("time:")[0]},
+}
+# Planted files the time id check must pass, by path: forms near a rule that break none
+PLANTED_TIME_ID_PASSES = {
+    "example_with_its_own_time_id": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
+        "packages:", OWN_TIME_ID).replace("    id: device_time\n", "    id: device_time_homeassistant\n")},
+    "time_read_in_a_comment": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
+                               + "# id(device_time).now() names no time of its own\n"},
+    "secrets_file_in_examples": {"examples/secrets.example.yaml": "wifi_ssid: your Wi-Fi name\n"},
+}
+
+# The board file with the status LED, and the bus package whose sensor it extends
+STATUS_LED_BOARD = TESTS.parent / "boards" / "m5stack-atom-lite.yaml"
+BUS_PACKAGE = TESTS.parent / "core" / "bus" / "ceza-bus.yaml"
+# One change of the board file per rule of the status LED check, as (old text, new text): each breaks it once
+PLANTED_STATUS_LED_BREAKS = {
+    "boot_priority": ("    - priority: 600", "    - priority: -100"),
+    "boot_runs_another_script": ("        - script.execute: device_script_show_status",
+                                 "        - script.execute: device_script_show_wifi_connected"),
+    "connect_without_wait": ("script.wait:", "script.execute:"),
+    "disconnect_without_stop": ("    - script.stop: device_script_show_wifi_connected\n", ""),
+    "link_change_shows_nothing": ("    on_state:\n      - script.execute: device_script_show_status\n",
+                                  "    on_state: []\n"),
+    "blinks_swapped": ('set_effect("Blink blue")', 'set_effect("Blink yellow")'),
+    "blink_stopped_without_turn_on": ('turn_on().set_effect("none")', 'make_call().set_effect("none")'),
+    "blue_not_steady": ("          blue: 100%\n          effect: none", "          blue: 50%\n          effect: none"),
+    "thirty_seconds_queued": ("    mode: restart", "    mode: queued"),
+    "turn_on_after_the_thirty_seconds": ("      - delay: 30s\n",
+                                         "      - delay: 30s\n      - light.turn_on: device_status_led\n"),
+    "default_script_missing": ("  status_led_when_connected_script: device_script_turn_off_status_led",
+                               "  status_led_when_connected_script: device_script_missing"),
+    "effect_not_of_the_led": ("      - light.turn_off: device_status_led",
+                              '      - light.turn_on:\n          id: device_status_led\n          effect: "Blink grey"'),
+}
+# Changes of the board file the status LED check must pass: forms near a rule that break none
+PLANTED_STATUS_LED_PASSES = {
+    "comment_changed": ("  # Wi-Fi first, then the stove link", "  # Another comment"),
+    "effect_name_in_another_case": ("      - light.turn_off: device_status_led",
+                                    '      - light.turn_on:\n          id: device_status_led\n'
+                                    '          effect: "blink yellow"'),
+}
+
+
+def files_folder(folder: Path, files: dict[str, str]) -> Path:
+    """A folder with each file of `files` at its path."""
+    for relative, text in files.items():
+        (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+        (folder / relative).write_text(text, encoding="utf-8")
+    return folder
+
+
+def status_led_folder(folder: Path, change: tuple[str, str] | None, bus_package: str | None = None) -> Path:
+    """A folder with the board file, changed once when `change` is given, and the bus package."""
+    board = STATUS_LED_BOARD.read_text(encoding="utf-8")
+    if change is not None:
+        old, new = change
+        if board.count(old) != 1:
+            raise AssertionError(f"the board file holds {old!r} {board.count(old)} times, not once")
+        board = board.replace(old, new)
+    bus = BUS_PACKAGE.read_text(encoding="utf-8") if bus_package is None else bus_package
+    return files_folder(folder, {"boards/board.yaml": board, "core/bus/ceza-bus.yaml": bus})
+
+
 def planted_folder(folder: Path, extra_file: str | None, extra_path: str = "examples/device.yaml") -> Path:
     """A folder with a clean stove file, and `extra_file` at `extra_path` when given."""
     (folder / "stoves").mkdir(parents=True)
@@ -250,6 +330,53 @@ class RefreshListCheckTest(CheckTest):
         for name, planted in PLANTED_REFRESH_BREAKS.items():
             with self.subTest(name):
                 self.assertEqual(len(stove_file_problems("check-refresh-list", self.folder(name), planted)), 1)
+
+
+class TimeIdCheckTest(CheckTest):
+    def test_passes_a_clean_folder(self):
+        self.assertEqual(load_check("check-time-id").problems(files_folder(self.folder("clean"), TIME_ID_FILES)), [])
+
+    def test_finds_each_planted_break(self):
+        for name, planted in PLANTED_TIME_ID_BREAKS.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {**TIME_ID_FILES, **planted})
+                self.assertEqual(len(load_check("check-time-id").problems(folder)), 1)
+
+    def test_passes_each_planted_near_miss(self):
+        for name, planted in PLANTED_TIME_ID_PASSES.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {**TIME_ID_FILES, **planted})
+                self.assertEqual(load_check("check-time-id").problems(folder), [])
+
+    def test_stops_without_the_bus_package(self):
+        with self.assertRaises(SystemExit):
+            load_check("check-time-id").problems(self.folder("empty"))
+
+
+class StatusLedCheckTest(CheckTest):
+    def test_passes_the_board_file(self):
+        self.assertEqual(load_check("check-status-led").problems(status_led_folder(self.folder("clean"), None)), [])
+
+    def test_finds_each_planted_break(self):
+        for name, change in PLANTED_STATUS_LED_BREAKS.items():
+            with self.subTest(name):
+                folder = status_led_folder(self.folder(name), change)
+                self.assertEqual(len(load_check("check-status-led").problems(folder)), 1)
+
+    def test_passes_each_planted_near_miss(self):
+        for name, change in PLANTED_STATUS_LED_PASSES.items():
+            with self.subTest(name):
+                folder = status_led_folder(self.folder(name), change)
+                self.assertEqual(load_check("check-status-led").problems(folder), [])
+
+    def test_finds_a_link_sensor_the_bus_package_does_not_have(self):
+        folder = status_led_folder(self.folder("no_sensor"), None, bus_package="binary_sensor:\n")
+        self.assertEqual(len(load_check("check-status-led").problems(folder)), 1)
+
+    def test_skips_a_board_file_without_the_status_led(self):
+        folder = files_folder(self.folder("plain"), {"boards/plain.yaml": "esp32:\n  board: esp32dev\n",
+                                                     "core/bus/ceza-bus.yaml": BUS_PACKAGE.read_text()})
+        self.assertEqual(load_check("check-status-led").problems(folder), [])
 
 
 if __name__ == "__main__":

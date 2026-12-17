@@ -1,7 +1,7 @@
 # An air pellet insert (9 kW, no water circuit) as ESPHome entities for a client on the native API, such as Home
 # Assistant: its readings, its controls and one thermostat.
 # Requires: a board file from boards/ (the device file picks it)
-# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
+# Requires: a time with id ${time_id}, from the device file: any ESPHome time platform with now()
 # https://esphome.io/components/packages/
 
 # The thermostat lists its presets and fan modes by hand (climate, below): change them with these values.
@@ -115,7 +115,7 @@ sensor:
     accuracy_decimals: 2
     update_interval: 15s
     lambda: |-
-      const ESPTime now = id(device_time_homeassistant).now();
+      const ESPTime now = id(${time_id}).now();
       return ceza_modbus::get_current_on_time_hours(now.is_valid() ? static_cast<uint32_t>(now.timestamp) : 0);
 
   # C101: the hours between two services. Below zero once the service is overdue.

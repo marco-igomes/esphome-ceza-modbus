@@ -95,7 +95,8 @@ requests.
   for with the stove burning).
 - "Clear alarm" sending nothing during a motor run.
 - Every start-type command refused for 10 s after a motor-run start went out, also across a link loss; a
-  start-type command refused when the alarm or the stove state was read more than 1.5 s before; "Eco stop" off and
+  start-type command refused when the alarm or the stove state is too old (1.5 s,
+  [Safety](safety.md#the-start-checks)); "Eco stop" off and
   "Room thermostat" off refused like a stove start.
 - "Stove" off and the thermostat's off while the stove does not answer the reads of its readings, and a command the
   board took just before those reads went unread.

@@ -7,6 +7,8 @@
 #include "ceza-stove-climate.h"
 
 using namespace ceza_modbus;
+using test_support::POWER_BIT;
+using test_support::POWER_REGISTER;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 
@@ -56,8 +58,7 @@ TEST(the_action_follows_the_stove_state) {
 
 // THERMOSTAT CHANGE
 
-// The holding registers of F000, F001 (bit 0 of 0x0006), E001, E600 and E601
-constexpr uint16_t POWER_REGISTER = 0x0007;
+// The holding registers of F001 (bit 0 of 0x0006), E001, E600 and E601
 constexpr uint16_t MODE_REGISTER = 0x0006;
 constexpr uint16_t TARGET_REGISTER = 0x0008;
 constexpr uint16_t POWER_LEVEL_REGISTER = 0x0430;
@@ -100,7 +101,7 @@ TEST(heat_with_an_alarm_present_sends_nothing) {
 TEST(target_and_heat_in_one_change_write_the_target_before_the_start) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");
-  bench.wire.holding[POWER_REGISTER] &= static_cast<uint16_t>(~1u);
+  bench.wire.holding[POWER_REGISTER] &= static_cast<uint16_t>(~POWER_BIT);
   bench.run_until_ready();
   ClimateChange change;
   change.is_heat = true;
@@ -150,7 +151,7 @@ TEST(off_is_sent_while_the_input_registers_are_stale_and_a_target_with_it_is_not
   CHECK_TEXT(bench.result(1), "F000=0 confirmed");
   CHECK(first_write_to(bench, POWER_REGISTER) < bench.sent.size());
   CHECK_EQUAL(first_write_to(bench, TARGET_REGISTER), bench.sent.size());
-  CHECK_EQUAL(bench.wire.holding[POWER_REGISTER] & 1u, 0u);
+  CHECK_EQUAL(bench.wire.holding[POWER_REGISTER] & POWER_BIT, 0);
 }
 
 TEST(a_preset_outside_the_stove_limits_sends_no_manual_mode) {
@@ -318,7 +319,7 @@ TEST(a_start_asked_where_the_alarm_read_is_oldest_after_one_thermostat_change_is
           bench.use_wire_speed(stove_delay_ms);
           bench.use_board_loop_timing(test_support::BOARD_BUS_LOOP_INTERVAL_MS, false);
           load(bench, "poll-round-off.txt");
-          bench.wire.holding[POWER_REGISTER] &= static_cast<uint16_t>(~1u);
+          bench.wire.holding[POWER_REGISTER] &= static_cast<uint16_t>(~POWER_BIT);
           bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
           bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
           bench.run_until_ready();

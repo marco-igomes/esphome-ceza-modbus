@@ -136,6 +136,8 @@ constexpr uint16_t LOGIC_STATE_MOTOR_RUN = 10;
 // The F000 register, a holding register, and its power bit.
 constexpr uint16_t POWER_REGISTER = 0x0007;
 constexpr uint16_t POWER_BIT = 1;
+// The frame of the input block's poll.
+inline const std::string INPUT_POLL_HEX = "010400000074";
 
 struct SimulatedStove {
   std::map<uint16_t, uint16_t> holding;

@@ -180,6 +180,8 @@ Copy `boards/esp32-devkit.yaml` and set the board type and the two pins. Pick pi
 - Keep the ESP-IDF framework: it is the only one these files were built with.
 - Anything only that board has (a screen, a power chip, an LED) goes in its board file, or in a file of its own
   beside it.
+- A board file with a light of id `device_status_led` must show Wi-Fi and the stove link as
+  `boards/m5stack-atom-lite.yaml` does: `tests/check-status-led.py` checks it.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
 
 ## Tests

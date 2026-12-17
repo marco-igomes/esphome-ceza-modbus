@@ -1,7 +1,7 @@
 # The stove by Ceza code over the bus package: the get_ and send_ helpers the entities call, each command's
 # result, and the current on time.
 # Requires: core/bus/ceza-bus.yaml, and a table file from tables/ in the includes (the stove file lists it)
-# Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
+# Requires: a time with id ${time_id}, from the device file: any ESPHome time platform with now()
 # https://esphome.io/components/packages/
 
 substitutions:
@@ -70,5 +70,5 @@ interval:
   - interval: 1s
     then:
       - lambda: |-
-          const ESPTime now = id(device_time_homeassistant).now();
+          const ESPTime now = id(${time_id}).now();
           ceza_modbus::update_on_time(now.is_valid() ? static_cast<uint32_t>(now.timestamp) : 0);

@@ -481,6 +481,7 @@ class Bus {
   struct BlockImage {
     std::vector<uint16_t> values;
     bool is_read = false;
+    // When the request of the last good read went out.
     uint32_t read_ms = 0;
     // True from the first good read after the link came up until the link goes down: also while stale.
     bool is_read_since_link_up = false;

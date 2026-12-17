@@ -8,6 +8,7 @@
 
 using namespace ceza_modbus;
 using test_support::from_hex;
+using test_support::INPUT_POLL_HEX;
 using test_support::to_hex;
 using test_support::with_crc;
 
@@ -17,6 +18,28 @@ using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 static void load_stove_off(SimulatedBench &bench) {
   bench.wire.load("poll-round-off.txt");
   bench.wire.load("limits.txt");
+}
+
+// Starts a bench at the wire's speed and the board's loop periods, the stove off and read.
+static void start_at_the_wire_speed(SimulatedBench &bench, uint32_t stove_delay_ms) {
+  bench.use_wire_speed(stove_delay_ms);
+  bench.use_board_loop_timing(test_support::BOARD_BUS_LOOP_INTERVAL_MS, false);
+  load_stove_off(bench);
+  bench.run_until_ready();
+}
+
+// Runs `check` on a bench at the bench's own step, then at the wire's speed and the board's loop periods with each
+// stove delay; each bench starts with the stove off and read.
+static void for_each_bench_timing(const std::function<void(SimulatedBench &)> &check) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  check(bench);
+  for (const uint32_t stove_delay_ms : test_support::STOVE_ANSWER_DELAYS_MS) {
+    SimulatedBench board_bench;
+    start_at_the_wire_speed(board_bench, stove_delay_ms);
+    check(board_bench);
+  }
 }
 
 static BoardInfo example_board_info() {
@@ -50,6 +73,17 @@ struct ClockLog {
 
 // The most steps a test waits for a frame to go out: 10 s of the bench's clock.
 constexpr int FRAME_WAIT_STEPS_MAX = 2000;
+
+// Runs until a frame starting with these bytes has just gone out.
+static void run_until_sent(SimulatedBench &bench, const std::string &prefix_hex) {
+  const size_t sent_before = bench.sent.size();
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && !bench.has_sent(prefix_hex, sent_before); steps++) {
+    bench.step();
+  }
+  CHECK(bench.has_sent(prefix_hex, sent_before));
+  CHECK_TEXT(to_hex(bench.sent.back()).substr(0, prefix_hex.size()), prefix_hex);
+  CHECK_EQUAL(bench.sent_at_ms.back(), bench.now_ms);
+}
 
 // The local time of example_board_info(), as the clock lines show it.
 static const std::string EXAMPLE_LOCAL_TIME = "2026-12-13 02:00:02";
