@@ -1,4 +1,4 @@
-// ESPHome binding of the Ceza Modbus master (ceza-bus.h): one Bus on the board's UART, its log lines, and the
+// ESPHome binding of the Ceza Modbus master: one Bus on the board's UART, its log lines, and the
 // board info in the form the stove takes. One stove per board: bus() and stove() are singletons.
 #pragma once
 
@@ -82,14 +82,14 @@ inline bool is_private_request(const Frame &request) {
 }
 
 // Binds the master to the UART at boot. Exchanges are logged at VERBOSE: a poll with its status, any other with
-// its answer. A private request is logged without its bytes. Each clock write is logged at INFO, or at WARNING
-// when the stove did not take it, then the stove clock registers at INFO.
+// its answer. A private request is logged without its bytes. Each clock write is logged at INFO when the stove
+// confirmed it, else at WARNING, then after a confirmed one the stove clock registers at INFO.
 inline void setup_bus(esphome::uart::UARTComponent *uart, bool read_only, bool sends_board_info) {
   bus().read_only = read_only;
   bus().sends_board_info = sends_board_info;
   bus().transmit = [uart](const Frame &frame) { uart->write_array(frame.data(), frame.size()); };
-  bus().on_clock_result = [](bool is_set, const std::string &text) {
-    if (is_set) {
+  bus().on_clock_result = [](bool is_confirmed, const std::string &text) {
+    if (is_confirmed) {
       ESP_LOGI(BUS_TAG, "%s", text.c_str());
     } else {
       ESP_LOGW(BUS_TAG, "%s", text.c_str());

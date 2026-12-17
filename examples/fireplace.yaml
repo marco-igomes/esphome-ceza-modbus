@@ -1,9 +1,4 @@
-# Example device: an air pellet insert on an M5Stack Atom Lite.
-# A device file picks one stove file and one board file. Another board is another line under packages.
-#
-# To use it: copy this file and secrets.example.yaml (as secrets.yaml) into your ESPHome config folder, copy the
-# ceza-modbus folder beside them, and set ceza_modbus_path to "ceza-modbus" and the three !include paths to
-# ceza-modbus/stoves/... and ceza-modbus/boards/...
+# Example device file: an air pellet insert on an M5Stack Atom Lite. To use it: docs/setup.md.
 
 substitutions:
   name: fireplace

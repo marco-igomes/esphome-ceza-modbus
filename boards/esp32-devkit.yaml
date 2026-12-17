@@ -1,17 +1,14 @@
 # Board: a plain ESP32 development board (ESP32-WROOM-32, such as the ESP32-DevKitC)
 # https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/index.html
-#
 # The stove's wires go to the second UART's default pins: GPIO17 sends, GPIO16 receives.
-#
-# Configures:
-#   esp32          - https://esphome.io/components/esp32.html
-#
+# Requires: core/bus/ceza-bus.yaml (the stove file pulls it in)
 # https://esphome.io/components/packages/
 
 substitutions:
   stove_uart_tx_pin: GPIO17
   stove_uart_rx_pin: GPIO16
 
+# https://esphome.io/components/esp32.html
 esp32:
   board: esp32dev
   framework:

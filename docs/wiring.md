@@ -34,9 +34,8 @@ power  (25 V)      not connected: USB powers the board
 
 - **Three resistors.** 1 kΩ in series on each data wire, and 2 kΩ from the receive pin to ground (two 1 kΩ
   in series also do).
-- **Keep the 1 kΩ on the requests wire.** With the send pin straight on the wire, the stove did not answer
-  in the test. The reason is not known. The stove pulls that wire up to 5 V itself, so the board only has
-  to pull it low.
+- **Keep the 1 kΩ on the requests wire:** the stove pulls that wire up to 5 V itself, so the board only has to
+  pull it low.
 - **Ground is always connected**, also when USB powers the board.
 - **Never connect the 25 V wire to the board.** A board takes 5 V at most.
 - A 3.3 V ↔ 5 V level shifter in place of the resistors should also work. It is not tested.
@@ -63,13 +62,16 @@ the stove's own cable stays whole.
 
 ## The pins of each board
 
-| Board | Port | Sends on (yellow) | Receives on (white) | Ran on a stove |
-| --- | --- | --- | --- | --- |
-| M5Stack Atom Lite | Grove | G26 | G32 | no |
-| M5Stack Atom Lite on an Atomic PortABC base | Port C | G22 | G19 | yes |
-| M5StickC Plus | Grove | G32 | G33 | yes |
-| M5StickC Plus | header at the top | GPIO25, the pin marked G36 | GPIO26 | yes |
-| Plain ESP32 development board | pins | GPIO17 | GPIO16 | no |
+| Board | Board file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
+| --- | --- | --- | --- | --- | --- |
+| M5Stack Atom Lite | `boards/m5stack-atom-lite.yaml` | Grove | G26 | G32 | its LED blinks yellow, with `boards/m5stack-atom-lite-led.yaml` |
+| M5Stack Atom Lite on an Atomic PortABC base | the same | Port C | G22 | G19 | the same |
+| M5StickC Plus | `boards/m5stickc-plus.yaml` | Grove | G32 | G33 | its red LED is lit; its screen stays dark |
+| M5StickC Plus | the same | header at the top | GPIO25, the pin marked G36 | GPIO26 | the same |
+| Plain ESP32 development board | `boards/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | nothing shows on the board |
+
+Every board also has a "Stove connected" entity. Another board is a file of a few lines:
+[Add a board](how-it-works.md#add-a-board).
 
 A board file sets the pins of the first port listed for its board. For another port, set the two pins in
 your device file:

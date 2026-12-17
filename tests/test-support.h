@@ -358,9 +358,10 @@ template<typename StandIn> struct Bench {
   std::vector<Frame> sent;
   // When each of them was sent.
   std::vector<uint32_t> sent_at_ms;
-  // Every command result and the source of its command, in order.
+  // Every command result, the source of its command and its detail for the log, in order.
   std::vector<std::string> results;
   std::vector<std::string> sources;
+  std::vector<std::string> details;
   // Every "taken" line, in order.
   std::vector<std::string> taken_lines;
 
@@ -374,9 +375,11 @@ template<typename StandIn> struct Bench {
       arriving_.push_back({now_ms + answer_delay_ms, wire.answer(request)});
     };
     stove.on_command_taken = [this](const std::string &line) { taken_lines.push_back(line); };
-    stove.on_command_result = [this](const std::string &result, const std::string &source) {
+    stove.on_command_result = [this](const std::string &result, const std::string &source,
+                                     const std::string &detail) {
       results.push_back(result);
       sources.push_back(source);
+      details.push_back(detail);
     };
   }
 
@@ -491,6 +494,7 @@ template<typename StandIn> struct Bench {
   // The result with this index, or "(no result)": a missing result fails the test's check, never crashes it.
   std::string result(size_t index) const { return index < results.size() ? results[index] : "(no result)"; }
   std::string last_result() const { return results.empty() ? "(no result)" : results.back(); }
+  std::string last_detail() const { return details.empty() ? "(no result)" : details.back(); }
 
   // The frames sent from `first_index` on, as hex texts.
   std::vector<std::string> sent_hex(size_t first_index = 0) const {

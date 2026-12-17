@@ -1,5 +1,4 @@
 // Host tests of core/bus/ceza-functions.h: limits (0x41), clear alarm (0x42) and the commands of 0x43.
-// The expected frames were read from the link between a Ceza Wi-Fi board and its stove.
 #include "test-runner.h"
 #include "test-support.h"
 

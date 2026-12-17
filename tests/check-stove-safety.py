@@ -3,7 +3,7 @@
   - a switch without `restore_mode: DISABLED`, or a climate without `restore_mode: NO_RESTORE`, in any YAML of
     the folder: a reboot of the board would send a command
   - a lambda that starts the stove (F000 = 1) other than through send_start, or sends D012 other than through
-    send_clear_alarm_and_start; the code as text or as codes::STOVE_POWER and codes::ALARM
+    send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
   - a lambda that calls a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
     write_chrono_program) or stove().send: each skips every check of the stove
   - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware or a wait or limit
@@ -34,7 +34,7 @@ RESTORE_MODE = re.compile(r"^    restore_mode: (\w+)")
 STOVE_POWER = r"(?:\"F000\"|(?:\w+::)*codes::STOVE_POWER\b)"
 # A start sent as a plain on/off or number command, such as send_on("F000", ...) or send_command("F000", 1, ...)
 PLAIN_START = re.compile(rf"send_on\(\s*{STOVE_POWER}|send_command\(\s*{STOVE_POWER}\s*,(?!\s*0(?:\.0f?)?\s*,)")
-# D012 in any send_ call: only send_clear_alarm_and_start may clear the alarm
+# D012 in any send_ call: only send_clear_alarm may clear the alarm
 ALARM_COMMAND = re.compile(r"send_\w+\(\s*(?:\"D012\"|(?:\w+::)*codes::ALARM\b)")
 # A write of the bus, called on bus() or on a variable that holds it
 BUS_WRITE = re.compile(r"\b(?:write_registers|write_register_bits|clear_alarm|run_motor|write_chrono_program)\s*\(")
@@ -43,8 +43,9 @@ STOVE_SEND = re.compile(r"\bstove\(\)\s*(?:\.|->)\s*send\s*\(")
 BOARD_CHECK_MEMBERS = (
     "is_write_allowed", "read_only", "transmit", "sends_board_info", "answer_timeout_ms", "request_gap_ms",
     "silent_interval_ms", "late_answer_wait_ms", "frame_gap_ms", "poll_interval_ms", "stale_block_ms",
-    "connection_timeout_ms", "command_max_age_ms", "max_waiting_writes", "board_info_interval_ms",
-    "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms", "motor_run_after_stove_start_ms",
+    "input_block_max_age_ms", "connection_timeout_ms", "command_max_age_ms", "max_waiting_writes",
+    "board_info_interval_ms", "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms",
+    "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_state_max_age_ms",
     "feeder_off_before_motor_run_end_ms",
 )
 # One of those members, named in a lambda
@@ -115,7 +116,7 @@ def command_problems(relative: Path, text: str) -> list[str]:
         if PLAIN_START.search(line):
             problems.append(f"{relative}:{number}: F000 = 1 sent other than through send_start")
         if ALARM_COMMAND.search(line):
-            problems.append(f"{relative}:{number}: D012 sent other than through send_clear_alarm_and_start")
+            problems.append(f"{relative}:{number}: D012 sent other than through send_clear_alarm")
         if BUS_WRITE.search(line) or STOVE_SEND.search(line):
             problems.append(f"{relative}:{number}: a lambda writes to the stove past its checks; "
                             "only the send_ helpers may")

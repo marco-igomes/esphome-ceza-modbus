@@ -3,7 +3,7 @@
 Run before publishing: `python3 check-private-data.py`. It reads every file of the folder and checks:
   - an IP address outside the ranges kept for documentation (192.0.2.x, 198.51.100.x, 203.0.113.x)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
-  - an entity id of the house the folder was built in: `custom_` or `esphome_` and a three-digit device number
+  - an entity id with a three-digit device number: custom_NNN or esphome_NNN
   - a Wi-Fi name, password, key, token, PSK or user name written out in a YAML file instead of `!secret`, also as
     a list item; in secrets.example.yaml, a value that is not a placeholder ("your ..." or "replace with ...")
   - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds

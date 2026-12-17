@@ -9,8 +9,6 @@
 
 CXX ?= c++
 PYTHON ?= python3
-# The same include folders and standard as __LOCAL__/tests/esphome/ceza_modbus/test_ceza_modbus.py in the
-# repo this folder was built in: a change here goes there too
 CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
 TABLE ?= ceza-ph2-registers.h
 INCLUDES := -Istubs -I../core/bus -I../core/stove -I../tables -DCEZA_TABLE_HEADER='"$(TABLE)"'

@@ -1,5 +1,4 @@
 // Host tests of core/bus/modbus-rtu.h: checksums, and the frames of functions 0x03, 0x04 and 0x10.
-// The expected frames were read from the link between a Ceza Wi-Fi board and its stove.
 #include "test-runner.h"
 #include "test-support.h"
 

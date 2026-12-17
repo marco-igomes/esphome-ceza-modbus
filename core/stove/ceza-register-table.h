@@ -17,9 +17,9 @@ namespace ceza_modbus {
 
 // Where a code's value is kept.
 enum class ValueLocation : uint8_t {
-  HOLDING,  // holding registers: settings
-  INPUT,    // input registers: readings
-  CHRONO,   // one of the six chrono programs
+  HOLDING_REGISTER,  // holding registers: settings
+  INPUT_REGISTER,    // input registers: readings
+  CHRONO,            // one of the six chrono programs
 };
 
 enum class ValueType : uint8_t {
@@ -39,22 +39,17 @@ enum class WriteMethod : uint8_t {
   NONE,             // read only
   REGISTER,         // function 0x10 on its holding register, or on one bit of it
   CLEAR_ALARM,      // function 0x42
-  PELLET_LOADING,   // function 0x43, group 0x05
-  FUMES_EXTRACTOR,  // function 0x43, group 0x06
+  PELLET_LOADING,   // function 0x43, group 0x05: a run of the pellet feeder
+  BURNER_CLEANING,  // function 0x43, group 0x06: a run of the fumes extractor
   CHRONO,           // function 0x43, group 0x13: the whole program is written
-};
-
-// How sure the row is. Every row was measured on one stove.
-enum class Certainty : uint8_t {
-  CONFIRMED,      // seen changing with the code, or one register only fits its value and limits
-  LIKELY,         // fits by value or time, not proven
-  ORDER_ASSUMED,  // a group of codes fits a group of registers; the order inside the group is assumed
 };
 
 constexpr uint8_t NO_BIT = 0xFF;
 // The most registers one row spans.
 constexpr size_t ROW_REGISTERS_MAX = 8;
 
+// For a CHRONO row, `address` is the program and `count` the byte of its record: read them through
+// chrono_program_index() and chrono_byte_index().
 struct CodeRow {
   const char *code;
   ValueLocation location;
@@ -64,15 +59,32 @@ struct CodeRow {
   uint16_t scale;    // for UNSIGNED and SIGNED, else 0
   ValueType type;
   WriteMethod write;
-  Certainty certainty;
 };
 
-// The rows of one controller family, sorted by code.
+// The rows of one controller family, sorted by code, and the firmware codes (D002) it lists.
 struct CodeTable {
   const char *family;
+  const char *const *firmware_codes;
+  size_t firmware_code_count;
   const CodeRow *rows;
   size_t row_count;
 };
+
+// True when `firmware_code`, as D002 reads, is one the table lists.
+inline bool is_known_firmware(const CodeTable &table, const std::string &firmware_code) {
+  for (size_t index = 0; index < table.firmware_code_count; index++) {
+    if (firmware_code == table.firmware_codes[index]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The chrono program a CHRONO row reads, 0 to 5.
+inline uint16_t chrono_program_index(const CodeRow &row) { return row.address; }
+
+// The byte of its program's record a CHRONO row reads, 1 to 6.
+inline uint8_t chrono_byte_index(const CodeRow &row) { return row.count; }
 
 // The table in use. Defined by the table file the device includes, from tables/.
 inline const CodeTable &code_table();
@@ -96,12 +108,13 @@ inline const CodeRow *find_code(const CodeTable &table, const char *code) {
   return nullptr;
 }
 
-inline bool is_numeric(const CodeRow &row) {
-  return row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED || row.type == ValueType::BIT ||
-         row.type == ValueType::UNSIGNED_32 || row.type == ValueType::QUARTER_HOURS;
-}
-
-constexpr float MINUTES_PER_QUARTER_HOUR = 15.0f;
+constexpr unsigned MINUTES_PER_QUARTER_HOUR = 15;
+constexpr unsigned QUARTER_HOURS_PER_HOUR = 4;
+constexpr long QUARTER_HOURS_PER_DAY = 96;
+// The largest float below 2^32: a larger value would not fit two registers once rounded.
+constexpr float LARGEST_FLOAT_BELOW_2_POW_32 = 4294967040.0f;
+// How far from a whole register value a scaled value may be and still count as whole: float error only.
+constexpr float WHOLE_VALUE_TOLERANCE = 0.01f;
 
 // The fewest decimals that show every step of a scale: 0 for 1, 1 for 2 and 10, 2 for 20.
 inline int decimals_of_scale(uint16_t scale) {
@@ -136,7 +149,7 @@ inline float decode_number(const CodeRow &row, const uint16_t *registers) {
     case ValueType::UNSIGNED_32:
       return static_cast<float>(static_cast<uint32_t>(registers[0]) << 16 | registers[1]);
     case ValueType::QUARTER_HOURS:
-      return static_cast<float>(registers[0]) * MINUTES_PER_QUARTER_HOUR;
+      return static_cast<float>(registers[0] * MINUTES_PER_QUARTER_HOUR);
     default:
       return NAN;
   }
@@ -153,7 +166,8 @@ inline std::string decode_text(const CodeRow &row, const uint16_t *registers) {
     case ValueType::UNSIGNED_32:
       return format_number(decode_number(row, registers), 0);
     case ValueType::QUARTER_HOURS:
-      std::snprintf(text, sizeof(text), "%02u:%02u", registers[0] / 4u, registers[0] % 4u * 15u);
+      std::snprintf(text, sizeof(text), "%02u:%02u", registers[0] / QUARTER_HOURS_PER_HOUR,
+                    registers[0] % QUARTER_HOURS_PER_HOUR * MINUTES_PER_QUARTER_HOUR);
       return text;
     case ValueType::TEXT: {
       std::string characters;
@@ -191,25 +205,35 @@ inline std::string decode_text(const CodeRow &row, const uint16_t *registers) {
 
 // ENCODING
 
-// The registers that hold `value` for a row of whole registers, rounded to the nearest step of its scale.
-// False for a row that is not a number of whole registers, or a value its registers cannot hold.
+// The registers that hold `value` for a row of whole registers. False for a row that is not a number of whole
+// registers, or a value its registers cannot hold: NAN, infinity and a value between two steps of its scale
+// included. A QUARTER_HOURS value is rounded to the nearest quarter hour.
 inline bool encode_number(const CodeRow &row, float value, std::vector<uint16_t> &registers) {
-  if (std::isnan(value)) {
+  if (!std::isfinite(value)) {
     return false;
   }
   registers.clear();
   if (row.type == ValueType::UNSIGNED_32) {
-    if (value < 0.0f || value > 4294967040.0f) {
+    if (value < 0.0f || value > LARGEST_FLOAT_BELOW_2_POW_32) {
       return false;
     }
-    const uint32_t whole = static_cast<uint32_t>(std::llround(value));
+    const long long rounded = std::llround(value);
+    if (std::fabs(value - static_cast<float>(rounded)) > WHOLE_VALUE_TOLERANCE) {
+      return false;
+    }
+    const uint32_t whole = static_cast<uint32_t>(rounded);
     registers.push_back(static_cast<uint16_t>(whole >> 16));
     registers.push_back(static_cast<uint16_t>(whole & 0xFFFF));
     return true;
   }
   if (row.type == ValueType::QUARTER_HOURS) {
-    const long quarter_hours = std::lround(value / MINUTES_PER_QUARTER_HOUR);
-    if (quarter_hours < 0 || quarter_hours > 96) {
+    const float quarter_hours_value = value / static_cast<float>(MINUTES_PER_QUARTER_HOUR);
+    // Checked before rounding: std::lround of a value past a long is undefined
+    if (quarter_hours_value < -1.0f || quarter_hours_value > QUARTER_HOURS_PER_DAY + 1.0f) {
+      return false;
+    }
+    const long quarter_hours = std::lround(quarter_hours_value);
+    if (quarter_hours < 0 || quarter_hours > QUARTER_HOURS_PER_DAY) {
       return false;
     }
     registers.push_back(static_cast<uint16_t>(quarter_hours));
@@ -218,9 +242,17 @@ inline bool encode_number(const CodeRow &row, float value, std::vector<uint16_t>
   if (row.type != ValueType::UNSIGNED && row.type != ValueType::SIGNED) {
     return false;
   }
-  const long raw = std::lround(value * static_cast<float>(row.scale));
+  const float scaled = value * static_cast<float>(row.scale);
   const bool is_signed = row.type == ValueType::SIGNED;
-  if (raw < (is_signed ? -32768 : 0) || raw > (is_signed ? 32767 : 65535)) {
+  const long lowest = is_signed ? INT16_MIN : 0;
+  const long highest = is_signed ? INT16_MAX : UINT16_MAX;
+  // Checked before rounding: std::lround of a value past a long is undefined
+  if (!std::isfinite(scaled) || scaled < lowest - 1.0f || scaled > highest + 1.0f) {
+    return false;
+  }
+  const long raw = std::lround(scaled);
+  // A value between two steps is refused, not rounded: the result would name a value the stove does not hold
+  if (raw < lowest || raw > highest || std::fabs(scaled - static_cast<float>(raw)) > WHOLE_VALUE_TOLERANCE) {
     return false;
   }
   registers.push_back(static_cast<uint16_t>(raw));

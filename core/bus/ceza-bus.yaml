@@ -1,30 +1,13 @@
-# The link to the stove: a UART on the board's pins and the Modbus master on it (ceza-bus.h). It polls the
-# stove's registers and, when asked to, sends the stove the values a Ceza Wi-Fi board sends about itself: IP
-# address, Wi-Fi name, Wi-Fi signal and the clock.
-#
-# Configures:
-#   uart                    - https://esphome.io/components/uart.html
-#   sensor, binary_sensor   - link diagnostics
-#   text_sensor (wifi_info) - https://esphome.io/components/text_sensor/wifi_info.html
-#   interval                - the master's main loop
-#
-# Requires substitutions, set by the board file:
-#   stove_uart_tx_pin   the pin that sends to the stove
-#   stove_uart_rx_pin   the pin that receives from the stove
+# The link to the stove: a UART on the board's pins and the Modbus master on it.
+# Requires: substitutions stove_uart_tx_pin and stove_uart_rx_pin, set by the board file
 # Requires: a table file from tables/ in the includes (the stove file lists it), and a Wi-Fi board (wifi_info)
 # Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
-# Optional substitutions:
-#   ceza_modbus_path        default ceza-modbus: this folder, from the device file's folder
-#   stove_read_only           default 'true': nothing is ever written to the stove, the board only reads.
-#                             'false': the controls send commands. Set it in the device file.
-#   send_board_info_to_stove  default 'false'. 'true': the board's IP address, Wi-Fi name, Wi-Fi signal and the
-#                             clock are sent to the stove, as a Ceza Wi-Fi board does.
 # https://esphome.io/components/packages/
 
 substitutions:
-  ceza_modbus_path: ceza-modbus
-  stove_read_only: 'true'
-  send_board_info_to_stove: 'false'
+  ceza_modbus_path: ceza-modbus  # this folder, from the device file's folder
+  stove_read_only: 'true'  # 'false': the controls send commands
+  send_board_info_to_stove: 'false'  # 'true': sends the board info to the stove, as a Ceza Wi-Fi board does
 
 esphome:
   # The oldest ESPHome these files were built with
@@ -40,6 +23,7 @@ esphome:
         - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, ${send_board_info_to_stove});'
 
 # Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity, 1 stop bit
+# https://esphome.io/components/uart.html
 uart:
   - id: device_uart_stove
     tx_pin: ${stove_uart_tx_pin}
@@ -77,7 +61,7 @@ sensor:
     lambda: 'return ceza_modbus::bus().failed_request_count;'
 
 binary_sensor:
-  # On while the stove answers; off after 10 s without a valid answer
+  # On while the stove answers
   - platform: template
     id: device_binary_sensor_stove_connected
     name: Stove connected

@@ -1,4 +1,4 @@
-// ESPHome binding of the stove (ceza-stove.h): one ceza_modbus::Stove on the board's master, the current on
+// ESPHome binding of the stove: one ceza_modbus::Stove on the board's master, the current on
 // time persisted in NVS, and the helpers the entities call.
 //
 // Naming: get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
@@ -77,8 +77,10 @@ inline void load_on_time() {
 inline void setup_stove(bool allow_unknown_firmware, std::function<void(const std::string &)> publish_result) {
   stove().allow_unknown_firmware = allow_unknown_firmware;
   stove().on_command_taken = [](const std::string &text) { ESP_LOGI(STOVE_TAG, "command %s", text.c_str()); };
-  stove().on_command_result = [publish_result](const std::string &result, const std::string &source) {
-    ESP_LOGI(STOVE_TAG, "command %s (from %s)", result.c_str(), source.c_str());
+  stove().on_command_result = [publish_result](const std::string &result, const std::string &source,
+                                               const std::string &detail) {
+    const std::string shown_detail = detail.empty() ? std::string() : " (" + detail + ")";
+    ESP_LOGI(STOVE_TAG, "command %s%s (from %s)", result.c_str(), shown_detail.c_str(), source.c_str());
     if (publish_result) {
       publish_result(result);
     }
@@ -139,7 +141,7 @@ inline void log_values_page() {
 }
 
 // To call every few milliseconds: ends the commands the stove reported or did not report in time, logs the
-// next page of values, and says when the controller firmware is not one the table was measured on.
+// next page of values, and says when the controller firmware is not one the table lists.
 inline void loop_stove() {
   static int shown_firmware_state = -1;
   stove().loop(esphome::millis());
@@ -147,7 +149,7 @@ inline void loop_stove() {
   if (!stove().has_value(codes::FIRMWARE)) {
     return;
   }
-  const int firmware_state = stove().is_firmware_measured() ? 1 : 0;
+  const int firmware_state = stove().is_firmware_known() ? 1 : 0;
   if (firmware_state != shown_firmware_state) {
     shown_firmware_state = firmware_state;
     if (firmware_state == 0) {
@@ -159,7 +161,7 @@ inline void loop_stove() {
   }
 }
 
-// True when the stove file's entities should update now (EntityRefresh::is_due).
+// True when the stove file's entities should update now.
 inline bool is_refresh_due() {
   static EntityRefresh refresh = {REFRESH_INTERVAL_MS};
   return refresh.is_due(bus().data_version(), stove().command_result_count, esphome::millis());
@@ -167,7 +169,7 @@ inline bool is_refresh_due() {
 
 // ON TIME
 
-// Records the stove turning on or off in the current on time (ceza_modbus::update_on_time), and persists it.
+// Records the stove turning on or off in the current on time, and persists it.
 // `timestamp` is the board's clock as a Unix timestamp, 0 while it is not set.
 inline void update_on_time(uint32_t timestamp) {
   if (update_on_time(on_time(), stove(), esphome::millis(), timestamp)) {
@@ -176,7 +178,7 @@ inline void update_on_time(uint32_t timestamp) {
   }
 }
 
-// The hours of the current on time (OnTime::hours). NAN (unknown) while it runs and the clock is not set.
+// The hours of the current on time. NAN (unknown) while it runs and the clock is not set.
 inline float get_current_on_time_hours(uint32_t timestamp) {
   if (on_time().is_running() && timestamp == 0) {
     return NAN;
@@ -199,7 +201,7 @@ inline float get_number_if_connected(const char *code) {
   return stove().get_number_if_connected(code, esphome::millis());
 }
 
-// The code's value for a text sensor: "unknown" while disconnected or unread (Stove::get_text_if_connected).
+// The code's value for a text sensor: "unknown" while disconnected or unread.
 // `to_string`, when given, converts the code's number.
 inline esphome::optional<std::string> get_text_if_connected(const char *code,
                                                             std::string (*to_string)(int) = nullptr) {
@@ -228,8 +230,8 @@ inline esphome::optional<bool> get_bool(const char *code) {
   return stove().is_on(code);
 }
 
-// The value of the pellet loading (D100) or burner cleaning (D104) switch, as `code` names it
-// (Stove::is_motor_run_shown_on). No value while the logic state (D006) or the feeder bit (D100) is unread.
+// The value of the pellet loading (D100) or burner cleaning (D104) switch, as `code` names it. No value while
+// the logic state (D006) or the feeder bit (D100) is unread.
 inline esphome::optional<bool> get_motor_run_bool(const char *code) {
   if (!stove().is_motor_run_read()) {
     return {};
@@ -256,19 +258,16 @@ inline bool send_command(const char *code, float value, const char *source) {
 inline bool send_on(const char *code, const char *source) { return send_command(code, 1.0f, source); }
 inline bool send_off(const char *code, const char *source) { return send_command(code, 0.0f, source); }
 
-// Sends one value to two settings of adjacent registers in one write (Stove::send_command_pair).
+// Sends one value to two settings of adjacent registers in one write.
 inline bool send_command_pair(const char *first_code, const char *second_code, float value, const char *source) {
   return stove().send_command_pair(first_code, second_code, value, esphome::millis(), source);
 }
 
-// Starts the stove; refused while an alarm is present or unread, or a motor run is on or starting
-// (Stove::send_start).
+// Starts the stove.
 inline bool send_start(const char *source) { return stove().send_start(esphome::millis(), source); }
 
-// Clears the alarm, then starts the stove (Stove::send_clear_alarm_and_start).
-inline bool send_clear_alarm_and_start(const char *source) {
-  return stove().send_clear_alarm_and_start(esphome::millis(), source);
-}
+// Clears the alarm.
+inline bool send_clear_alarm(const char *source) { return stove().send_clear_alarm(esphome::millis(), source); }
 
 // Ends a command that was not sent, such as a preset with no power level, so its result shows.
 inline bool report_not_sent(const char *code, float value, CommandResult result, const char *source) {

@@ -1,18 +1,5 @@
-// The functions a Ceza stove controller adds to Modbus RTU: the limits of its settings (0x41), clear alarm
-// (0x42) and commands (0x43): the pellet feeder run (pellet loading), the fumes extractor run (burner cleaning),
-// the clock write and the chrono programs.
-// Platform-independent C++. Every frame here was read from the link between a Ceza Wi-Fi board and its stove.
-//
-//   0x41  01 41 <first register, 2> <count, 2>     -> 01 41 <byte count> then 5 bytes per register:
-//                                                     minimum (2), maximum (2), step (1)
-//   0x42  01 42                                    -> the same 4 bytes back
-//   0x43  01 43 05 <01 on, 00 off> 00 00 00 00     pellet feeder run (pellet loading)
-//         01 43 06 <01 on, 00 off> 00 00 00 00     fumes extractor run (burner cleaning)
-//         01 43 13 0A <Unix time, 4>               clock write            -> 01 43 13 0A
-//         01 43 13 09 00                           read the six programs  -> 01 43 13 09, six records, one byte
-//         01 43 13 05 <record, 7>                  write one program      -> 01 43 13 05 <index>
-//         01 43 13 02 00                           read one byte, meaning not known
-//   The stove answers a 0x43 request it does not take with the short frame 01 43.
+// The functions a Ceza stove controller adds to Modbus RTU: limits (0x41), clear alarm (0x42) and commands
+// (0x43: motor runs, the clock, the chrono programs). Platform-independent C++.
 #pragma once
 
 #include <array>
@@ -120,8 +107,7 @@ inline bool is_clear_alarm_answer(const Frame &answer, uint8_t address) {
 
 // COMMANDS
 
-// True for any valid answer to a 0x43 request, the short one included. The short answer 01 43 came for a
-// chrono program the stove refused, and for "pellet loading off", which it carried out all the same.
+// True for any valid answer to a 0x43 request, the short one (01 43) included.
 inline bool is_command_answer(const Frame &answer, uint8_t address) {
   return has_valid_crc(answer) && answer[0] == address && answer[1] == functions::COMMAND;
 }
@@ -133,8 +119,7 @@ inline Frame build_motor_request(uint8_t address, uint8_t group, bool is_on) {
   return frame;
 }
 
-// The clock write of `time`, a Unix timestamp shifted to local time, as a Ceza Wi-Fi board sends it. Which clock
-// it sets is not found.
+// The clock write of `time`, a Unix timestamp shifted to local time, as a Ceza Wi-Fi board sends it.
 inline Frame build_set_clock_request(uint8_t address, uint32_t time) {
   Frame frame = {address, functions::COMMAND, command_groups::CLOCK_AND_CHRONO, chrono_operations::SET_CLOCK,
                  static_cast<uint8_t>(time >> 24), static_cast<uint8_t>(time >> 16),
@@ -187,7 +172,7 @@ inline Frame build_read_chrono_state_request(uint8_t address) {
 }
 
 inline bool parse_chrono_answer(const Frame &answer, uint8_t address, ChronoPrograms &programs) {
-  // One byte follows the six records; its meaning is not known.
+  // One byte follows the six records; it is not read.
   const size_t expected_size = CHRONO_ANSWER_HEADER_SIZE + CHRONO_PROGRAM_COUNT * CHRONO_RECORD_SIZE + 1 + CRC_SIZE;
   const bool is_expected = answer.size() == expected_size && is_command_answer(answer, address) &&
                            answer[2] == command_groups::CLOCK_AND_CHRONO &&

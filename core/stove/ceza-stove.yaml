@@ -1,18 +1,11 @@
-# The stove by Ceza code (ceza-stove.h), over the link of core/bus/ceza-bus.yaml: the get_ and send_ helpers
-# the entities of a stove file call, the result of each command, and the current on time.
-#
-# Configures:
-#   sensor, text_sensor, button - command diagnostics
-#
+# The stove by Ceza code over the bus package: the get_ and send_ helpers the entities call, each command's
+# result, and the current on time.
 # Requires: core/bus/ceza-bus.yaml, and a table file from tables/ in the includes (the stove file lists it)
 # Requires: a time with id device_time_homeassistant, from the device file: any ESPHome time platform with now()
-# Optional substitutions:
-#   stove_allow_unknown_firmware  default 'false': every write is refused while the controller's firmware code
-#                                 (D002) is not one the table was measured on. 'true': writes go out anyway.
 # https://esphome.io/components/packages/
 
 substitutions:
-  stove_allow_unknown_firmware: 'false'
+  stove_allow_unknown_firmware: 'false'  # 'true': writes go out whatever firmware code D002 reads
 
 esphome:
   includes:
@@ -32,7 +25,7 @@ esphome:
 #
 
 sensor:
-  # Commands the bus took since boot: each counts, sent or not (Stove::commands_taken_count)
+  # Commands the bus took since boot, sent or not
   - platform: template
     id: device_sensor_stove_command_count
     name: Stove command count

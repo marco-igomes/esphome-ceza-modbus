@@ -48,7 +48,7 @@ TEST(the_action_follows_the_stove_state) {
   const StoveProfile &profile = stove_profile();
   CHECK(to_climate_action(profile.state_igniting) == esphome::climate::CLIMATE_ACTION_HEATING);
   CHECK(to_climate_action(profile.state_on) == esphome::climate::CLIMATE_ACTION_HEATING);
-  CHECK(to_climate_action(profile.state_extinguishing) == esphome::climate::CLIMATE_ACTION_FAN);
+  CHECK(to_climate_action(profile.state_extinguishing) == esphome::climate::CLIMATE_ACTION_COOLING);
   CHECK(to_climate_action(profile.state_off) == esphome::climate::CLIMATE_ACTION_OFF);
   CHECK(to_climate_action(profile.state_failure) == esphome::climate::CLIMATE_ACTION_OFF);
   CHECK(to_climate_action(0) == esphome::climate::CLIMATE_ACTION_OFF);

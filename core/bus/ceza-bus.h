@@ -1,18 +1,5 @@
-// The Modbus master of a Ceza stove controller: one request at a time, paced like a Ceza Wi-Fi board. It polls
-// the controller's register blocks into a register image, reads the limits of its settings, writes settings
-// and reads each one back, and can send the board info a Ceza Wi-Fi board sends about itself (network and
-// clock). Platform-independent C++ with injected timestamps and a transmit callback, so it also builds and runs
-// on a host; ceza-bus-esphome.h binds it to an ESPHome UART.
-//
-// Which registers to poll, and where the board info goes, comes from a BusProfile: one per controller family,
-// defined beside its register table.
-//
-// Order of work: a write, its read-back or a limits request first, then the current poll round, every
-// poll_interval_ms. At link-up the limits are read and the board info is due; each round asks again for one
-// block of limits the stove has not given yet. is_input_poll_next says when the input block's poll goes first.
-//
-// A write ends unsent when it waited longer than command_max_age_ms, when more than max_waiting_writes wait,
-// when the link goes down, or when is_write_allowed says no at its turn. Nothing is sent again by itself.
+// The Modbus master of a Ceza stove controller: polls its register blocks, reads the limits of its settings,
+// writes settings and reads them back, and sends the board info.
 #pragma once
 
 #include <algorithm>
@@ -50,7 +37,7 @@ constexpr uint16_t IP_ADDRESS_REGISTER_COUNT = 2;
 // The holding registers a Ceza Wi-Fi board writes about itself.
 struct BoardInfoRegisters {
   uint16_t state_register;
-  uint16_t state_value;  // as a linked Ceza Wi-Fi board writes it; its meaning is not known
+  uint16_t state_value;  // as a linked Ceza Wi-Fi board writes it
   uint16_t signal_register;  // Wi-Fi signal, dBm
   uint16_t ip_address_register;  // IP_ADDRESS_REGISTER_COUNT registers, the four numbers in order
   uint16_t ssid_register;  // text, zero padded
@@ -158,7 +145,7 @@ class Bus {
   uint32_t late_answer_wait_ms = 200;
   // A 0x43 answer has no size field: it is complete when its checksum fits and no byte came for this long.
   uint32_t frame_gap_ms = 10;
-  // A poll round starts this often. A Ceza Wi-Fi board runs one round after the other, about 0.85 s each.
+  // A poll round starts this often.
   uint32_t poll_interval_ms = 1000;
   // A poll block not read for this long reads nothing until its next good read.
   uint32_t stale_block_ms = 5000;
@@ -238,6 +225,17 @@ class Bus {
   // the register, or its block was not read since the link came up.
   bool read_register_since_link_up(RegisterKind kind, uint16_t address, uint16_t &value) const {
     return read_block_value(kind, address, &BlockImage::is_read_since_link_up, value);
+  }
+
+  // When the poll block that holds a register was last read. False when no poll block holds it, or its block is
+  // unread or stale.
+  bool read_time_ms(RegisterKind kind, uint16_t address, uint32_t &read_ms) const {
+    const size_t index = find_block(kind, address, &BlockImage::is_read);
+    if (index == blocks_.size()) {
+      return false;
+    }
+    read_ms = blocks_[index].read_ms;
+    return true;
   }
 
   // The limits the stove gave for a holding register. False when it gave none yet.
@@ -343,8 +341,8 @@ class Bus {
     return true;
   }
 
-  // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED when
-  // the stove answers, with any 0x43 answer: it answers "pellet loading off" with the short one.
+  // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED on any
+  // valid 0x43 answer.
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done)) {
       return false;
@@ -487,18 +485,27 @@ class Bus {
     bool is_read_since_link_up = false;
   };
 
-  // The register's value from the first poll block that holds it and has `read_flag` set.
-  bool read_block_value(RegisterKind kind, uint16_t address, bool BlockImage::*read_flag, uint16_t &value) const {
+  // The index of the first poll block that holds the register and has `read_flag` set; blocks_.size() for none.
+  size_t find_block(RegisterKind kind, uint16_t address, bool BlockImage::*read_flag) const {
     for (size_t index = 0; index < blocks_.size(); index++) {
       const RegisterBlock &block = profile_.poll_blocks[index];
       const bool is_inside = block.kind == kind && address >= block.first_register &&
                              address < block.first_register + block.count;
       if (is_inside && blocks_[index].*read_flag) {
-        value = blocks_[index].values[address - block.first_register];
-        return true;
+        return index;
       }
     }
-    return false;
+    return blocks_.size();
+  }
+
+  // The register's value from the first poll block that holds it and has `read_flag` set.
+  bool read_block_value(RegisterKind kind, uint16_t address, bool BlockImage::*read_flag, uint16_t &value) const {
+    const size_t index = find_block(kind, address, read_flag);
+    if (index == blocks_.size()) {
+      return false;
+    }
+    value = blocks_[index].values[address - profile_.poll_blocks[index].first_register];
+    return true;
   }
 
   static WriteResult to_write_result(AnswerStatus status) {
@@ -739,7 +746,7 @@ class Bus {
     }
     queue_polls(RegisterKind::HOLDING_REGISTER);
     if (profile_.polls_chrono) {
-      // Read only to pace like a Ceza Wi-Fi board: the state byte's meaning is not known.
+      // Read only to pace like a Ceza Wi-Fi board; the answer is not stored.
       Request state;
       state.frame = build_read_chrono_state_request(profile_.address);
       polls_.push_back(std::move(state));
@@ -918,11 +925,11 @@ class Bus {
     has_sent_board_info_ = true;
     board_info_sent_ms_ = now_ms;
     const BoardInfoRegisters &registers = profile_.board_info;
-    const std::array<uint8_t, 4> &ip = board_info_.ip_address;
-    // Written in order, high byte first; the stove gives them back low byte first (code C203).
+    const std::array<uint8_t, 4> &ip_address = board_info_.ip_address;
+    // Written in order, high byte first.
     queue_plain_write(build_write_request(profile_.address, registers.ip_address_register,
-                                          {static_cast<uint16_t>(ip[0] << 8 | ip[1]),
-                                           static_cast<uint16_t>(ip[2] << 8 | ip[3])}));
+                                          {static_cast<uint16_t>(ip_address[0] << 8 | ip_address[1]),
+                                           static_cast<uint16_t>(ip_address[2] << 8 | ip_address[3])}));
     std::vector<uint16_t> ssid_registers(registers.ssid_register_count, 0);
     for (size_t index = 0; index < board_info_.ssid.size() && index / 2 < ssid_registers.size(); index++) {
       const uint16_t character = static_cast<uint8_t>(board_info_.ssid[index]);

@@ -1,9 +1,4 @@
-// Conversions between a stove's values and an ESPHome climate entity: room fan level, power preset and action;
-// and the commands of one thermostat change. For a stove file that has a climate entity: it lists this header in
-// its own includes.
-//
-// The climate's words: mode heat starts the stove; preset none = automatic, PL<n> = manual at power level n.
-// The fan modes are the room fan's fixed levels as digits; AUTO is its automatic level.
+// Conversions between the stove's values and an ESPHome climate entity, and the commands of one thermostat change.
 #pragma once
 
 #include <optional>
@@ -28,15 +23,14 @@ inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int au
   return level < automatic_level ? level : 0;
 }
 
-// Converts a value of codes::STATE to a climate action. ESPHome has no PREHEATING action, so igniting is
-// HEATING; while extinguishing only the fans run, so it is FAN.
+// Converts a value of codes::STATE to a climate action: igniting and on are HEATING, extinguishing is COOLING.
 inline esphome::climate::ClimateAction to_climate_action(int state) {
   const StoveProfile &profile = stove_profile();
   if (state == profile.state_igniting || state == profile.state_on) {
     return esphome::climate::CLIMATE_ACTION_HEATING;
   }
   if (state == profile.state_extinguishing) {
-    return esphome::climate::CLIMATE_ACTION_FAN;
+    return esphome::climate::CLIMATE_ACTION_COOLING;
   }
   return esphome::climate::CLIMATE_ACTION_OFF;
 }
