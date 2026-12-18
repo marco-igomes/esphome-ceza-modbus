@@ -35,6 +35,7 @@ LIMITS = ("highest_power_level", "room_fan_automatic_level", "target_temperature
 MADE_UP_LIMITS = {"highest_power_level": 3, "room_fan_automatic_level": 4, "target_temperature_min": 10,
                   "target_temperature_max": 30, "steps_min": -5, "steps_max": 5, "service_interval_max_hours": 20000}
 WRONG_VALUE = "nope"
+SWITCH_KEYS = ("stove", "eco_stop", "room_thermostat", "pellet_loading", "burner_cleaning")
 
 
 class CannotRun(Exception):
@@ -222,6 +223,13 @@ def run_cases(run: Run, compile_too: bool):
         run.check_refused(f"switch refuses {key}",
                           device_file(shipped, f"case-switch-{key.replace('_', '-')}", extra=switch),
                           f"a stove switch sends no command at boot: remove {key}")
+
+    # Every stove switch refuses `inverted:`, true or false
+    for key, value in [(key, "true") for key in SWITCH_KEYS] + [("stove", "false")]:
+        switch = f"switch:\n  - platform: ceza_modbus\n    {key}:\n      inverted: {value}\n"
+        run.check_refused(f"switch {key} refuses inverted: {value}",
+                          device_file(shipped, f"case-inv-{key.replace('_', '-')}-{value}", extra=switch),
+                          "Inverted is not supported for this platform!", is_one_message=True)
 
     # The default family's table file gone: stops at load, naming the file
     code, output = run.esphome_run("config", str(device_file(no_default_table, "case-no-default")))

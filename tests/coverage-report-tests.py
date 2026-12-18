@@ -113,6 +113,16 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn(f"EXCLUSION NOT NEEDED: {HEADER_NAME}:2 `x`: both sides taken", output)
         self.assertIn(f"{HEADER_NAME:<28}      4      4   100.00         2      2    100.00", output)
 
+    def test_fails_on_an_excluded_condition_whose_true_side_is_never_taken(self):
+        for branch in ((0, 1), (0, 0)):
+            with self.subTest(branch):
+                exports = self.exports({2: 1, 3: 0, 5: 1, 6: 1}, branch, {}, (0, 0))
+                code, output = self.run_report(exports, f"{HEADER_NAME}:2 `x` a reason\n")
+                self.assertEqual(code, 1, output)
+                self.assertIn(f"EXCLUSION WRONG SIDE: {HEADER_NAME}:2 `x`: true side never taken, only a false side "
+                              "never taken may be left out", output)
+                self.assertIn("Excluded: 0\n", output)
+
     def test_fails_on_an_excluded_condition_its_line_no_longer_holds(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 0), {}, (0, 0))
         for exclusions, problem in ((f"{HEADER_NAME}:3 `x` a reason\n", f"{HEADER_NAME}:3 does not hold `x` once"),

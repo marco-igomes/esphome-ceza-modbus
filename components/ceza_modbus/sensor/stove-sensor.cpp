@@ -4,7 +4,7 @@
 
 namespace ceza_modbus {
 
-// D154 is in cubic feet per minute; the sensor shows cubic metres per hour.
+// Reads D154 as cubic feet per minute and shows cubic metres per hour.
 constexpr float CUBIC_METRES_PER_HOUR_IN_A_CUBIC_FOOT_PER_MINUTE = 1.699f;
 
 float StoveSensor::read_value() {
@@ -12,7 +12,7 @@ float StoveSensor::read_value() {
     case SensorReading::CODE:
       return this->code_ == nullptr ? NAN : get_number_if_connected(this->code_);
     case SensorReading::CURRENT_ON_TIME:
-      return get_current_on_time_hours(this->hub_->read_timestamp());
+      return is_connected() ? get_current_on_time_hours(this->hub_->read_timestamp()) : NAN;
     case SensorReading::HOURS_UNTIL_SERVICE: {
       const float interval_hours = get_number_if_connected("C101");
       return interval_hours - get_number_if_connected("D005");

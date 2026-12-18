@@ -57,7 +57,10 @@ CONFIG_SCHEMA = cv.Schema(
                 with_defaults(entity_defaults(row)),
                 no_boot_state,
                 switch.switch_schema(
-                    StoveSwitch, default_restore_mode=DEFAULT_RESTORE_MODE, **schema_options(row, SCHEMA_KEYS)
+                    StoveSwitch,
+                    block_inverted=True,
+                    default_restore_mode=DEFAULT_RESTORE_MODE,
+                    **schema_options(row, SCHEMA_KEYS),
                 ).extend(cv.COMPONENT_SCHEMA),
             )
             for key, row in SWITCHES.items()

@@ -7,9 +7,10 @@ line is run when any program ran it, and a branch side is taken when any program
   - a branch is one condition (an `if`, each side of `&&` and `||`, a `?:`, a loop test, each `case` of a
     switch); it has two sides, true and false, and each side counts on its own
   - a line with no code (blank, or only a comment) is left out
-  - each line of the exclusions file, <header>:<line> `<condition>` <reason>, leaves the two sides of that
-    condition out of the totals; they are printed apart. `#` starts a comment line. The report fails when the
-    line no longer holds the condition's text once, when no branch starts there, or when both its sides were taken
+  - each line of the exclusions file, <header>:<line> `<condition>` <reason>, leaves the two sides of a
+    condition that is never false out of the totals; they are printed apart. `#` starts a comment line. The report
+    fails when the line no longer holds the condition's text once, when no branch starts there, when both its sides
+    were taken, or when its true side was never taken
   - a header of the folder that no program includes is named at the end and not counted
 
 Usage: coverage-report.py --folder <component folder> [--exclusions <file>] [--min-lines <percent>]
@@ -91,7 +92,8 @@ def read_exclusions(path: Path | None, headers: dict[str, Path]) -> dict[tuple[s
 def place_exclusions(exclusions: dict[tuple[str, int, str], str], source: dict[str, list[str]],
                      branches: dict[tuple, list[bool]]) -> tuple[dict[tuple[str, int, int], str], list[str]]:
     """Each exclusion's branch as {(header name, line, column): its line for the report}, and a line for each
-    exclusion out of place: its text not once on its line, no branch where it starts, or both sides taken."""
+    exclusion out of place: its text not once on its line, no branch where it starts, both sides taken, or its true
+    side never taken."""
     placed, problems = {}, []
     for (header, line, condition), reason in sorted(exclusions.items()):
         lines = source[header]
@@ -104,12 +106,15 @@ def place_exclusions(exclusions: dict[tuple[str, int, str], str], source: dict[s
         if not sides:
             problems.append(f"EXCLUSION MOVED: {header}:{line}:{column} `{condition}` is not a branch")
             continue
-        never_taken = [side for side, taken in zip(("true", "false"), sides[0]) if not taken]
-        if not never_taken:
+        true_taken, false_taken = sides[0]
+        if true_taken and false_taken:
             problems.append(f"EXCLUSION NOT NEEDED: {header}:{line} `{condition}`: both sides taken")
             continue
-        placed[(header, line, column)] = (f"  {header}:{line}:{column} `{condition}` "
-                                          f"({' and '.join(never_taken)} side never taken) {reason}")
+        if not true_taken:
+            problems.append(f"EXCLUSION WRONG SIDE: {header}:{line} `{condition}`: true side never taken, "
+                            "only a false side never taken may be left out")
+            continue
+        placed[(header, line, column)] = f"  {header}:{line}:{column} `{condition}` (false side never taken) {reason}"
     return placed, problems
 
 

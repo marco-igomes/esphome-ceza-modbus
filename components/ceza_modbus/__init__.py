@@ -16,7 +16,7 @@ from .stove_types import DEFAULT_STOVE_TYPE, STOVE_TYPES
 
 DOMAIN = "ceza_modbus"
 DEPENDENCIES = ["uart", "time", "wifi"]
-# Every header of the folder but the other families' table files is compiled, the entity classes too
+# Every entity domain of the component; a platform folder's classes compile only when a device file uses it
 AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "climate"]
 # One stove per board
 MULTI_CONF = False

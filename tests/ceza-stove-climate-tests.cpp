@@ -440,6 +440,10 @@ TEST(a_state_that_differs_in_one_shown_property_is_not_the_same) {
   shown.action = esphome::climate::CLIMATE_ACTION_HEATING;
   CHECK(shown == shown);
   const std::function<void(ClimateState &)> changes[] = {
+      [](ClimateState &state) { state.is_heat = false; },
+      [](ClimateState &state) { state.is_heat.reset(); },
+      [](ClimateState &state) { state.target_temperature = 22.0f; },
+      [](ClimateState &state) { state.target_temperature.reset(); },
       [](ClimateState &state) { state.current_temperature = 22.0f; },
       [](ClimateState &state) { state.current_temperature = NAN; },
       [](ClimateState &state) { state.is_fan_auto = true; },
@@ -456,6 +460,14 @@ TEST(a_state_that_differs_in_one_shown_property_is_not_the_same) {
   }
 }
 
+TEST(an_unread_mode_and_a_mode_read_as_off_are_not_the_same) {
+  const ClimateState unread;
+  ClimateState off;
+  off.is_heat = false;
+  CHECK(!(unread == off));
+  CHECK(!(off == unread));
+}
+
 TEST(manual_with_the_power_level_unread_shows_no_preset) {
   SimulatedBench bench;
   read_stove(bench, true, false, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
@@ -470,6 +482,21 @@ TEST(manual_with_the_power_level_unread_shows_no_preset) {
   CHECK(!state.is_preset_none);
   CHECK(!state.custom_preset.has_value());
   CHECK(state.is_heat == std::optional<bool>(true));
+}
+
+TEST(the_mode_unread_with_the_power_level_read_shows_no_preset) {
+  SimulatedBench bench;
+  read_stove(bench, true, false, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
+  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).custom_preset ==
+        std::optional<std::string>("PL3"));
+  // Without 0x0006 the stand-in answers the block of F001 with an exception; E600 stays read
+  bench.wire.holding.erase(MODE_REGISTER);
+  bench.run(bench.bus.stale_block_ms + test_support::POLL_ROUND_WAIT_MS);
+  CHECK(!bench.stove.has_value(codes::MODE));
+  CHECK(bench.stove.has_value(codes::POWER_LEVEL));
+  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  CHECK(!state.is_preset_none);
+  CHECK(!state.custom_preset.has_value());
 }
 
 // THE AGE OF THE ALARM READ AT THE WIRE'S SPEED
