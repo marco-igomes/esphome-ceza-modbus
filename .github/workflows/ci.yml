@@ -20,6 +20,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  ESPHOME_CURRENT: "2026.12.1"
+
 jobs:
   host-tests:
     name: Host tests and checks (${{ matrix.cxx }})
@@ -73,3 +76,7 @@ jobs:
           restore-keys: esphome-${{ matrix.esphome }}-${{ matrix.example }}-
       - name: Compile
         run: esphome compile examples/${{ matrix.example }}.yaml
+      # Once per version; the build with the test table compiles on the current version only
+      - name: Config tests
+        if: matrix.example == 'esp32-devkit'
+        run: make -C tests config-tests COMPILE=${{ matrix.esphome == env.ESPHOME_CURRENT && '1' || '' }}

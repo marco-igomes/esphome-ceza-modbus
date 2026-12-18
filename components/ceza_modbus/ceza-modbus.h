@@ -6,7 +6,8 @@
 #include <vector>
 
 #include "ceza-bus-esphome.h"
-#include "ceza-ph2-registers.h"
+#include "esphome/core/defines.h"
+#include CEZA_TABLE_HEADER
 #include "ceza-stove-esphome.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"

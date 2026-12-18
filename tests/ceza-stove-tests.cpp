@@ -4263,6 +4263,46 @@ TEST(the_on_time_records_nothing_while_the_stove_does_not_answer_or_its_state_is
   CHECK(!on_time.is_running());
 }
 
+// The hub's on time loop period, and how late its one held run comes.
+constexpr uint32_t ON_TIME_LOOP_INTERVAL_MS = 1000;
+constexpr uint32_t ON_TIME_LOOP_HELD_MS = 3000;
+// The board's clock at the bench's 0 ms, as a Unix timestamp.
+constexpr uint32_t BENCH_CLOCK_START = 1700000000;
+
+TEST(the_on_time_at_the_hub_loop_period_records_each_change_once_also_after_a_held_loop) {
+  SimulatedBench bench;
+  OnTime on_time;
+  start(bench, "poll-round-off.txt");
+  bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
+  const auto timestamp = [&bench]() { return BENCH_CLOCK_START + bench.now_ms / 1000; };
+  uint32_t next_run_ms = bench.now_ms;
+  uint32_t held_run_timestamp = 0;
+  int changes = 0;
+  // The stove lights at 2 s; the on time loop runs every second, the run after 1.5 s held 3 s late
+  for (uint32_t elapsed_ms = 0; elapsed_ms < 10000; elapsed_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
+    if (elapsed_ms == 2000) {
+      bench.wire.input[STATE_REGISTER] = static_cast<uint16_t>(stove_profile().state_on);
+    }
+    bench.step();
+    if (bench.now_ms < next_run_ms) {
+      continue;
+    }
+    const bool is_held_run = held_run_timestamp == 0 && elapsed_ms >= 1500;
+    if (is_held_run && bench.now_ms < next_run_ms + ON_TIME_LOOP_HELD_MS) {
+      continue;
+    }
+    if (is_held_run) {
+      held_run_timestamp = timestamp();
+    }
+    changes += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
+    next_run_ms = bench.now_ms + ON_TIME_LOOP_INTERVAL_MS;
+  }
+  CHECK_EQUAL(changes, 1);
+  CHECK(on_time.is_running());
+  // The held run is the first to see the stove burn: the run starts at its time
+  CHECK_EQUAL(on_time.started_at, held_run_timestamp);
+}
+
 // REFRESH
 
 TEST(the_entities_refresh_at_once_after_a_command_result) {
@@ -4279,4 +4319,86 @@ TEST(the_entities_refresh_for_new_values_at_most_once_per_interval) {
   CHECK(!refresh.is_due(2, 0, 5999));
   CHECK(refresh.is_due(2, 0, 6000));
   CHECK(!refresh.is_due(2, 0, 9000));
+}
+
+// The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held run comes.
+constexpr uint32_t REFRESH_LOOP_INTERVAL_MS = 20;
+constexpr uint32_t REFRESH_INTERVAL_MS = 1000;
+constexpr uint32_t REFRESH_LOOP_HELD_MS = 700;
+// How often the stand-in values change: every bus round.
+constexpr uint32_t DATA_CHANGE_MS = 50;
+
+TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
+  // Each start offset ESPHome may give the loop: below half its period
+  for (uint32_t offset_ms = 0; offset_ms < REFRESH_LOOP_INTERVAL_MS / 2; offset_ms += 5) {
+    EntityRefresh refresh = {REFRESH_INTERVAL_MS};
+    uint32_t now_ms = 5000 + offset_ms;
+    uint32_t command_result_count = 0;
+    std::vector<uint32_t> refreshed_ms;
+    uint32_t held_run_ms = 0;
+    for (int run = 0; run < 300; run++) {
+      const bool is_held_run = run == 100;
+      now_ms += REFRESH_LOOP_INTERVAL_MS + (is_held_run ? REFRESH_LOOP_HELD_MS : 0);
+      if (is_held_run) {
+        held_run_ms = now_ms;
+        // A command ended while the loop was held
+        command_result_count++;
+      }
+      if (refresh.is_due(now_ms / DATA_CHANGE_MS, command_result_count, now_ms)) {
+        refreshed_ms.push_back(now_ms);
+      }
+    }
+    // The held run refreshes for the command result it finds
+    CHECK(std::find(refreshed_ms.begin(), refreshed_ms.end(), held_run_ms) != refreshed_ms.end());
+    for (size_t index = 1; index < refreshed_ms.size(); index++) {
+      const uint32_t gap_ms = refreshed_ms[index] - refreshed_ms[index - 1];
+      const bool is_command_refresh = refreshed_ms[index] == held_run_ms;
+      const bool spans_the_hold = refreshed_ms[index - 1] < held_run_ms && refreshed_ms[index] >= held_run_ms;
+      // New values alone refresh once per interval, at the first run after it
+      CHECK(is_command_refresh || gap_ms >= REFRESH_INTERVAL_MS);
+      CHECK(spans_the_hold || gap_ms < REFRESH_INTERVAL_MS + REFRESH_LOOP_INTERVAL_MS);
+    }
+    CHECK(refreshed_ms.size() >= 5u);
+  }
+}
+
+// The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held run comes.
+constexpr uint32_t REFRESH_LOOP_INTERVAL_MS = 20;
+constexpr uint32_t REFRESH_INTERVAL_MS = 1000;
+constexpr uint32_t REFRESH_LOOP_HELD_MS = 700;
+// How often the stand-in values change: every bus round.
+constexpr uint32_t DATA_CHANGE_MS = 50;
+
+TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
+  // Each start offset ESPHome may give the loop: below half its period
+  for (uint32_t offset_ms = 0; offset_ms < REFRESH_LOOP_INTERVAL_MS / 2; offset_ms += 5) {
+    EntityRefresh refresh = {REFRESH_INTERVAL_MS};
+    uint32_t now_ms = 5000 + offset_ms;
+    uint32_t command_result_count = 0;
+    std::vector<uint32_t> refreshed_ms;
+    uint32_t held_run_ms = 0;
+    for (int run = 0; run < 300; run++) {
+      const bool is_held_run = run == 100;
+      now_ms += REFRESH_LOOP_INTERVAL_MS + (is_held_run ? REFRESH_LOOP_HELD_MS : 0);
+      if (is_held_run) {
+        held_run_ms = now_ms;
+        // A command ended while the loop was held
+        command_result_count++;
+      }
+      if (refresh.is_due(now_ms / DATA_CHANGE_MS, command_result_count, now_ms)) {
+        refreshed_ms.push_back(now_ms);
+      }
+    }
+    // The held run refreshes for the command result it finds
+    CHECK(std::find(refreshed_ms.begin(), refreshed_ms.end(), held_run_ms) != refreshed_ms.end());
+    for (size_t index = 1; index < refreshed_ms.size(); index++) {
+      const uint32_t gap_ms = refreshed_ms[index] - refreshed_ms[index - 1];
+      const bool is_command_refresh = refreshed_ms[index] == held_run_ms;
+      const bool spans_the_hold = refreshed_ms[index - 1] < held_run_ms && refreshed_ms[index] >= held_run_ms;
+      // New values alone refresh once per interval, at the first run after it
+      CHECK(is_command_refresh || gap_ms >= REFRESH_INTERVAL_MS);
+      CHECK(spans_the_hold || gap_ms < REFRESH_INTERVAL_MS + REFRESH_LOOP_INTERVAL_MS);
+    }
+    CHECK(refreshed_ms.size() >= 5u);
+  }
 }

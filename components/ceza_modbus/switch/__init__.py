@@ -3,7 +3,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import switch
-from esphome.const import CONF_RESTORE_MODE
+from esphome.const import CONF_INITIAL_STATE, CONF_RESTORE_MODE, CONF_RESTORE_STATE
 
 from .. import CONF_CEZA_MODBUS_ID, CezaModbus, ceza_modbus_ns, entity_defaults, schema_options, with_defaults
 
@@ -36,12 +36,16 @@ SWITCHES = {
 }
 
 
-def no_restore_mode(value):
-    """Refuses `restore_mode`: a stove switch sends no command at boot."""
-    if isinstance(value, dict) and CONF_RESTORE_MODE in value:
-        raise cv.Invalid(
-            "a stove switch sends no command at boot: remove restore_mode", path=[CONF_RESTORE_MODE]
-        )
+# The keys of ESPHome's switch schema that set a state at boot
+BOOT_STATE_KEYS = (CONF_RESTORE_MODE, CONF_INITIAL_STATE, CONF_RESTORE_STATE)
+
+
+def no_boot_state(value):
+    """Refuses each key that sets a state at boot: a stove switch sends no command at boot."""
+    if isinstance(value, dict):
+        for key in BOOT_STATE_KEYS:
+            if key in value:
+                raise cv.Invalid(f"a stove switch sends no command at boot: remove {key}", path=[key])
     return value
 
 
@@ -51,7 +55,7 @@ CONFIG_SCHEMA = cv.Schema(
         **{
             cv.Optional(key): cv.All(
                 with_defaults(entity_defaults(row)),
-                no_restore_mode,
+                no_boot_state,
                 switch.switch_schema(
                     StoveSwitch, default_restore_mode=DEFAULT_RESTORE_MODE, **schema_options(row, SCHEMA_KEYS)
                 ).extend(cv.COMPONENT_SCHEMA),

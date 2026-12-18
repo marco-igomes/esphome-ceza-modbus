@@ -129,6 +129,7 @@ SETUP_STOVE_LINE = "  setup_stove(this->allow_unknown_firmware_, publish_result)
 STOVE_START_LINE = "    send_start(this->source_);\n"
 TEXT_SENSOR_BASES = "public esphome::PollingComponent,\n                        public RefreshedEntity {"
 SWITCH_SETUP = "  void setup() override {}\n"
+BOOT_STATE_KEYS_LINE = "BOOT_STATE_KEYS = (CONF_RESTORE_MODE, CONF_INITIAL_STATE, CONF_RESTORE_STATE)"
 PELLET_LOADING_ROW = '"name": "Pellet loading", "code": "D100", "icon": "mdi:grain", "entity_category": "config",'
 
 
@@ -156,7 +157,11 @@ PLANTED_COMPONENT_BREAKS = {
                                    "public esphome::PollingComponent {"),
     "stove_switch_on_without_send_start": ("switch/stove-switch.cpp", STOVE_START_LINE,
                                            "    send_on(this->code_, this->source_);\n"),
-    "switch_restore_mode_not_refused": ("switch/__init__.py", "                no_restore_mode,\n", ""),
+    "switch_boot_state_not_refused": ("switch/__init__.py", "                no_boot_state,\n", ""),
+    "switch_initial_state_not_refused": ("switch/__init__.py", BOOT_STATE_KEYS_LINE,
+                                         BOOT_STATE_KEYS_LINE.replace(" CONF_INITIAL_STATE,", "")),
+    "switch_restore_state_not_refused": ("switch/__init__.py", BOOT_STATE_KEYS_LINE,
+                                         BOOT_STATE_KEYS_LINE.replace(", CONF_RESTORE_STATE", "")),
     "switch_restores_by_default": ("switch/__init__.py", 'DEFAULT_RESTORE_MODE = "DISABLED"',
                                    'DEFAULT_RESTORE_MODE = "RESTORE_DEFAULT_OFF"'),
     "pellet_loading_without_config": ("switch/__init__.py", PELLET_LOADING_ROW, PELLET_LOADING_ROW.replace(

@@ -3,6 +3,8 @@
 The hub's options, and the helpers the entity platforms share. Each platform file lists its entity keys.
 """
 
+from pathlib import Path
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
@@ -10,12 +12,26 @@ from esphome.components import time as time_, uart
 from esphome.const import CONF_ID, CONF_NAME, CONF_RX_BUFFER_SIZE, CONF_TIME_ID, CONF_UART_ID
 from esphome.core import CORE
 
+from .stove_types import DEFAULT_STOVE_TYPE, STOVE_TYPES
+
 DOMAIN = "ceza_modbus"
 DEPENDENCIES = ["uart", "time", "wifi"]
-# Every header of the folder is compiled, the entity classes too
+# Every header of the folder but the other families' table files is compiled, the entity classes too
 AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "climate"]
 # One stove per board
 MULTI_CONF = False
+
+# Each table file of the folder, by its controller family: ceza-<family>-registers.h
+CONTROLLER_FAMILIES = {
+    path.name.removeprefix("ceza-").removesuffix("-registers.h"): path.name
+    for path in sorted(Path(__file__).parent.glob("ceza-*-registers.h"))
+}
+DEFAULT_CONTROLLER_FAMILY = "ph2"
+
+if DEFAULT_CONTROLLER_FAMILY not in CONTROLLER_FAMILIES:
+    raise ValueError(f"{DOMAIN}: no table file ceza-{DEFAULT_CONTROLLER_FAMILY}-registers.h in its folder")
+if DEFAULT_STOVE_TYPE not in STOVE_TYPES:
+    raise ValueError(f"{DOMAIN}: no kind of stove {DEFAULT_STOVE_TYPE} in STOVE_TYPES")
 
 CONF_CEZA_MODBUS_ID = "ceza_modbus_id"
 CONF_READ_ONLY = "read_only"
@@ -28,6 +44,8 @@ CONF_TARGET_TEMPERATURE_MAX = "target_temperature_max"
 CONF_STEPS_MIN = "steps_min"
 CONF_STEPS_MAX = "steps_max"
 CONF_SERVICE_INTERVAL_MAX_HOURS = "service_interval_max_hours"
+CONF_CONTROLLER_FAMILY = "controller_family"
+CONF_STOVE_TYPE = "stove_type"
 
 # The stove's line: Modbus RTU at 19200 baud, 8 data bits, no parity, 1 stop bit
 STOVE_BAUD_RATE = 19200
@@ -49,7 +67,28 @@ def _min_below_max(min_key, max_key):
     return validator
 
 
+def _choice(key, choices, default):
+    """The schema of a key that picks one of `choices`: empty while there is one to pick from."""
+    if len(choices) < 2:
+        return {}
+    return {cv.Optional(key, default=default): cv.one_of(*choices, lower=True)}
+
+
+_STOVE_TYPE_SCHEMA = _choice(CONF_STOVE_TYPE, STOVE_TYPES, DEFAULT_STOVE_TYPE)
+
+
+def _stove_type_limits(config):
+    """Gives each limit the device file leaves out the default of its kind of stove."""
+    if not isinstance(config, dict):
+        return config
+    stove_type = DEFAULT_STOVE_TYPE
+    if _STOVE_TYPE_SCHEMA:
+        stove_type = cv.Schema(_STOVE_TYPE_SCHEMA, extra=cv.ALLOW_EXTRA)(config)[CONF_STOVE_TYPE]
+    return with_defaults(STOVE_TYPES[stove_type])(config)
+
+
 CONFIG_SCHEMA = cv.All(
+    _stove_type_limits,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(CezaModbus),
@@ -58,18 +97,20 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_READ_ONLY, default=True): cv.boolean,
             cv.Optional(CONF_ALLOW_UNKNOWN_FIRMWARE, default=False): cv.boolean,
             cv.Optional(CONF_SEND_BOARD_INFO, default=False): cv.boolean,
+            **_choice(CONF_CONTROLLER_FAMILY, CONTROLLER_FAMILIES, DEFAULT_CONTROLLER_FAMILY),
+            **_STOVE_TYPE_SCHEMA,
             # E600: the thermostat's presets are one digit, PL1 to PL9
-            cv.Optional(CONF_HIGHEST_POWER_LEVEL, default=5): cv.int_range(min=1, max=9),
+            cv.Required(CONF_HIGHEST_POWER_LEVEL): cv.int_range(min=1, max=9),
             # E601: the level that means automatic; the fixed levels below it are one digit
-            cv.Optional(CONF_ROOM_FAN_AUTOMATIC_LEVEL, default=6): cv.int_range(min=2, max=10),
+            cv.Required(CONF_ROOM_FAN_AUTOMATIC_LEVEL): cv.int_range(min=2, max=10),
             # E001, °C
-            cv.Optional(CONF_TARGET_TEMPERATURE_MIN, default=5): cv.int_,
-            cv.Optional(CONF_TARGET_TEMPERATURE_MAX, default=40): cv.int_,
+            cv.Required(CONF_TARGET_TEMPERATURE_MIN): cv.int_,
+            cv.Required(CONF_TARGET_TEMPERATURE_MAX): cv.int_,
             # E615 to E618, in the stove's own steps
-            cv.Optional(CONF_STEPS_MIN, default=-10): cv.int_,
-            cv.Optional(CONF_STEPS_MAX, default=10): cv.int_,
+            cv.Required(CONF_STEPS_MIN): cv.int_,
+            cv.Required(CONF_STEPS_MAX): cv.int_,
             # C101, hours
-            cv.Optional(CONF_SERVICE_INTERVAL_MAX_HOURS, default=50000): cv.int_range(min=0),
+            cv.Required(CONF_SERVICE_INTERVAL_MAX_HOURS): cv.int_range(min=0),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
@@ -107,6 +148,17 @@ def FINAL_VALIDATE_SCHEMA(config):  # the name ESPHome looks for
     return config
 
 
+def _register_table_file(config):
+    """The table file of the controller family the device file picks."""
+    return CONTROLLER_FAMILIES[config.get(CONF_CONTROLLER_FAMILY, DEFAULT_CONTROLLER_FAMILY)]
+
+
+def FILTER_SOURCE_FILES():  # the name ESPHome looks for
+    """Leaves every table file but the picked one out of the build."""
+    picked = _register_table_file(CORE.config[DOMAIN])
+    return [file for file in CONTROLLER_FAMILIES.values() if file != picked]
+
+
 def with_defaults(defaults):
     """A validator that gives an entity key the defaults the device file leaves out, such as its name.
 
@@ -142,6 +194,7 @@ def hub_options():
 
 
 async def to_code(config):
+    cg.add_define("CEZA_TABLE_HEADER", _register_table_file(config))
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     cg.add(var.set_uart(await cg.get_variable(config[CONF_UART_ID])))

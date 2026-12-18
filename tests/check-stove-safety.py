@@ -18,7 +18,8 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - the switch class without its stove start through send_start
   - an entity class with an update() that is not a RefreshedEntity, but the counter sensor
 In the component's Python tables, read as text:
-  - switch/__init__.py without its refusal of `restore_mode`, or with a default restore mode other than DISABLED
+  - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, or with a
+    default restore mode other than DISABLED
   - a switch row of D100 or D104 without `entity_category: config`
   - climate/__init__.py that names a restore
   - F000 in a command row other than the stove switch, or D012 in any command row
@@ -99,7 +100,8 @@ SWITCH_FILE = "switch/__init__.py"
 CLIMATE_FILE = "climate/__init__.py"
 # The one command row that may send F000: the stove switch, whose "on" is a stove start
 STOVE_POWER_ROW = (SWITCH_FILE, "stove")
-RESTORE_MODE_KEY = "CONF_RESTORE_MODE"
+# The keys of ESPHome's switch schema that set a state at boot, by the names the switch file uses
+BOOT_STATE_KEYS = ("CONF_RESTORE_MODE", "CONF_INITIAL_STATE", "CONF_RESTORE_STATE")
 DEFAULT_RESTORE_MODE = "DISABLED"
 RESTORE_WORD = re.compile(r"restore", re.IGNORECASE)
 
@@ -247,16 +249,28 @@ def module_tables(tree: ast.Module) -> dict[str, object]:
     return tables
 
 
-def raises_on_restore_mode(tree: ast.Module) -> set[str]:
-    """The names of the module's functions that raise when they find CONF_RESTORE_MODE."""
-    names = set()
+def name_tuples(tree: ast.Module) -> dict[str, set[str]]:
+    """Each module-level name set to a tuple of names, with those names."""
+    tuples = {}
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef):
-            names_used = {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
-            raises = any(isinstance(child, ast.Raise) for child in ast.walk(node))
-            if raises and RESTORE_MODE_KEY in names_used:
-                names.add(node.name)
-    return names
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Tuple)):
+            tuples[node.targets[0].id] = {item.id for item in node.value.elts if isinstance(item, ast.Name)}
+    return tuples
+
+
+def refused_boot_state_keys(tree: ast.Module) -> set[str]:
+    """The BOOT_STATE_KEYS that a raising function of CONFIG_SCHEMA names, itself or through a module tuple."""
+    tuples = name_tuples(tree)
+    schema_names = config_schema_names(tree)
+    refused = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in schema_names:
+            if any(isinstance(child, ast.Raise) for child in ast.walk(node)):
+                for child in ast.walk(node):
+                    if isinstance(child, ast.Name):
+                        refused |= tuples.get(child.id, {child.id})
+    return refused & set(BOOT_STATE_KEYS)
 
 
 def config_schema_names(tree: ast.Module) -> set[str]:
@@ -283,8 +297,10 @@ def python_problems(folder: Path) -> list[str]:
         trees[file_name] = ast.parse(path.read_text(encoding="utf-8-sig"))
     switch_tree = trees[SWITCH_FILE]
     switch_relative = COMPONENT / SWITCH_FILE
-    if not raises_on_restore_mode(switch_tree) & config_schema_names(switch_tree):
-        found.append(f"{switch_relative}: a switch's restore_mode is not refused")
+    not_refused = [key for key in BOOT_STATE_KEYS if key not in refused_boot_state_keys(switch_tree)]
+    if not_refused:
+        keys = ", ".join(key.removeprefix("CONF_").lower() for key in not_refused)
+        found.append(f"{switch_relative}: not refused on a switch: {keys}")
     if module_tables(switch_tree).get("DEFAULT_RESTORE_MODE") != DEFAULT_RESTORE_MODE:
         found.append(f"{switch_relative}: the default restore mode is not {DEFAULT_RESTORE_MODE}")
     for file_name, table_name in COMMAND_TABLES.items():
