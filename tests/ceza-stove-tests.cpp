@@ -4430,6 +4430,7 @@ struct OnTimeRun {
   std::vector<uint32_t> run_at;
   uint32_t last_burning_run_at = 0;
   int changes = 0;
+  bool is_clock_valid = true;
 
   explicit OnTimeRun(const char *round) {
     start(bench, round);
@@ -4439,13 +4440,17 @@ struct OnTimeRun {
   }
 
   uint32_t elapsed_ms() const { return bench.now_ms - start_ms; }
-  // The board's clock, in whole seconds as the time component gives it.
-  uint32_t timestamp() const { return BENCH_CLOCK_START + bench.now_ms / 1000; }
+  // The board's clock, in whole seconds as the time component gives it; 0 while it is not valid.
+  uint32_t timestamp() const { return is_clock_valid ? BENCH_CLOCK_START + bench.now_ms / 1000 : 0; }
 
   // True while the stove answers and its state reads burning, read from the stove itself.
   bool reads_burning() const {
     return bench.stove.has_value_if_connected(codes::STATE, bench.now_ms) &&
            is_burning_state(static_cast<int>(bench.stove.get_number(codes::STATE)));
+  }
+
+  bool reads_state(int state) const {
+    return bench.stove.get_number_if_connected(codes::STATE, bench.now_ms) == static_cast<float>(state);
   }
 
   // One bus loop, then the on time loop when it is due.
@@ -4463,11 +4468,17 @@ struct OnTimeRun {
     }
     changes += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
     run_at.push_back(timestamp());
-    if (reads_burning()) {
+    if (is_clock_valid && reads_burning()) {
       last_burning_run_at = timestamp();
     }
     next_run_ms = bench.now_ms + ON_TIME_LOOP_INTERVAL_MS;
   }
+
+  // The current on time a refresh would show now.
+  float current_hours() const { return current_on_time_hours(on_time, bench.stove, bench.now_ms, timestamp()); }
+
+  // The hours from the run's start to `end`.
+  float hours_to(uint32_t end) const { return static_cast<float>(end - on_time.started_at) / SECONDS_PER_HOUR; }
 
   void run_until(uint32_t elapsed_end_ms) {
     while (elapsed_ms() < elapsed_end_ms) {
@@ -4578,6 +4589,76 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_a_state_the_profile_does_no
   CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
   CHECK(run.on_time.ended_at <= unnamed_at + POLL_ROUND_WAIT_MS / 1000 + 1);
   CHECK(run.on_time.ended_at < off_at);
+}
+
+TEST(the_on_time_goes_on_through_a_state_the_profile_does_not_name) {
+  OnTimeRun run("poll-round-on.txt");
+  // Burns, a state the profile does not name from 5 s to 15 s, then burns again
+  run.run_until(5000);
+  const uint32_t started_at = run.on_time.started_at;
+  set_stove_state(run.bench, 9);
+  int unnamed_reads = 0;
+  while (run.elapsed_ms() < 15000) {
+    run.step();
+    if (run.reads_state(9)) {
+      unnamed_reads++;
+      CHECK(std::isnan(run.current_hours()));
+    }
+  }
+  set_stove_state(run.bench, stove_profile().state_on);
+  run.run_until(25000);
+  CHECK(unnamed_reads > 0);
+  CHECK_EQUAL(run.changes, 1);
+  CHECK(run.on_time.is_running());
+  CHECK_EQUAL(run.on_time.started_at, started_at);
+  CHECK(run.reads_burning());
+  CHECK_EQUAL(run.current_hours(), run.hours_to(run.timestamp()));
+}
+
+TEST(the_on_time_ends_at_the_last_burning_read_when_the_stove_reads_failure) {
+  OnTimeRun run("poll-round-on.txt");
+  // Failure from 5 s; the run due after 5.5 s comes 3 s late, so the stove reads failure before the end is recorded
+  run.hold_from_ms = 5500;
+  run.run_until(5000);
+  set_stove_state(run.bench, stove_profile().state_failure);
+  int reads_past_the_last_burning_read = 0;
+  while (run.elapsed_ms() < 15000) {
+    run.step();
+    if (run.reads_state(stove_profile().state_failure) && run.on_time.is_running()) {
+      CHECK_EQUAL(run.current_hours(), run.hours_to(run.last_burning_run_at));
+      reads_past_the_last_burning_read += run.timestamp() > run.last_burning_run_at ? 1 : 0;
+    }
+  }
+  CHECK(reads_past_the_last_burning_read > 0);
+  CHECK(run.held_run_at != 0);
+  CHECK_EQUAL(run.changes, 2);
+  CHECK(!run.on_time.is_running());
+  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
+  CHECK(run.on_time.ended_at < run.held_run_at);
+  CHECK_EQUAL(run.current_hours(), run.hours_to(run.on_time.ended_at));
+}
+
+TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid) {
+  OnTimeRun run("poll-round-on.txt");
+  // No valid time from 5 s to 20 s, the stove off from 6 s
+  run.run_until(5000);
+  const uint32_t gap_at = run.timestamp();
+  run.is_clock_valid = false;
+  run.run_until(6000);
+  set_stove_state(run.bench, stove_profile().state_off);
+  while (run.elapsed_ms() < 20000) {
+    run.step();
+    CHECK(std::isnan(run.current_hours()));
+  }
+  CHECK(run.on_time.is_running());
+  run.is_clock_valid = true;
+  const uint32_t clock_back_at = run.timestamp();
+  run.run_until(30000);
+  CHECK_EQUAL(run.changes, 2);
+  CHECK(!run.on_time.is_running());
+  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
+  CHECK(run.on_time.ended_at <= run.latest_end_after(gap_at));
+  CHECK(run.on_time.ended_at < clock_back_at);
 }
 
 TEST(the_current_on_time_counts_only_while_the_stove_reads_burning) {

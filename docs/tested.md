@@ -13,7 +13,7 @@ This page is for a maintainer. It says how each fact is known. Everything here w
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
 | The firmware compiles | Each example device file compiled on one build of this folder. The oldest ESPHome it compiled with is 2026.11.3. The Atom Lite example also validated (test 1: valid, compiled). Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
-| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: each refusal text of [Troubleshooting](troubleshooting.md#esphome-config-refuses-the-device-file), the defaults of a kind of stove, and a build with a made-up table file |
+| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: the component's own refusals (the list is in [Troubleshooting](troubleshooting.md#esphome-config-refuses-the-device-file)), the defaults of a kind of stove, and a build with a made-up table file |
 | What the thermostat shows, and a second table file | unit tests: the thermostat's mode, target, fan, preset and action from the values read; the master and the stove on a made-up table |
 
 See [How it works](how-it-works.md#tests) for what each test program covers and what the tests of the board's loop
@@ -52,7 +52,7 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Burner cleaning on during pellet loading | refused, nothing sent |
 | Pellet loading on, then off, with the "Burner cleaning" wait | "confirmed" both ways; "Burner cleaning" stayed off; no gap, so the wait did not come into play |
 | Unknown firmware, a build with `FIRMWARE_CODES` set to `000000_00` (test 15) | no board info or clock at boot; "E001=22 not sent: unknown controller firmware". Back on the real list: "E001=22 confirmed" |
-| Thermostat presets PL2, none, then PL5 (test 17) | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
+| Thermostat presets PL2, none, then PL5 (test 17), on an older build that did not refuse `F001` = 0 like a stove start | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
 | "Reset service time", then the hours and "Service interval" back (test 18) | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | "confirmed" each way |
 | Clock write, `send_board_info: true` | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |

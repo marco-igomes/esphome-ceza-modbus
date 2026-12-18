@@ -120,6 +120,7 @@ app or a script. A client should ask before these commands:
 - "Clear alarm"
 - "Eco stop" off
 - "Room thermostat" off
+- "Stove mode" manual, and a thermostat preset (`PL1` up to `PL<n>`)
 - "Pellet loading" on
 - "Burner cleaning" on
 - "Reset service time"
@@ -252,8 +253,10 @@ the documents named here.
 | Home Assistant taken over | Whoever controls it | None. It holds the API key, and it gives the time when the device file uses `platform: homeassistant`. So the rows "ESPHome native API, with the key", "The board's time" and "OTA upload" apply. If it also runs the ESPHome Device Builder, the "ESPHome Device Builder" rows apply too. |
 | Web server | Nobody | None is configured. Do not add one. |
 | MQTT | Nobody | None is configured. Do not add one: an MQTT broker's clients could send commands. |
-| Zigbee | Nobody | None is configured. Do not add `zigbee:` (ESP32-C5, C6, H2, H4 and S31): every switch and number of the component would become a Zigbee endpoint with no API key. |
-| A fallback hotspot (`wifi: ap:`) | Anyone in Wi-Fi range, while the board has no Wi-Fi | None is configured in the example. With one, give it a password. |
+| Zigbee | Nobody | None is configured. Do not add `zigbee:` (a chip with a Zigbee radio: ESP32-C5, C6, H2, H21, H4 and S31): every switch and number of the component would become a Zigbee endpoint with no API key. |
+| Firmware upload over HTTP (`ota: platform: web_server`, `captive_portal:`) | Anyone who reaches port 80 | None is configured. Do not add one: it installs firmware with no login, and that firmware can turn off every check of the board. |
+| Other ESPHome components that take a command with no API key (`espnow:`, `udp:`, `esp32_ble_server:`) | Nobody | None is configured. Do not add one: it could run an action on a stove entity. The board's checks still apply to each command. |
+| A fallback hotspot (`wifi: ap:`) | Anyone in Wi-Fi range, while the board has no Wi-Fi | None is configured in the example. With one, give it a password. `captive_portal:` adds a firmware upload page with no login while the hotspot is up. |
 | The USB port | Physical access | None. It installs any firmware and shows the log. |
 | ESPHome Device Builder, as a Home Assistant add-on | Anyone who reaches it | Keep the add-on option `leave_front_door_open` off, or its port 6052 unmapped. It then opens only inside Home Assistant, behind its login. Mapping port 6052 alone does not change that. With port 6052 mapped and `leave_front_door_open: true`, it has no login for anyone on the network. |
 | ESPHome Device Builder, run on its own (installed with pip, or the container image `ghcr.io/esphome/esphome`) | Anyone who reaches it | Set both `ESPHOME_USERNAME` and `ESPHOME_PASSWORD`. Until then it listens on port 6052 with no login. |

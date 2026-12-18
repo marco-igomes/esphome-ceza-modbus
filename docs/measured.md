@@ -38,7 +38,7 @@ factory values it holds.
   table are built from recorded frames. A Ceza Wi-Fi board wrote those frames. They have not run on hardware with
   this board. Every code an entity writes has run (the rows of [What is tested](tested.md#on-a-real-stove)). So have
   the clock and the board info.
-- The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17).
+- The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17), on an older build of this code that did not refuse `F001` = 0 like a stove start.
 - What the input registers `0x006E`, `0x006F` and `0x0072` hold. They were logged after a clock write.
 - The live tests that no row of [What is tested](tested.md#on-a-real-stove) names. See
   [Live tests](live-tests.md). Also part (f) of test 13, which asks for a run with the stove burning.
@@ -47,6 +47,10 @@ factory values it holds.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
   [Safety](safety.md#the-start-checks).
 - "Eco stop" off and "Room thermostat" off refused like a stove start.
+- "Stove mode" manual and a preset (`PL1` up to `PL<n>`) refused like a stove start, since each sends `F001` = 0. Also the
+  relight of a stove after an eco stop that this command may cause.
+- "Current on time" ending at the last read of the stove burning, when the stove then reads off or failure, or the time
+  is not valid.
 - "Stove" off and the thermostat's off while the stove does not answer the reads of its readings. Also a command
   the board took just before those reads went unread.
 - "Burner cleaning" staying off while a pellet loading "on" of the board waits, and for 5 s after.

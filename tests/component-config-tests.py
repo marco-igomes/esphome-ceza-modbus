@@ -217,20 +217,23 @@ def run_cases(run: Run, compile_too: bool):
                                   "example-without-limits.yaml"),
                       "'steps_max' is a required option")
 
+    # The case is the device name, which ESPHome keeps to 31 characters: a switch goes by its index in SWITCH_KEYS
+
     # Every stove switch refuses each key that sets a state at boot
     for switch_index, switch_key in enumerate(SWITCH_KEYS):
         for key, value in (("restore_mode", "DISABLED"), ("initial_state", "true"), ("restore_state", "none")):
             switch = f"switch:\n  - platform: ceza_modbus\n    {switch_key}:\n      {key}: {value}\n"
-            # The case is the device name, which ESPHome keeps to 31 characters
             case = f"case-boot-{switch_index}-{key.replace('_', '-')}"
             run.check_refused(f"switch {switch_key} refuses {key}", device_file(shipped, case, extra=switch),
                               f"a stove switch sends no command at boot: remove {key}")
 
     # Every stove switch refuses `inverted:`, true or false
-    for key, value in [(key, "true") for key in SWITCH_KEYS] + [("stove", "false")]:
-        switch = f"switch:\n  - platform: ceza_modbus\n    {key}:\n      inverted: {value}\n"
-        run.check_refused(f"switch {key} refuses inverted: {value}",
-                          device_file(shipped, f"case-inv-{key.replace('_', '-')}-{value}", extra=switch),
+    inverted_cases = [(switch_index, switch_key, "true") for switch_index, switch_key in enumerate(SWITCH_KEYS)]
+    inverted_cases.append((SWITCH_KEYS.index("stove"), "stove", "false"))
+    for switch_index, switch_key, value in inverted_cases:
+        switch = f"switch:\n  - platform: ceza_modbus\n    {switch_key}:\n      inverted: {value}\n"
+        run.check_refused(f"switch {switch_key} refuses inverted: {value}",
+                          device_file(shipped, f"case-inverted-{switch_index}-{value}", extra=switch),
                           "Inverted is not supported for this platform!", is_one_message=True)
 
     run.check_refused("arduino framework refused",

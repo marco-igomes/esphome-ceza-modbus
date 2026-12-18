@@ -40,7 +40,7 @@ The files are in `components/ceza_modbus/`:
 | Kinds of stove | `stove_types.py` | Python data: for each kind, a whole number for each of the seven limits | a check that decides whether a command may go, a register address, a Ceza code, an entity key, an import of ESPHome |
 | The hub | `__init__.py`, `ceza-modbus.h`, `ceza-modbus.cpp` | the options and their ranges, the checks of the `uart:` entry, the list of table files and the pick, the four loops, the board info read from Wi-Fi and the time | a value of one controller family (it stays in its table file) or of one kind of stove (it stays in `stove_types.py`), a check that decides whether a command may go, an entity id |
 | Entities | `<type>/__init__.py`, `<type>/stove-<type>.h` and `.cpp` | Python: which entity keys exist, each key's Ceza code, its default name, unit, icon, class and category. C++: one class per entity type, which ties an entity to a helper of the ESPHome side, by Ceza code | a check that decides whether a command may go, a call of a bus write or of `Stove::send`, a register address, a restore of a state at boot, a board pin |
-| Device file | `examples/` in this repository | `esp32:`, the `uart:` pins, Wi-Fi, API, OTA, the time, the hub's options, the entities it wants, the board's own parts (the LED) | a call that goes around the stove's checks (a bus write, `stove().send`), a `web_server:`, `mqtt:` or `api: actions:` |
+| Device file | `examples/` in this repository | `esp32:`, the `uart:` pins, Wi-Fi, API, OTA, the time, the hub's options, the entities it wants, the board's own parts (the LED) | a call that goes around the stove's checks (a bus write, `stove().send`), a `web_server:`, `mqtt:`, `zigbee:` or `api: actions:` |
 
 - A layer uses only the layers under it. A lower layer gets what it needs from above as a value handed in. That
   value is a `BusProfile`, a `StoveProfile`, a `CodeTable`, a function argument or an option of `ceza_modbus:`.
@@ -175,7 +175,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the four loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No `api: actions:`, no web server, no MQTT in an example | `tests/check-stove-safety.py` reads `examples/*.yaml` |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | `tests/check-stove-safety.py` reads `examples/*.yaml` |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options, their defaults and ranges | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
@@ -303,8 +303,8 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
 
 - One test program runs one test by its name. It lists its tests with `--list`, such as
   `tests/build/ceza-stove-tests --list`.
-- `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome itself on copies of the component. It checks the
-  choice of the table file and of the kind of stove, and the refused keys of a switch. With `COMPILE=1` it also
+- `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome itself on copies of the component. What it checks is
+  in the first lines of `tests/component-config-tests.py`. With `COMPILE=1` it also
   compiles a build with the made-up table. It needs ESPHome, so it is not part of `make -C tests`.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
 - `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100` and its exclusions file: see

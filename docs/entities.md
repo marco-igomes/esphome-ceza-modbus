@@ -1,7 +1,7 @@
 # Entities
 
 This page is for the person who uses the firmware. It lists what the `ceza_modbus` component shows to an ESPHome
-client. A client can be Home Assistant, the ESPHome web server or any app on the native API. The page also says
+client. A client can be Home Assistant or any app on the native API. The page also says
 what to know before you press things. See [Safety](safety.md) for when the board refuses a command, and why.
 
 ## Entity keys
@@ -141,14 +141,10 @@ options.
 - Setting a target temperature never changes the mode.
 - Preset none switches the stove to automatic mode. A power preset (`PL1`, `PL2`, …) switches it to manual mode at
   that power level.
-- "Stove mode" manual and a power preset send `F001` = 0, a start-type command. It gets the
-  [start checks](safety.md#the-start-checks) and its own 30 s count. Automatic mode (`F001` = 1) and preset none are
-  settings and never refused by them.
-  - A refused change shows `F001=0 not sent: …` as the result, such as `not sent: alarm present, clear it first` or
-    `not sent: repeated too soon`. It is refused also when the stove already reads manual.
-  - A preset whose `F001` = 0 is refused still writes its power level, and the refusal comes first. The mode stays as
-    it was.
-  - After an eco stop put the fire out, manual mode can relight the stove. Not seen live.
+- "Stove mode" manual and a power preset send `F001` = 0, a start-type command with the
+  [start checks](safety.md#the-start-checks). Automatic mode (`F001` = 1) and preset none are settings.
+  - A refused change shows `F001=0 not sent: …` as the result. The mode stays as it was.
+  - A preset whose `F001` = 0 is refused still writes its power level, and the refusal comes first.
 - Say you send heat and a preset in one change. The board sends the start first, then the mode and the level. If
   the level of the first ignition matters, pick the preset before you pick heat.
 
@@ -169,8 +165,9 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - The switches, the select and the thermostat keep their last state. ESPHome cannot show them as unknown.
 - "Current on time" is the hours of a run the board recorded at the last start it saw. The run ends at the last
   read, taken every 1 s, that saw the stove burning (igniting, on or extinguishing), not at the first read of off or
-  failure. A gap with no such read does not count: no link to the stove, a stale block of readings, a state the table
-  does not list, or no valid time. After a board restart with no burning read since, the run ends at the first read
+  failure. A gap that ends with the stove off or in failure does not count: the run ends at the last burning read before
+  it. The gap can be no link to the stove, a stale block of readings, a state the table does not list, or no valid
+  time. A gap that ends with the stove still burning counts, since the run goes on from its start. After a board restart with no burning read since, the run ends at the first read
   of off or failure, the gap counted.
   - While a run is recorded, the value counts only while the stove reads burning. While the stove reads off or
     failure, it shows the hours up to the last burning read, which is the value the run ends with.

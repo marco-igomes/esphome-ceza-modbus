@@ -14,14 +14,14 @@ An ESP32 board plugs into the stove's controller and talks to it over Modbus RTU
 controller speaks.
 
 The board then shows the stove to any ESPHome client. You get readings, controls and a thermostat. Clients include
-Home Assistant, the ESPHome web server, and any app or tool that uses ESPHome's native API.
+Home Assistant and any app or tool that uses ESPHome's native API.
 
 Everything runs on your own network, with no cloud. The board replaces the Ceza Wi-Fi module and the "My Stove
 Remote" app.
 
 ```
 any ESPHome client
-(Home Assistant, ESPHome web server, native API apps)
+(Home Assistant, native API apps)
         │
         │  Wi-Fi, native API
         ▼

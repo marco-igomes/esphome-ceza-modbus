@@ -43,7 +43,7 @@ body:
       description: Fill in the table. Add a row for any reading it does not list.
       value: |
         For each reading, write what the stove's own display shows, and what the ESP32 board
-        reports for the same reading (in Home Assistant, the ESPHome web page or another client).
+        reports for the same reading (in Home Assistant or another app on ESPHome's native API).
 
         | Reading                                | Stove's display shows | ESP32 board reports |
         | -------------------------------------- | --------------------- | ------------------- |

@@ -128,7 +128,8 @@ You choose where the time comes from:
 - `platform: sntp` asks the NTP Pool (`pool.ntp.org`) every 15 minutes on UDP port 123. It does so unless you set
   `servers:`. Nothing signs the answer. See [Safety](safety.md#who-can-reach-it).
 
-Without a valid time, the board sends no clock. "Current on time" is unknown while the stove is on.
+Without a valid time, the board sends no clock and records no start or end of a run. "Current on time" is unknown while a
+run is recorded.
 
 The time zone is the board's own. This table shows how the board picks it:
 
