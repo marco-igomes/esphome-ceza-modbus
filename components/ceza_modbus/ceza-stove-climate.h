@@ -108,6 +108,11 @@ inline void send_climate_change(Stove &stove, const ClimateChange &change, int h
 // The stove's own room probe, the thermostat's current temperature.
 constexpr const char *ROOM_TEMPERATURE_CODE = "D508";
 
+// Whether a level is one the thermostat's options list: a whole number from 1 to `highest_level`.
+inline bool is_listed_level(float level, int highest_level) {
+  return level >= 1.0f && level <= static_cast<float>(highest_level) && level == std::floor(level);
+}
+
 // What the thermostat shows, from the values read from the stove: empty while the codes of a property are unread.
 struct ClimateState {
   std::optional<bool> is_heat;  // mode heat, else off
@@ -115,8 +120,10 @@ struct ClimateState {
   float current_temperature = NAN;  // unknown while disconnected or unread
   bool is_fan_auto = false;
   std::optional<std::string> custom_fan_mode;
+  bool has_no_fan_mode = false;  // a room fan level the fan modes do not list
   bool is_preset_none = false;
   std::optional<std::string> custom_preset;
+  bool has_no_preset = false;  // a power level the presets do not list
   std::optional<esphome::climate::ClimateAction> action;
 
   // Two unknown current temperatures count as equal, so an unknown one is shown once.
@@ -126,15 +133,17 @@ struct ClimateState {
         (std::isnan(current_temperature) && std::isnan(other.current_temperature));
     return is_heat == other.is_heat && target_temperature == other.target_temperature &&
            is_same_current_temperature && is_fan_auto == other.is_fan_auto &&
-           custom_fan_mode == other.custom_fan_mode && is_preset_none == other.is_preset_none &&
-           custom_preset == other.custom_preset && action == other.action;
+           custom_fan_mode == other.custom_fan_mode && has_no_fan_mode == other.has_no_fan_mode &&
+           is_preset_none == other.is_preset_none && custom_preset == other.custom_preset &&
+           has_no_preset == other.has_no_preset && action == other.action;
   }
 };
 
 // Reads what the thermostat shows: mode heat while F000 reads 1; target E001; fan auto at
-// `automatic_room_fan_level`, else the level of E601; preset none in automatic, else PL<E600>; the action for a
-// known state only; the current temperature, unknown while disconnected.
-inline ClimateState read_climate_state(const Stove &stove, int automatic_room_fan_level, uint32_t now_ms) {
+// `automatic_room_fan_level`, else the level of E601; preset none in automatic, else PL<E600>; no fan mode or
+// preset for a level the options do not list; the action for a known state only; the current temperature.
+inline ClimateState read_climate_state(const Stove &stove, int highest_power_level, int automatic_room_fan_level,
+                                       uint32_t now_ms) {
   ClimateState state;
   if (stove.has_value(codes::STOVE_POWER)) {
     state.is_heat = stove.is_on(codes::STOVE_POWER);
@@ -147,15 +156,22 @@ inline ClimateState read_climate_state(const Stove &stove, int automatic_room_fa
     const float room_fan_level = stove.get_number(codes::ROOM_FAN_LEVEL);
     if (room_fan_level == static_cast<float>(automatic_room_fan_level)) {
       state.is_fan_auto = true;
-    } else {
+    } else if (is_listed_level(room_fan_level, automatic_room_fan_level - 1)) {
       state.custom_fan_mode = room_fan_level_to_custom_fan_mode(static_cast<int>(room_fan_level));
+    } else {
+      state.has_no_fan_mode = true;
     }
   }
   const bool has_mode = stove.has_value(codes::MODE);
   if (has_mode && stove.is_on(codes::MODE)) {
     state.is_preset_none = true;
   } else if (has_mode && stove.has_value(codes::POWER_LEVEL)) {
-    state.custom_preset = power_level_to_preset(static_cast<int>(stove.get_number(codes::POWER_LEVEL)));
+    const float power_level = stove.get_number(codes::POWER_LEVEL);
+    if (is_listed_level(power_level, highest_power_level)) {
+      state.custom_preset = power_level_to_preset(static_cast<int>(power_level));
+    } else {
+      state.has_no_preset = true;
+    }
   }
   if (stove.has_value(codes::STATE)) {
     const int stove_state = static_cast<int>(stove.get_number(codes::STATE));

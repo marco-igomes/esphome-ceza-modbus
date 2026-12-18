@@ -8,7 +8,7 @@ from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
-from esphome.components import time as time_, uart
+from esphome.components import esp32, time as time_, uart
 from esphome.const import CONF_ID, CONF_NAME, CONF_RX_BUFFER_SIZE, CONF_TIME_ID, CONF_UART_ID
 from esphome.core import CORE
 
@@ -16,8 +16,8 @@ from .stove_types import DEFAULT_STOVE_TYPE, STOVE_TYPES
 
 DOMAIN = "ceza_modbus"
 DEPENDENCIES = ["uart", "time", "wifi"]
-# Every entity domain of the component; a platform folder's classes compile only when a device file uses it
-AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor", "number", "select", "switch", "button", "climate"]
+# The entity domains the folder's own headers include; a device file's entities load the others
+AUTO_LOAD = ["text_sensor", "climate"]
 # One stove per board
 MULTI_CONF = False
 
@@ -65,6 +65,12 @@ def _min_below_max(min_key, max_key):
         return config
 
     return validator
+
+
+def _esp_idf_only(config):
+    if CORE.target_framework != esp32.FRAMEWORK_ESP_IDF:
+        raise cv.Invalid("This component needs the ESP-IDF framework: set `framework: type: esp-idf`.")
+    return config
 
 
 def _choice(key, choices, default):
@@ -115,6 +121,7 @@ CONFIG_SCHEMA = cv.All(
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
     cv.require_esphome_version(2026, 11, 3),
+    _esp_idf_only,
     _min_below_max(CONF_TARGET_TEMPERATURE_MIN, CONF_TARGET_TEMPERATURE_MAX),
     _min_below_max(CONF_STEPS_MIN, CONF_STEPS_MAX),
 )

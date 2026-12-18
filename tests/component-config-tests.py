@@ -1,5 +1,5 @@
 """Tests of the component's config with ESPHome itself: the two choices controller_family and stove_type, and
-the switch keys refused at validate.
+the switch keys and the framework refused at validate.
 
 Run with `make config-tests ESPHOME=<esphome>`; `COMPILE=1` also compiles the build with the second table. It
 copies the component and examples/esp32-devkit.yaml into build/config-tests/, then does in a copy what a
@@ -230,6 +230,11 @@ def run_cases(run: Run, compile_too: bool):
         run.check_refused(f"switch {key} refuses inverted: {value}",
                           device_file(shipped, f"case-inv-{key.replace('_', '-')}-{value}", extra=switch),
                           "Inverted is not supported for this platform!", is_one_message=True)
+
+    run.check_refused("arduino framework refused",
+                      device_file(shipped, "case-arduino", extra="esp32:\n  framework:\n    type: arduino\n"),
+                      "This component needs the ESP-IDF framework: set `framework: type: esp-idf`.",
+                      is_one_message=True)
 
     # The default family's table file gone: stops at load, naming the file
     code, output = run.esphome_run("config", str(device_file(no_default_table, "case-no-default")))

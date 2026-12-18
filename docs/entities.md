@@ -115,6 +115,11 @@ The thermostat's range, fan modes and presets come from the [options](options.md
 - Presets: none, which follows the target temperature. Also `PL1` up to `highest_power_level`. A `PL` preset means
   manual mode at that power level.
 
+While the stove holds a room fan level that the fan modes do not list, the thermostat shows no fan mode. While it
+holds a power level that the presets do not list, in manual mode, it shows no preset. In automatic mode it still
+shows the preset none. The thermostat shows the right fan mode or preset again once the level is back inside the
+options.
+
 ## Good to know before you press things
 
 ### Commands

@@ -6,8 +6,8 @@
 #                                          Ph2 values, so another table needs its own fixtures and stand-in values
 #   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
-#                                          stove_type, the refused switch keys; COMPILE=1 also compiles the build
-#                                          with the test table
+#                                          stove_type, the refused switch keys and framework; COMPILE=1 also
+#                                          compiles the build with the test table
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and

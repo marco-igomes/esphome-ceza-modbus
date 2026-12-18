@@ -11,8 +11,8 @@ constexpr const char *CLIMATE_SOURCE = "thermostat";
 constexpr float TARGET_TEMPERATURE_STEP = 1.0f;
 
 void StoveClimate::update() {
-  const ClimateState state =
-      read_climate_state(stove(), this->hub_->get_room_fan_automatic_level(), esphome::millis());
+  const ClimateState state = read_climate_state(stove(), this->hub_->get_highest_power_level(),
+                                                this->hub_->get_room_fan_automatic_level(), esphome::millis());
   if (this->has_read_state_ && state == this->read_state_) {
     return;
   }
@@ -39,11 +39,19 @@ void StoveClimate::update() {
     is_changed |= this->set_fan_mode_(esphome::climate::CLIMATE_FAN_AUTO);
   } else if (state.custom_fan_mode.has_value()) {
     is_changed |= this->set_custom_fan_mode_(state.custom_fan_mode->c_str());
+  } else if (state.has_no_fan_mode) {
+    is_changed |= this->fan_mode.has_value() || this->has_custom_fan_mode();
+    this->fan_mode.reset();
+    this->clear_custom_fan_mode_();
   }
   if (state.is_preset_none) {
     is_changed |= this->set_preset_(esphome::climate::CLIMATE_PRESET_NONE);
   } else if (state.custom_preset.has_value()) {
     is_changed |= this->set_custom_preset_(state.custom_preset->c_str());
+  } else if (state.has_no_preset) {
+    is_changed |= this->preset.has_value() || this->has_custom_preset();
+    this->preset.reset();
+    this->clear_custom_preset_();
   }
   if (state.action.has_value()) {
     is_changed |= *state.action != this->action;

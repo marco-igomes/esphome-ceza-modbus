@@ -51,6 +51,16 @@ TEST(a_fan_mode_at_or_past_the_automatic_level_reads_no_level) {
   CHECK_EQUAL(custom_fan_mode_to_room_fan_level("", AUTOMATIC_ROOM_FAN_LEVEL), 0);
 }
 
+TEST(a_level_is_listed_only_when_it_is_whole_and_from_1_to_the_highest) {
+  CHECK(is_listed_level(1.0f, HIGHEST_POWER_LEVEL));
+  CHECK(is_listed_level(5.0f, HIGHEST_POWER_LEVEL));
+  CHECK(!is_listed_level(0.0f, HIGHEST_POWER_LEVEL));
+  CHECK(!is_listed_level(-1.0f, HIGHEST_POWER_LEVEL));
+  CHECK(!is_listed_level(6.0f, HIGHEST_POWER_LEVEL));
+  CHECK(!is_listed_level(2.5f, HIGHEST_POWER_LEVEL));
+  CHECK(!is_listed_level(NAN, HIGHEST_POWER_LEVEL));
+}
+
 TEST(the_action_follows_the_stove_state) {
   const StoveProfile &profile = stove_profile();
   CHECK(to_climate_action(profile.state_igniting) == esphome::climate::CLIMATE_ACTION_HEATING);
@@ -336,9 +346,14 @@ static void read_stove(SimulatedBench &bench, bool is_on, bool is_automatic, uin
   bench.run_until_ready();
 }
 
+// What the thermostat shows with the default options.
+static ClimateState read_with_default_options(const SimulatedBench &bench) {
+  return read_climate_state(bench.stove, HIGHEST_POWER_LEVEL, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+}
+
 TEST(nothing_read_shows_nothing) {
   SimulatedBench bench;
-  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState state = read_with_default_options(bench);
   CHECK(!state.is_heat.has_value());
   CHECK(!state.target_temperature.has_value());
   CHECK(std::isnan(state.current_temperature));
@@ -353,7 +368,7 @@ TEST(nothing_read_shows_nothing) {
 TEST(a_burning_stove_in_automatic_shows_heat_its_target_fan_auto_and_preset_none) {
   SimulatedBench bench;
   read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
-  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState state = read_with_default_options(bench);
   CHECK(state.is_heat == std::optional<bool>(true));
   CHECK(state.target_temperature == std::optional<float>(21.0f));
   CHECK_EQUAL(state.current_temperature, 21.5f);
@@ -367,7 +382,7 @@ TEST(a_burning_stove_in_automatic_shows_heat_its_target_fan_auto_and_preset_none
 TEST(manual_shows_the_power_level_as_a_preset_and_a_fixed_fan_level_as_a_fan_mode) {
   SimulatedBench bench;
   read_stove(bench, false, false, 3, 2, stove_profile().state_off);
-  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState state = read_with_default_options(bench);
   CHECK(state.is_heat == std::optional<bool>(false));
   CHECK(!state.is_preset_none);
   CHECK(state.custom_preset == std::optional<std::string>("PL3"));
@@ -379,15 +394,14 @@ TEST(manual_shows_the_power_level_as_a_preset_and_a_fixed_fan_level_as_a_fan_mod
 TEST(fan_auto_follows_the_automatic_level_given) {
   SimulatedBench bench;
   read_stove(bench, false, true, 1, 4, stove_profile().state_off);
-  CHECK(read_climate_state(bench.stove, 4, bench.now_ms).is_fan_auto);
-  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).custom_fan_mode ==
-        std::optional<std::string>("4"));
+  CHECK(read_climate_state(bench.stove, HIGHEST_POWER_LEVEL, 4, bench.now_ms).is_fan_auto);
+  CHECK(read_with_default_options(bench).custom_fan_mode == std::optional<std::string>("4"));
 }
 
 TEST(extinguishing_shows_cooling) {
   SimulatedBench bench;
   read_stove(bench, true, true, 1, 1, stove_profile().state_extinguishing);
-  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).action ==
+  CHECK(read_with_default_options(bench).action ==
         std::optional<esphome::climate::ClimateAction>(esphome::climate::CLIMATE_ACTION_COOLING));
 }
 
@@ -395,18 +409,18 @@ TEST(a_state_outside_the_known_ones_shows_no_action) {
   for (const uint16_t unknown_state : {0, 6, 9}) {
     SimulatedBench bench;
     read_stove(bench, true, true, 1, 1, unknown_state);
-    CHECK(!read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).action.has_value());
+    CHECK(!read_with_default_options(bench).action.has_value());
   }
 }
 
 TEST(with_the_link_lost_every_property_reads_unread_and_the_current_temperature_unknown) {
   SimulatedBench bench;
   read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
-  const ClimateState before = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState before = read_with_default_options(bench);
   bench.wire.is_silent = true;
   bench.run(LINK_LOST_AFTER_MS);
   CHECK(!bench.bus.is_connected(bench.now_ms));
-  const ClimateState after = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState after = read_with_default_options(bench);
   CHECK(after == ClimateState{});
   CHECK(!(after == before));
 }
@@ -414,12 +428,12 @@ TEST(with_the_link_lost_every_property_reads_unread_and_the_current_temperature_
 TEST(two_reads_of_the_same_values_compare_equal_and_a_change_does_not) {
   SimulatedBench bench;
   read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
-  const ClimateState first = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState first = read_with_default_options(bench);
   bench.run(test_support::POLL_ROUND_WAIT_MS);
-  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms) == first);
+  CHECK(read_with_default_options(bench) == first);
   bench.wire.holding[TARGET_REGISTER] = 22;
   bench.run(test_support::POLL_ROUND_WAIT_MS);
-  CHECK(!(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms) == first));
+  CHECK(!(read_with_default_options(bench) == first));
 }
 
 TEST(two_unknown_current_temperatures_compare_equal) {
@@ -448,8 +462,10 @@ TEST(a_state_that_differs_in_one_shown_property_is_not_the_same) {
       [](ClimateState &state) { state.current_temperature = NAN; },
       [](ClimateState &state) { state.is_fan_auto = true; },
       [](ClimateState &state) { state.custom_fan_mode = "3"; },
+      [](ClimateState &state) { state.has_no_fan_mode = true; },
       [](ClimateState &state) { state.is_preset_none = true; },
       [](ClimateState &state) { state.custom_preset = "PL4"; },
+      [](ClimateState &state) { state.has_no_preset = true; },
       [](ClimateState &state) { state.action = esphome::climate::CLIMATE_ACTION_COOLING; },
   };
   for (const auto &change : changes) {
@@ -471,14 +487,13 @@ TEST(an_unread_mode_and_a_mode_read_as_off_are_not_the_same) {
 TEST(manual_with_the_power_level_unread_shows_no_preset) {
   SimulatedBench bench;
   read_stove(bench, true, false, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
-  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).custom_preset ==
-        std::optional<std::string>("PL3"));
+  CHECK(read_with_default_options(bench).custom_preset == std::optional<std::string>("PL3"));
   // Without 0x0401 the stand-in answers the block of E600 with an exception; F001 stays read
   bench.wire.holding.erase(0x0401);
   bench.run(bench.bus.stale_block_ms + test_support::POLL_ROUND_WAIT_MS);
   CHECK(!bench.stove.has_value(codes::POWER_LEVEL));
   CHECK(bench.stove.has_value(codes::MODE));
-  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState state = read_with_default_options(bench);
   CHECK(!state.is_preset_none);
   CHECK(!state.custom_preset.has_value());
   CHECK(state.is_heat == std::optional<bool>(true));
@@ -487,16 +502,86 @@ TEST(manual_with_the_power_level_unread_shows_no_preset) {
 TEST(the_mode_unread_with_the_power_level_read_shows_no_preset) {
   SimulatedBench bench;
   read_stove(bench, true, false, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
-  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).custom_preset ==
-        std::optional<std::string>("PL3"));
+  CHECK(read_with_default_options(bench).custom_preset == std::optional<std::string>("PL3"));
   // Without 0x0006 the stand-in answers the block of F001 with an exception; E600 stays read
   bench.wire.holding.erase(MODE_REGISTER);
   bench.run(bench.bus.stale_block_ms + test_support::POLL_ROUND_WAIT_MS);
   CHECK(!bench.stove.has_value(codes::MODE));
   CHECK(bench.stove.has_value(codes::POWER_LEVEL));
-  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  const ClimateState state = read_with_default_options(bench);
   CHECK(!state.is_preset_none);
   CHECK(!state.custom_preset.has_value());
+}
+
+TEST(a_room_fan_level_the_fan_modes_do_not_list_shows_no_fan_mode_until_a_listed_one_is_back) {
+  for (const uint16_t unlisted_level : {0, 7, 9}) {
+    SimulatedBench bench;
+    read_stove(bench, true, false, 3, 3, stove_profile().state_on);
+    const ClimateState listed = read_with_default_options(bench);
+    CHECK(listed.custom_fan_mode == std::optional<std::string>("3"));
+    CHECK(!listed.has_no_fan_mode);
+
+    bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = unlisted_level;
+    bench.run(test_support::POLL_ROUND_WAIT_MS);
+    const ClimateState unlisted = read_with_default_options(bench);
+    CHECK(unlisted.has_no_fan_mode);
+    CHECK(!unlisted.custom_fan_mode.has_value());
+    CHECK(!unlisted.is_fan_auto);
+    CHECK(!(unlisted == listed));
+
+    bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 3;
+    bench.run(test_support::POLL_ROUND_WAIT_MS);
+    const ClimateState back = read_with_default_options(bench);
+    CHECK(back == listed);
+    CHECK(!(back == unlisted));
+  }
+}
+
+TEST(a_power_level_the_presets_do_not_list_shows_no_preset_until_a_listed_one_is_back) {
+  for (const uint16_t unlisted_level : {0, 6, 9}) {
+    SimulatedBench bench;
+    read_stove(bench, true, false, 3, 2, stove_profile().state_on);
+    const ClimateState listed = read_with_default_options(bench);
+    CHECK(listed.custom_preset == std::optional<std::string>("PL3"));
+    CHECK(!listed.has_no_preset);
+
+    bench.wire.holding[POWER_LEVEL_REGISTER] = unlisted_level;
+    bench.run(test_support::POLL_ROUND_WAIT_MS);
+    const ClimateState unlisted = read_with_default_options(bench);
+    CHECK(unlisted.has_no_preset);
+    CHECK(!unlisted.custom_preset.has_value());
+    CHECK(!unlisted.is_preset_none);
+    CHECK(!(unlisted == listed));
+
+    bench.wire.holding[POWER_LEVEL_REGISTER] = 3;
+    bench.run(test_support::POLL_ROUND_WAIT_MS);
+    const ClimateState back = read_with_default_options(bench);
+    CHECK(back == listed);
+    CHECK(!(back == unlisted));
+  }
+}
+
+TEST(automatic_with_a_power_level_the_presets_do_not_list_shows_preset_none) {
+  SimulatedBench bench;
+  read_stove(bench, true, true, 6, 2, stove_profile().state_on);
+  const ClimateState state = read_with_default_options(bench);
+  CHECK(state.is_preset_none);
+  CHECK(!state.has_no_preset);
+}
+
+TEST(the_listed_levels_follow_the_options_given) {
+  SimulatedBench bench;
+  read_stove(bench, true, false, 5, 5, stove_profile().state_on);
+  const ClimateState default_options = read_with_default_options(bench);
+  CHECK(default_options.custom_preset == std::optional<std::string>("PL5"));
+  CHECK(default_options.custom_fan_mode == std::optional<std::string>("5"));
+  // E600 and E601 read 5: past a highest power level of 4, or past the fixed levels below an automatic level of 4
+  const ClimateState fewer_presets = read_climate_state(bench.stove, 4, 6, bench.now_ms);
+  CHECK(fewer_presets.has_no_preset);
+  CHECK(fewer_presets.custom_fan_mode == std::optional<std::string>("5"));
+  const ClimateState fewer_fan_modes = read_climate_state(bench.stove, 9, 4, bench.now_ms);
+  CHECK(fewer_fan_modes.custom_preset == std::optional<std::string>("PL5"));
+  CHECK(fewer_fan_modes.has_no_fan_mode);
 }
 
 // THE AGE OF THE ALARM READ AT THE WIRE'S SPEED
