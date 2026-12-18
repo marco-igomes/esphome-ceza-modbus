@@ -2,29 +2,26 @@
 
 This page is for the person who installs the firmware. Read [Safety](safety.md) first. Then wire the board as
 [Wiring](wiring.md) shows. The [README quick start](../README.md#quick-start) lists the steps and their checks. This
-page gives the detail of each step. See [Options](options.md) for every option of the device file.
+page gives the detail of each step. See [Options](options.md) for every option of `ceza_modbus:`.
 
 ## Install
 
-1. Copy this folder into your ESPHome config folder. Name the copy `ceza-modbus/`.
-2. Copy `examples/fireplace.yaml` next to that folder. Then change three things in the copy:
-   - Set `ceza_modbus_path: ceza-modbus`.
-   - Point the `!include` lines at `ceza-modbus/stoves/…` and `ceza-modbus/boards/…`.
-   - Pick your board. In the `packages` block, move the `#` to the line of your board.
+1. Pick the example for your board in `examples/`: `m5stack-atom-lite.yaml` or `esp32-devkit.yaml`. Copy it into
+   your ESPHome config folder as your device file. Then change these things in the copy:
+   - Set `name` and `friendly_name`.
+   - Replace the `external_components:` source. See [Where the code comes from](#where-the-code-comes-from).
+   - Check the pins in `uart:` against your wiring. See [Wiring](wiring.md#the-pins-of-each-board).
+   - Delete the keys of the entities you do not want. See [Entities](entities.md#entity-keys).
+   - Check the `time:` entry. See [The board's time](#the-boards-time).
 
-   Two kinds of path are at work here:
-   - An `!include` path starts from the file that holds it.
-   - `ceza_modbus_path` starts from the config folder. ESPHome looks there for the files of `includes:`.
-
-   If you add an `on_boot`, `on_connect` or `on_disconnect` of your own, write it as a list. A list adds to the
-   ones in the packages. A mapping replaces all of them. That includes the `on_boot` that starts the board's link
-   to the stove.
-3. Put your Wi-Fi name, your Wi-Fi password and an API key in your `secrets.yaml`. The file
+   The Atom Lite example keeps its LED code in `on_boot:`, `on_connect:` and `on_disconnect:`. Add your own steps to
+   those lists as more items.
+2. Put your Wi-Fi name, your Wi-Fi password and an API key in your `secrets.yaml`. The file
    `examples/secrets.example.yaml` lists them. Make the key with `openssl rand -base64 32`.
    - OTA uploads use the same key. OTA means "over the air", an upload over Wi-Fi. ESPHome refuses an OTA key that
      differs from the API key.
    - Anyone who holds the key can install any firmware. See [Safety](safety.md#who-can-reach-it).
-4. Keep `stove_read_only: "true"`. Then check two things:
+3. Keep `read_only: true`. Then check two things:
    - ESPHome shows the device online.
    - The log over USB shows "master started, read only" at boot. A log over Wi-Fi does not show it, because the
      board logs it before Wi-Fi is up.
@@ -33,10 +30,57 @@ Your config folder now holds this:
 
 ```
 your ESPHome config folder
-  ├── fireplace.yaml       your device file, from examples/fireplace.yaml
-  ├── secrets.yaml
-  └── ceza-modbus/         this folder
+  ├── stove.yaml           your device file, from an example in examples/
+  └── secrets.yaml
 ```
+
+## Where the code comes from
+
+The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
+Name a commit in the `ref`, so a push to the repository changes nothing until you change the `ref`.
+
+For a public repository, use the short form:
+
+```yaml
+external_components:
+  - source: github://marco-igomes/esphome-ceza-modbus@<commit>
+    components: [ceza_modbus]
+```
+
+For a private repository, use the long form, with a GitHub user name and a token that can read this one repository:
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/marco-igomes/esphome-ceza-modbus
+      ref: <commit>
+      username: <your GitHub user name>
+      password: !secret github_read_token
+    components: [ceza_modbus]
+```
+
+Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in clear text in its cache, in the
+`.git/config` file of the cloned folder under `.esphome/external_components/` in your config folder. Delete the
+token once you use the short form.
+
+A clone of this repository can use its own `components` folder. The examples do, with a path from the example's own
+folder:
+
+```yaml
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [ceza_modbus]
+```
+
+How ESPHome fetches the code:
+
+- The next build fetches the same `ref` again after `refresh` (1 day by default). With no network, ESPHome builds
+  from the copy it has.
+- A branch name in place of a commit takes what the branch holds at the next refresh.
+- The fetched code becomes your firmware. See [Safety](safety.md#who-can-reach-it).
 
 ## Compare with the panel
 
@@ -45,7 +89,7 @@ your ESPHome config folder
 2. Press "Log stove values". The log lists every code of the register table. The register table is the list of the
    stove's codes. For each code, the log shows the value your stove holds. It also shows the limits of the stove's
    settings.
-3. Set the ranges in the stove file from this log.
+3. Set the limits in `ceza_modbus:` from this log. See [Options](options.md#the-hub-options).
 
 Some codes hold private values. These are the board's IP address, the board's Wi-Fi name and the password of the
 technical menu. The log shows "not logged: private" for them.
@@ -56,7 +100,7 @@ technical menu. The log shows "not logged: private" for them.
 
 If your stove has a code that the table does not list, do two things when you turn writes on:
 
-1. Set `stove_allow_unknown_firmware: "true"`.
+1. Set `allow_unknown_firmware: true`.
 2. Send the firmware code (`D002`) upstream. Add the readings you compared with the panel. Then the code can join
    `FIRMWARE_CODES` in the table.
 
@@ -64,19 +108,19 @@ Read the log before you share it. See [Safety, Who can reach it](safety.md#who-c
 
 ## The board's time
 
-The board needs a clock for the "Current on time" sensor, and to send the time to the stove. No file of this folder
-defines the clock. Your device file must define it.
+The board needs a clock for the "Current on time" sensor, and to send the time to the stove. The component does not
+define the clock. Your device file must define it.
 
-- Give the device file one `time:` entry. Its id is the one that the substitution `time_id` names.
-- The default id is `device_time`. You can set `time_id` to the id of your own time entry.
-- Give the entry once. ESPHome stops on a second entry with the same id.
+- Give the device file one `time:` entry. The component finds it.
+- With two `time:` entries, set `time_id` under `ceza_modbus:` to the id of the one you mean. Without it, ESPHome
+  picks one of them.
+- ESPHome refuses two entries with the same id.
 
 You choose where the time comes from:
 
-- `examples/fireplace.yaml` uses `platform: sntp`. The time then comes from internet time servers. With Home
-  Assistant on the native API, `platform: homeassistant` is the commented alternative there.
-- Any ESPHome time platform with `now()` works under that id. See
-  [ESPHome's time platforms](https://esphome.io/components/time/).
+- The examples use `platform: sntp`. The time then comes from internet time servers. With Home Assistant on the
+  native API, `platform: homeassistant` is the commented alternative there.
+- Any ESPHome time platform with `now()` works. See [ESPHome's time platforms](https://esphome.io/components/time/).
 - `platform: sntp` asks the NTP Pool (`pool.ntp.org`) every 15 minutes on UDP port 123. It does so unless you set
   `servers:`. Nothing signs the answer. See [Safety](safety.md#who-can-reach-it).
 
@@ -92,17 +136,17 @@ The time zone is the board's own. This table shows how the board picks it:
 
 ## What the board sends to the stove
 
-With `stove_read_only: "true"`, the board only reads.
+With `read_only: true`, the board only reads.
 
 Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data.
 
-**Board info.** This depends on `send_board_info_to_stove`:
+**Board info.** This depends on `send_board_info`:
 
-- With `"true"`, the board sends five values. They are its IP address, its Wi-Fi name, its Wi-Fi signal, the clock
+- With `true`, the board sends five values. They are its IP address, its Wi-Fi name, its Wi-Fi signal, the clock
   and one state value.
 - It sends them when the stove starts answering, and then every 15 minutes.
 - The clock uses the board's time zone, shown above.
-- With `"false"`, the board sends none of them. This is the default.
+- With `false`, the board sends none of them. This is the default.
 
 The board holds these sends back until two things are true:
 

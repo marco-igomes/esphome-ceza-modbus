@@ -68,31 +68,32 @@ app. Then compare your stove with [the stove it was measured on](docs/tested.md#
 
 1. **Wire it.** Unplug the Ceza Wi-Fi module first. Two devices cannot share the same wires. Then join the board
    to the stove with three wires and three resistors. [Wiring](docs/wiring.md) shows how.
-2. **Install it read-only.** Copy this folder into your ESPHome config folder and name the copy `ceza-modbus/`.
-   Add the device file below. Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. The steps
-   are in [Setup](docs/setup.md#install).
+2. **Install it read-only.** Write the device file below, or copy the example for your board from
+   [examples](examples/README.md). Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. The
+   steps are in [Setup](docs/setup.md#install).
 3. **Compare.** Check that "Stove connected" is on. Check that the readings in your ESPHome client match the
    stove's own panel. See [Setup](docs/setup.md#compare-with-the-panel).
-4. **Turn writes on.** Set `stove_read_only: "false"` in the device file. Install again. Now the controls send
-   commands to the stove.
+4. **Turn writes on.** Set `read_only: false` under `ceza_modbus:`, and list the controls you want. See
+   [Entities](docs/entities.md#entity-keys). Install again. Now the controls send commands to the stove.
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
-This is the device file. The setup will move to an external component later.
+This is the smallest device file. It only reads. Its `external_components:` source is for a public repository.
+[Setup](docs/setup.md#where-the-code-comes-from) has the form for a private one.
 
 ```yaml
-substitutions:
-  name: stove
-  friendly_name: "Stove"
-  ceza_modbus_path: ceza-modbus
-  stove_read_only: "true"   # "false": the controls send commands
-
-packages:
-  stove: !include ceza-modbus/stoves/air-pellet-insert.yaml
-  board: !include ceza-modbus/boards/m5stack-atom-lite.yaml  # or esp32-devkit.yaml
-
 esphome:
-  name: ${name}
-  friendly_name: ${friendly_name}
+  name: stove
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: github://marco-igomes/esphome-ceza-modbus@<commit>
+    components: [ceza_modbus]
+
+logger:
 
 api:
   encryption:
@@ -108,10 +109,31 @@ wifi:
 
 time:
   - platform: sntp
-    id: device_time
+
+uart:
+  - tx_pin: GPIO17
+    rx_pin: GPIO16
+    baud_rate: 19200
+    rx_buffer_size: 1024
+
+ceza_modbus:
+
+binary_sensor:
+  - platform: ceza_modbus
+    stove_connected:
+
+text_sensor:
+  - platform: ceza_modbus
+    stove_state:
+    stove_firmware_code:
+
+sensor:
+  - platform: ceza_modbus
+    room_temperature:
 ```
 
-See [examples/fireplace.yaml](examples/fireplace.yaml) for the full example.
+[examples/m5stack-atom-lite.yaml](examples/m5stack-atom-lite.yaml) and
+[examples/esp32-devkit.yaml](examples/esp32-devkit.yaml) list every entity and every option.
 
 ## What you get
 
@@ -119,23 +141,29 @@ See [examples/fireplace.yaml](examples/fireplace.yaml) for the full example.
 - A "Clear alarm" button.
 - A sensor or a control for every other reading and setting of the stove.
 
-[Entities](docs/entities.md) lists them all. The board refuses some commands when they are not safe.
-[Safety](docs/safety.md#the-start-checks) explains when and why.
+Your device file lists the entities it wants. [Entities](docs/entities.md) lists them all. The board refuses some
+commands when they are not safe. [Safety](docs/safety.md#the-start-checks) explains when and why.
+
+## Security and privacy
+
+No cloud service is used. The API key also installs firmware, so keep `secrets.yaml` out of git and private. The
+log can hold your IP address and Wi-Fi name: read it before you share it. See
+[Safety](docs/safety.md#who-can-reach-it).
 
 ## Pages
 
 | Page | What is in it |
 | --- | --- |
 | [Wiring](docs/wiring.md) | The wires, the resistors, the cable and the pins of each board |
-| [Setup](docs/setup.md) | How to install, how to compare with the panel, how the board gets the time |
-| [Options](docs/options.md) | Every option of the device file and of the stove file |
-| [Troubleshooting](docs/troubleshooting.md) | Problems and their fixes, and the known limits |
-| [Entities](docs/entities.md) | What your client shows, and the result of each command |
+| [Setup](docs/setup.md) | How to install, where the code comes from, how to compare with the panel, how the board gets the time |
+| [Options](docs/options.md) | Every option of `ceza_modbus:`, with its default and range |
+| [Troubleshooting](docs/troubleshooting.md) | Problems and their fixes, the texts with which `esphome config` refuses a device file, and the known limits |
+| [Entities](docs/entities.md) | The entity keys, what your client shows, and the result of each command |
 | [Safety](docs/safety.md) | The commands the firmware refuses, and what it does on each fault |
 | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
 | [What is tested](docs/tested.md) | What ran on a real stove and what did not |
-| [How it works](docs/how-it-works.md) | The layers of the firmware, and how to add a stove or a board |
-| [Examples](examples/README.md) | The example device file and its secrets file |
+| [How it works](docs/how-it-works.md) | The layers of the component, and how to add an entity, a kind of stove, a controller family or a board |
+| [Examples](examples/README.md) | The two example device files and their secrets file |
 
 ## Help and contributing
 

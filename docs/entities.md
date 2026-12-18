@@ -158,7 +158,7 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   are "Stove state", "Alarm message", "Firmware code" and the like. A client shows them as unknown.
 - The stove reports "Service due" only while it runs. With the stove off, it reads off, even when the service is
   due.
-- "Combustion airflow" (`D154`) has no documented unit. The stove file reads it as cubic feet per minute and shows
+- "Combustion airflow" (`D154`) has no documented unit. The component reads it as cubic feet per minute and shows
   it in m³/h.
 - "Fumes temperature" (`D507`): a value over 230 °C is alarm 4. The low limit of alarm 2 (no flame) is 30 °C in
   Ceza's `E152`. The manual says 40 to 45 °C.
@@ -207,7 +207,7 @@ translates them.
 | `no answer from the stove` | The board sent the command and got no valid answer. The outcome is unknown. | Read the value before you press again. |
 | `not confirmed (read-back lost)` | The board wrote the value and the stove answered. The read-back got no answer. The outcome is unknown. | Read the value before you press again. |
 | `not sent: no link to the stove` | The link is down. | Check the wiring and the stove. |
-| `not sent: the board is set to read only` | `stove_read_only` is `"true"`. | Set it to `"false"` once the readings match the panel. |
+| `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
 | `not sent in time` | The command waited more than 2 s for its turn. | Press again. |
 | `not sent: too many commands waiting` | 8 commands already waited. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |

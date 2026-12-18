@@ -68,10 +68,12 @@ board. Solder the three resistors into its wires, as the table below shows.
 
 ## The pins of each board
 
-| Board | Board file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
+The pins are the `tx_pin` and `rx_pin` of the `uart:` block in the device file. The examples set them as below.
+
+| Board | Example file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
 | --- | --- | --- | --- | --- | --- |
-| M5Stack Atom Lite | `boards/m5stack-atom-lite.yaml` | Grove | G26 | G32 | The LED shows Wi-Fi and the stove link. |
-| Plain ESP32 development board | `boards/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | Nothing shows on the board. |
+| M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | G26 | G32 | The LED shows Wi-Fi and the stove link. |
+| Plain ESP32 development board | `examples/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | Nothing shows on the board. |
 
 The M5Stack Atom Lite has an LED. This table shows what it means:
 
@@ -82,18 +84,25 @@ The M5Stack Atom Lite has an LED. This table shows what it means:
 | blinks yellow | The stove does not answer. |
 | off | Wi-Fi is up and the stove answers. A device file may show something else here. |
 
-No client sees the LED or turns it on or off. The board file marks it `internal`.
+No client sees the LED or turns it on or off. The example marks it `internal`.
 
-Every board also has a "Stove connected" entity. Another board is a file of a few lines. See
+The LED code is in the example device file. To show something else once Wi-Fi is up and the stove answers, change
+the step of its script `device_script_show_when_connected`. That script runs its step only in that state. Call it
+from your own `on_value`, say, when a change should set the LED again.
+
+Every example lists a "Stove connected" entity. Keep it in your device file: the LED reads it, and so does a client
+that needs to know the link is down. Another board is a device file of its own. See
 [Add a board](how-it-works.md#add-a-board).
 
-A board file sets the pins of the first port listed for its board. For another port, set the two pins in your
-device file:
+The example sets the pins of the first port listed for its board. For another port, set the two pins in the
+`uart:` block of your device file:
 
 ```yaml
-substitutions:
-  stove_uart_tx_pin: GPIO22
-  stove_uart_rx_pin: GPIO19
+uart:
+  - tx_pin: GPIO22
+    rx_pin: GPIO19
+    baud_rate: 19200
+    rx_buffer_size: 1024
 ```
 
 ## Power from the stove

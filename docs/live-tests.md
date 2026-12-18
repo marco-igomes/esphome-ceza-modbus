@@ -15,24 +15,24 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 2. Install. Expect these results:
    - "Stove connected" is on within 10 s.
    - "Stove firmware code" and "Stove parameters code" are read.
-   - The log shows no write after boot. With `send_board_info_to_stove: "true"`, it shows only the board info and
+   - The log shows no write after boot. With `send_board_info: true`, it shows only the board info and
      the clock. It also shows the line `clock write <date and time> confirmed`, with your local date and time.
    - On an M5Stack Atom Lite, the device's entities show no light for its LED.
-3. Read-only: set `stove_read_only: "true"`, install, and turn "Stove" on. Expect "not sent: the board is set to
+3. Read-only: set `read_only: true`, install, and turn "Stove" on. Expect "not sent: the board is set to
    read only" and no write in the log. Then set it back.
 4. Link loss: with the stove off, unplug the answer wire. Expect these results:
    - After 10 s, "Stove connected" is off and "Stove alarm" is unknown.
    - Turn "Stove" on. Expect "not sent: no link to the stove".
-   - Plug the wire back. Expect reads only. With `send_board_info_to_stove: "true"`, expect the board info and
+   - Plug the wire back. Expect reads only. With `send_board_info: true`, expect the board info and
      the clock too.
    - On an M5Stack Atom Lite, expect its LED to blink yellow while the stove does not answer. The blink ends
      once the stove answers again.
 5. Board power cut, with the stove off: unplug the board, wait, and plug it back. Expect nothing written at boot.
-   With `send_board_info_to_stove: "true"`, expect only the board info and the clock. On an M5Stack Atom Lite,
+   With `send_board_info: true`, expect only the board info and the clock. On an M5Stack Atom Lite,
    expect its LED to blink blue until Wi-Fi connects, then to stay blue for 30 s, then to go off. It may show
    something else, if your device file says so.
 6. No client: disconnect every client of the native API for a few minutes. For example, in Home Assistant, disable
-   the device. Expect the stove to go on as it was, and nothing written. With `send_board_info_to_stove: "true"`,
+   the device. Expect the stove to go on as it was, and nothing written. With `send_board_info: true`,
    expect only the board info and the clock.
 7. Rate limit: with the stove off, turn "Stove" on. Then turn it off at once. Then turn it on again within 30 s.
    Expect the second start refused with "not sent: repeated too soon", and the stop sent. This is a real start,
@@ -70,11 +70,13 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     few seconds with no start command. On another stove, note whether it relit. Then wait 30 s and cause another
     eco stop. Turn "Room thermostat" off. For 10 min after that, log the logic state (`D006`) and the stove state
     (`D009`) every 10 s, and note whether the stove relights.
-15. Unknown firmware: the firmware runs on any stove when `stove_allow_unknown_firmware` is `"false"`. For this
-    test only, set `FIRMWARE_CODES` in your table file to a code no stove has, such as `000000_00`. On a Ph2
-    controller, the table file is `tables/ceza-ph2-registers.h`. Install. Move "Target temperature" one step.
-    Expect "not sent: unknown controller firmware" and no write in the log, not even the board info and the clock.
-    Then put the file back and install again.
+15. Unknown firmware: the firmware code check is on when `allow_unknown_firmware` is `false`. For this test only,
+    use a clone of this repository, and name its `components` folder in `external_components:` with `type: local`.
+    See [Setup](setup.md#where-the-code-comes-from). Set `FIRMWARE_CODES` in your table file to a code no stove
+    has, such as `000000_00`. On a Ph2 controller, the table file is
+    `components/ceza_modbus/ceza-ph2-registers.h`. Install. Move "Target temperature" one step. Expect "not sent:
+    unknown controller firmware" and no write in the log, not even the board info and the clock. Then put the file
+    back and install again.
 16. Thermostat heat with a target in one call: with the stove off, send one climate call that sets the target and
     the mode heat together. For example, in Home Assistant, call `climate.set_temperature` with `temperature:` and
     `hvac_mode: heat`. Expect the target written before the start, both "confirmed".

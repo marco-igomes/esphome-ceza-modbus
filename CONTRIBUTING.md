@@ -14,19 +14,24 @@ firmware codes.
 ## Change the code
 
 1. Read [How it works](docs/how-it-works.md) and [Safety](docs/safety.md). Every command goes through the checks in
-   `core/stove/`. A change must not add a way around them.
+   `components/ceza_modbus/ceza-stove.h`. A change must not add a way around them. To add an entity, a kind of
+   stove, a controller family or a board, see the "Add" sections of How it works.
 2. Run the tests and checks. They need a C++20 compiler and Python 3.9 or newer:
 
    ```bash
    make -C tests
    ```
 
-3. Validate the example with ESPHome. Copy `examples/secrets.example.yaml` to `examples/secrets.yaml` and fill it
+3. Validate the examples with ESPHome. Copy `examples/secrets.example.yaml` to `examples/secrets.yaml` and fill it
    in first:
 
    ```bash
-   esphome config examples/fireplace.yaml
+   esphome config examples/m5stack-atom-lite.yaml
+   esphome config examples/esp32-devkit.yaml
    ```
+
+   A change to the component's options or entity keys also runs the config tests:
+   `make -C tests config-tests ESPHOME=<esphome>`.
 
 4. Test on a real stove only what you can watch, and say in the pull request what you tested. [Live
    tests](docs/live-tests.md) lists the tests.
@@ -38,5 +43,5 @@ firmware codes.
 - Logs and recordings in the change hold no private values.
 - A change to what an entity does, or to a check, updates the docs in the same pull request.
 
-The CI runs the same tests with GCC and Clang, validates and builds the example on each board with ESPHome, lints
-the YAML, checks the links in the docs, and scans every commit for secrets.
+The CI runs the same tests with GCC and Clang, validates and builds each example with ESPHome, runs the config
+tests, lints the YAML, checks the links in the docs, and scans every commit for secrets.

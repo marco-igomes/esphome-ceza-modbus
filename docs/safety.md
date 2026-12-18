@@ -70,7 +70,7 @@ follows these rules:
   checks above come before the 30 s limit. For the clear and the motor runs, only the 1.5 s age comes first. Then
   comes the 30 s limit, then their own checks.
 - It is dropped when it waited more than 2 s for its turn.
-- It is refused in these cases, unless the device sets `stove_allow_unknown_firmware: "true"`:
+- It is refused in these cases, unless the device file sets `allow_unknown_firmware: true`:
   - the stove's firmware code (`D002`) is not read since the link came up, or not read for 5 s;
   - `D002` is not one the table lists.
 
@@ -166,7 +166,7 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
 - Pellet loading off and burner cleaning off are refused when the readings are unread, because they need `D006`
   and `D100`. Use the stove's panel. A stop of any kind that the board took just before the readings went unread
   still goes out.
-- With `stove_allow_unknown_firmware: "true"`, the firmware rule refuses nothing, so a setting also goes out in
+- With `allow_unknown_firmware: true`, the firmware rule refuses nothing, so a setting also goes out in
   that state. A start of the stove or of a run is still refused by its own checks.
 
 ## Faults
@@ -177,13 +177,13 @@ The right column shows what a client such as Home Assistant shows.
 
 | Fault | What the board does | What a client shows |
 | --- | --- | --- |
-| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info_to_stove` is `"true"`. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
+| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
 | A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests). | The command's result |
 | More than 8 commands waiting | The next command is refused. | "not sent: too many commands waiting" |
 | A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. | "Stove state" unknown |
-| Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info_to_stove: "true"`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
-| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. Nothing is written at boot or link-up, except the board info and the clock when `send_board_info_to_stove` is `"true"`. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
+| Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
+| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. Nothing is written at boot or link-up, except the board info and the clock when `send_board_info` is `true`. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
 | Stove alarm | The alarm is shown. The board clears it only through "Clear alarm". | "Stove alarm" on, with code and message |
 | A second master on the wire | A warning in the log. Its traffic breaks the answers, so the link goes down as above. | As "the stove stops answering" |
 
@@ -213,7 +213,8 @@ the documents named here.
 | --- | --- | --- |
 | ESPHome native API, without the key | Anyone on the network | `api: encryption: key`, set in the example. No command goes without the key. Such a device can find the board by mDNS. A device on the network can hold the API's connections. ESPHome takes 5 at most and drops one that did not log in after 60 s. The stove's panel still works. |
 | ESPHome native API, with the key | Any client that holds the key: Home Assistant, an app, a script | None past the key. The client can send every command of every entity. No check reads which client asked. The board's checks still apply, among them read only and [the start checks](#the-start-checks). No command can turn any of these checks off. The same key also installs firmware. See "OTA upload". |
-| The board's time | With `platform: homeassistant`: any client that holds the key. With `platform: sntp` (the example): anyone who can answer its request, since nothing signs the answer. That is a device on your network, the path to the time servers, or the servers. | None. With `platform: homeassistant`, ESPHome takes a time from any client that logged in, asked for or not. For a time only your network gives, set the `servers:` of `platform: sntp` to a time server on it, or use `platform: homeassistant`. With `send_board_info_to_stove: "true"`, the board writes that time to the stove with the next board info, within 15 min. Otherwise the time only feeds "Current on time". |
+| The board's time | With `platform: homeassistant`: any client that holds the key. With `platform: sntp` (the example): anyone who can answer its request, since nothing signs the answer. That is a device on your network, the path to the time servers, or the servers. | None. With `platform: homeassistant`, ESPHome takes a time from any client that logged in, asked for or not. For a time only your network gives, set the `servers:` of `platform: sntp` to a time server on it, or use `platform: homeassistant`. With `send_board_info: true`, the board writes that time to the stove with the next board info, within 15 min. Otherwise the time only feeds "Current on time". |
+| The source of the code | Whoever can push to the repository you build from, or change the `ref` in your device file | None past your own choice of `ref`. `external_components:` fetches the component at each build. Name a commit: a push to the repository then changes nothing until you change the `ref`. A branch name takes what the branch holds at the next refresh (every day by default). With no network, ESPHome builds from the copy it has. The fetched code becomes your firmware, so it can turn off every check of the board: read a change before you move to a new commit. A private repository's token sits in clear text in ESPHome's cache. See [Setup](setup.md#where-the-code-comes-from). |
 | OTA upload | Anyone on the network | OTA `encryption:`, set in the example. It uses the API key, so anyone who holds the API key can install any firmware. That firmware can turn off every check of the board. |
 | Home Assistant | Any Home Assistant user | Home Assistant's login. Any user can start the stove. Keep it off voice assistants and HomeKit. |
 | Home Assistant taken over | Whoever controls it | None. It holds the API key, and it gives the time when the device file uses `platform: homeassistant`. So the rows "ESPHome native API, with the key", "The board's time" and "OTA upload" apply. If it also runs the ESPHome Device Builder, the "ESPHome Device Builder" rows apply too. |
@@ -226,7 +227,7 @@ the documents named here.
 | The wire | Physical access | None, as with the Ceza Wi-Fi board. |
 | The stove's controller, or the wire, taken over | Physical access | None. Every check reads what the controller answers (firmware code, alarm, stove state, limits). A controller that gives false answers passes them. "Log stove values" logs the brand and model texts as the controller gives them. |
 | The log | Whoever reads it | Read a log before you share it. The list below the table says what it holds. Requests and answers appear only at VERBOSE. The code of this folder never logs the Wi-Fi name, the IP address or the technical menu's password. |
-| Values written into the stove | The stove and Ceza's app | The board info is off unless `send_board_info_to_stove: "true"`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal and the clock. The IP address and the Wi-Fi name stay in the controller after the option is back to `"false"`. |
+| Values written into the stove | The stove and Ceza's app | The board info is off unless `send_board_info: true`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal and the clock. The IP address and the Wi-Fi name stay in the controller after the option is back to `false`. |
 
 - An ESPHome Device Builder with no login lets anyone who reaches it install any firmware, which can turn off
   every check of the board. It also lets them run any code on its host. It holds the device files and their
@@ -235,10 +236,9 @@ the documents named here.
 - The log holds each command with its value and the entity that asked. It holds each clock write with the time
   written. A write not confirmed is logged at WARNING, with the stove's answer when it was a wrong one. After "Log
   stove values", the log also holds every code of the table with its value, the six chrono programs (`Z311` to
-  `Z426`) and the brand and model texts. ESPHome's own lines log the IP address and the Wi-Fi names it scans. At
-  VERBOSE they also log the `wifi_info` sensors (IP address, Wi-Fi name). A log sent to another host with ESPHome's
-  `syslog:` travels as plain UDP.
-- `tests/check-stove-safety.py` checks the "Web server" and "MQTT" rows for the files of this folder only, not for
-  your device file.
-- With `stove_read_only: "true"`, the board sends no write, command or board info, whichever client asks. Firmware
+  `Z426`) and the brand and model texts. ESPHome's own lines log the IP address and the Wi-Fi names it scans. A log
+  sent to another host with ESPHome's `syslog:` travels as plain UDP.
+- `tests/check-stove-safety.py` checks the "Web server" and "MQTT" rows for the example device files and the
+  component only, not for your device file.
+- With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
   installed over OTA, USB or the ESPHome Device Builder can turn it off.

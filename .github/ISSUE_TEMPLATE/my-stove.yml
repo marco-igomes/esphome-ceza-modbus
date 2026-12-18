@@ -72,7 +72,7 @@ body:
     attributes:
       label: Commands tried
       value: |
-        Leave this empty if you ran the board read only (stove_read_only: "true").
+        Leave this empty if you ran the board read only (read_only: true).
         Try a command only while you watch the stove. One command at a time, and wait for its result.
 
         | Command            | Value you sent | "Stove last command result" shows | Stove's display after |
