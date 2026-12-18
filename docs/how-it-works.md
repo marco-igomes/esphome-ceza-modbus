@@ -62,7 +62,7 @@ The files are in `components/ceza_modbus/`:
   - hydro on or off (`F700`).
 
   They are not another program. So the checks, the commands and the thermostat are meant to be the same for every
-  stove. See [What is tested](tested.md) for the stove they were read on.
+  stove. See [What was measured](measured.md) for the stove they were read on.
 - No code here is tied to 9 kW. Only the recorded values in `tests/fixtures/` are. They are the factory values of
   a 9 kW stove, as its parameters code `D011` names them. A stove of another power holds other factory values. The
   board reads and logs them but does not use them.
@@ -182,7 +182,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The defaults of each kind of stove | `STOVE_TYPES` in `stove_types.py` |
 | The table file the build holds | `CONTROLLER_FAMILIES`, `FILTER_SOURCE_FILES`, the define `CEZA_TABLE_HEADER`, in `__init__.py` |
 | An entity key: its default name, Ceza code, unit, icon, class and category | the table of its type in `<type>/__init__.py` |
-| The source text a command carries into the log | `set_source` in each `<type>/__init__.py`; the text is fixed per key |
+| The source text a command carries into the log | `set_source` in `number/`, `button/`, `switch/` and `select/` `__init__.py`, the text fixed per key; for the thermostat, the constant `CLIMATE_SOURCE` in `climate/stove-climate.cpp` |
 | What the thermostat shows, and which presets and fan modes it has | `read_climate_state`, `ceza-stove-climate.h`; `climate/__init__.py` (from the hub's options) |
 | Which entities update at a refresh | `RefreshedEntity`, `CezaModbus::setup()` |
 | The board's time | the option `time_id` in `__init__.py`; `CezaModbus::read_timestamp` |
@@ -190,23 +190,13 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 
 ## Ceza codes
 
-A Ceza code is a letter and three digits, such as `E001`. The table maps each code to a register. The code ids
-are Ceza's. The names beside them in the comments of the entity tables and the table file are this project's.
-
-| Letter | Kind |
-| --- | --- |
-| C | configuration |
-| D | readings and states, such as `D012` the alarm and `D009` the stove state |
-| E | settings with a range, such as `E001` the target temperature |
-| F | on/off settings, such as `F000` the stove on or off |
-| H, L, P | the parameters of each level the stove runs through: shutdown and cleaning, ignition, power |
-| Z | the chrono programs |
+The table maps each code to a register. What a code is, its letter and the codes an owner meets are in
+[Safety, The codes](safety.md#the-codes).
 
 - "Ph2" is Ceza's name for the controller family of the table (`ceza-ph2-registers.h`). Another family keeps its
   codes in other registers and gets a table of its own. Nobody checked whether another family uses the same codes,
   because no other family was read.
-- Most codes have no meaning written in this folder, because Ceza's own code list is not published. See
-  [Sources](tested.md#sources).
+- Ceza's own code list is not published. See [Sources](tested.md#sources).
 - To add a code to a table, do these steps:
   1. Write its row with the fields the table's first comment names.
   2. Keep the rows sorted by code.
@@ -214,12 +204,6 @@ are Ceza's. The names beside them in the comments of the entity tables and the t
 
   The tests check the order and that its registers sit in a poll block.
 - A code not in the table reads unknown and sends nothing ("not sent: the code cannot be written").
-- A code is written as Ceza writes it, such as `F000` or `D012`. A value is written `code` = value, such as
-  `F000` = 1.
-- A start is `F000` = 1. A start-type command is one that can light the stove or start a motor run.
-  `START_COMMANDS` lists them. See [Safety](safety.md#the-start-checks) for how they read to a user.
-- A motor run is pellet loading (`D100` = 1) or burner cleaning (`D104` = 1). The stove shows either as logic
-  state (`D006`) 10.
 - Each command ends with one result. See [Command results](entities.md#command-results).
 - See [What is tested](tested.md#table-rows-not-proven) for the rows of the table not proven on the stove.
 
@@ -295,8 +279,7 @@ A family that is not the stove's shows wrong readings. By default it also refuse
 
 ## Add a board
 
-Copy `examples/esp32-devkit.yaml` as the device file of the board. Set `esp32: board:` and the two pins of `uart:`.
-Pick pins that are free on your board. The component sets no board and no pin.
+Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) says for a board that is not listed.
 
 - The examples were built only for classic ESP32 boards (not S2, S3, C3 or C6).
 - Keep the ESP-IDF framework: it is the only one the examples were built with.
@@ -323,17 +306,14 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
 - `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome itself on copies of the component. It checks the
   choice of the table file and of the kind of stove, and the refused keys of a switch. With `COMPILE=1` it also
   compiles a build with the made-up table. It needs ESPHome, so it is not part of `make -C tests`.
-- Validate an example with ESPHome after you copy `examples/secrets.example.yaml` to `examples/secrets.yaml` and
-  fill it in: `esphome config examples/m5stack-atom-lite.yaml`.
+- To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
+- `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100` and its exclusions file: see
+  [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
 - The tests on a real stove are yours to run. See [Live tests](live-tests.md).
 - Each test program and each check script says what it covers in its first lines.
-- Run `check-private-data.py` before you publish a fork. It finds these:
-  - IP, MAC and e-mail addresses, device numbers, keys and passwords written out in a `.yaml` file;
-  - values in `examples/secrets.example.yaml` that are not placeholders;
-  - private values in the fixtures.
-
-  It does not find names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in
-  this folder out of git.
+- Run `check-private-data.py` before you publish a fork. Its first lines say what it finds. It does not find
+  names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in this folder out of
+  git.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds were replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the

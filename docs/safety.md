@@ -4,8 +4,7 @@ This page is for the person who installs and uses the firmware. It says what the
 each fault, what it relies on, and who can reach it. Read it before [Setup](setup.md). See
 [Live tests](live-tests.md) for the tests to run on a real stove.
 
-The codes (`F000`, `D012` and so on) are Ceza's. See [Ceza codes](how-it-works.md#ceza-codes) for what they are.
-See [How it works](how-it-works.md#where-each-rule-lives) for where each rule lives in the code.
+The codes (`F000`, `D012` and so on) are Ceza's. See [The codes](#the-codes) for the ones this page uses.
 
 ## Before you use it
 
@@ -17,7 +16,7 @@ clear a safety alarm, which relights the stove. It can also run the pellet feede
 - You are responsible for your stove, its installation and its safety. The stove's own safety devices must be
   installed and working. This firmware never replaces them. Keep the stove's own panel within reach.
 - It was measured on one stove only. Another stove can keep a code elsewhere. See
-  [What is tested](tested.md#not-tested) for what has not run on a real stove.
+  [What was measured](measured.md) for that stove, and for what has not run on a real stove.
 - Compile it before you trust it. See [live test 1](live-tests.md). The code may differ from the builds in
   [What is tested](tested.md).
 - It starts read-only. Check each value against the stove's panel before you turn writes on.
@@ -28,6 +27,35 @@ clear a safety alarm, which relights the stove. It can also run the pellet feede
   limit on them. Turn them off here or from the stove's panel.
 - Turning "Eco stop" off can relight the stove. This is the stove's own logic. The board sends no start command.
 - The board does not write back a change made on the panel.
+
+## The codes
+
+A Ceza code is a letter and three digits, such as `E001`. A value is written `code` = value, such as `F000` = 1.
+The code ids are Ceza's. Ceza's own code list is not published, so most codes have no meaning written in this
+folder. The names beside them in the comments of the entity tables and the table file are this project's.
+
+| Letter | Kind |
+| --- | --- |
+| C | configuration |
+| D | readings and states, such as `D012` the alarm and `D009` the stove state |
+| E | settings with a range, such as `E001` the target temperature |
+| F | on/off settings, such as `F000` the stove on or off |
+| H, L, P | the parameters of each level the stove runs through: shutdown and cleaning, ignition, power |
+| Z | the chrono programs |
+
+These codes appear on this page and in the log:
+
+| Code | What it is |
+| --- | --- |
+| `F000` | The stove on or off. `F000` = 1 is a start, `F000` = 0 a stop. |
+| `D002` | The controller's firmware code. "Stove firmware code" shows it. |
+| `D009` | The stove state, such as off, igniting, on and extinguishing. "Stove state" shows it. |
+| `D012` | The alarm. 0 means no alarm. "Clear alarm" sends `D012` = 0. |
+| `D006` | The logic state: the step the stove is in, finer than its state. 10 means a motor run shows. |
+| `D100` | Pellet loading. `D100` = 1 runs the pellet feeder. |
+| `D104` | Burner cleaning. `D104` = 1 runs the fumes extractor. |
+
+A motor run is pellet loading or burner cleaning.
 
 ## What can start the stove
 

@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you. Remove your Wi-Fi name, IP addresses and API key from anything you paste.
+        Thank you. Remove your Wi-Fi name, IP addresses and API key from anything you paste. Also delete the
+        chrono lines (`Z311` to `Z426`) from the "Log stove values" log: they hold the times your stove runs.
   - type: input
     id: firmware_code
     attributes:
@@ -65,7 +66,10 @@ body:
     id: log_stove_values
     attributes:
       label: Log lines from "Log stove values"
-      description: The board's log lines while the "Log stove values" button runs.
+      description: >-
+        The board's log lines while the "Log stove values" button runs. They hold every code of the table with its
+        value, the brand and model texts, and the six chrono programs (`Z311` to `Z426`: the times and weekdays the
+        stove runs). Delete the chrono lines before you post.
       render: text
   - type: textarea
     id: commands

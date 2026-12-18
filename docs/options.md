@@ -67,7 +67,7 @@ them only if your stove's own limits differ. "Log stove values" logs the stove's
   board refuses a value outside those limits. The result is "not sent: outside the stove's limits".
 
 No key picks the kind of stove or the controller family, and no key names a register table. The firmware has one of
-each. See [How it works](how-it-works.md#add-a-controller-family) for when such a key appears.
+each.
 
 ## Options of an entity key
 
@@ -77,6 +77,7 @@ are refused, with the text in [Troubleshooting](troubleshooting.md#esphome-confi
 | Key | Refused option | Why |
 | --- | --- | --- |
 | a switch | `restore_mode`, `initial_state`, `restore_state` | A stove switch sends no command at boot. |
+| a switch | `inverted` | With `inverted: true`, ESPHome swaps on and off, so "off" would send the "on" command: a start, for "Stove". |
 | a number | `min_value`, `max_value`, `step` | The hub options above set each range. |
 | the thermostat | `restore_mode` | The thermostat restores nothing. |
 

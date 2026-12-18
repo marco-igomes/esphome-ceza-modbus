@@ -91,8 +91,10 @@ the step of its script `device_script_show_when_connected`. That script runs its
 from your own `on_value`, say, when a change should set the LED again.
 
 Every example lists a "Stove connected" entity. Keep it in your device file: the LED reads it, and so does a client
-that needs to know the link is down. Another board is a device file of its own. See
-[Add a board](how-it-works.md#add-a-board).
+that needs to know the link is down.
+
+A board that is not listed is a device file of its own. Copy `examples/esp32-devkit.yaml`. Set `esp32: board:` and
+the two pins of `uart:`. Pick pins that are free on your board. The component sets no board and no pin.
 
 The example sets the pins of the first port listed for its board. For another port, set the two pins in the
 `uart:` block of your device file:

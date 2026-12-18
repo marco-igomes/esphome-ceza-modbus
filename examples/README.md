@@ -15,6 +15,6 @@ install one and when to turn writes on.
 - Each example lists every entity key. Delete the ones you do not want. See
   [Entities](../docs/entities.md#entity-keys).
 - For another board, see [Setup, Install](../docs/setup.md#install) and
-  [How it works, Add a board](../docs/how-it-works.md#add-a-board).
+  [Wiring, The pins of each board](../docs/wiring.md#the-pins-of-each-board).
 - To check an example with ESPHome, copy `secrets.example.yaml` to `secrets.yaml` here and fill it in. Then run
   `esphome config examples/m5stack-atom-lite.yaml` from the root of the clone.

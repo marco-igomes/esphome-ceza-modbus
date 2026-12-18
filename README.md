@@ -43,7 +43,7 @@ often has a Wi-Fi module and uses the "My Stove Remote" app.
 
 The Ceza controller is one board for several kinds of appliance, air and hydro. This firmware was measured on an
 air pellet insert. Hydro stoves use the same codes, but they were not tested. See
-[What is tested](docs/tested.md#not-tested) for what that means.
+[What was measured](docs/measured.md#not-tested) for what that means.
 
 Some brands that use a Ceza controller:
 
@@ -55,7 +55,7 @@ This project is not made, endorsed or supported by Ceza, Solzaima, Red Pod or St
 of their owners. They appear here only so you can tell whether your stove may fit.
 
 To check your stove, look for CEZA on the controller board. You can also look for it on the Wi-Fi module and in its
-app. Then compare your stove with [the stove it was measured on](docs/tested.md#the-stove-it-was-measured-on).
+app. Then compare your stove with [the stove it was measured on](docs/measured.md#the-stove-it-was-measured-on).
 
 ## What you need
 
@@ -77,7 +77,8 @@ app. Then compare your stove with [the stove it was measured on](docs/tested.md#
    [Entities](docs/entities.md#entity-keys). Install again. Now the controls send commands to the stove.
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
-This is the smallest device file. It only reads. Its `external_components:` source is for a public repository.
+This is the smallest device file for the steps above. It only reads: with `read_only` at its default, `true`, the
+two numbers send nothing. Its `external_components:` source is for a public repository.
 [Setup](docs/setup.md#where-the-code-comes-from) has the form for a private one.
 
 ```yaml
@@ -126,10 +127,20 @@ text_sensor:
   - platform: ceza_modbus
     stove_state:
     stove_firmware_code:
+    stove_last_command_result:
 
 sensor:
   - platform: ceza_modbus
     room_temperature:
+
+number:
+  - platform: ceza_modbus
+    target_temperature:
+    power_level:
+
+button:
+  - platform: ceza_modbus
+    log_stove_values:
 ```
 
 [examples/m5stack-atom-lite.yaml](examples/m5stack-atom-lite.yaml) and
@@ -147,8 +158,9 @@ commands when they are not safe. [Safety](docs/safety.md#the-start-checks) expla
 ## Security and privacy
 
 No cloud service is used. The API key also installs firmware, so keep `secrets.yaml` out of git and private. The
-log can hold your IP address and Wi-Fi name: read it before you share it. See
-[Safety](docs/safety.md#who-can-reach-it).
+log can hold your IP address and Wi-Fi name: read it before you share it. After "Log stove values", it also holds
+the stove's chrono programs (`Z311` to `Z426`): the times the stove runs, and the weekdays. Delete those lines before
+you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 
 ## Pages
 
@@ -161,14 +173,18 @@ log can hold your IP address and Wi-Fi name: read it before you share it. See
 | [Entities](docs/entities.md) | The entity keys, what your client shows, and the result of each command |
 | [Safety](docs/safety.md) | The commands the firmware refuses, and what it does on each fault |
 | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
-| [What is tested](docs/tested.md) | What ran on a real stove and what did not |
+| [What was measured](docs/measured.md) | The stove it was measured on, and what has not run on a real stove |
+| [What is tested](docs/tested.md) | How each fact is known: what ran on a real stove, and the sources |
 | [How it works](docs/how-it-works.md) | The layers of the component, and how to add an entity, a kind of stove, a controller family or a board |
 | [Examples](examples/README.md) | The two example device files and their secrets file |
 
 ## Help and contributing
 
-- **Your stove.** Report it with the "My stove" issue form, even when it works. See
-  [Contributing](CONTRIBUTING.md).
+- **Your stove.** Report it with the [**My stove** form][my-stove-form], even when it works. It asks for the
+  firmware code (`D002`), the appliance type, and a table of readings, each next to what the stove's display shows.
+  It also asks for the "Log stove values" log lines and, if you tried commands, a table of their results. Delete
+  the chrono lines (`Z311` to `Z426`) from the log first. With your report, the code can join the list of known
+  firmware codes. To change the code, see [Contributing](CONTRIBUTING.md).
 - **A problem.** Read [Troubleshooting](docs/troubleshooting.md), then open a "Problem" issue.
 - **A safety problem.** A way to send a command that the checks should refuse: report it privately. See
   [Security](SECURITY.md).
@@ -185,3 +201,5 @@ credit, and you must share it under the same licence. You may not use it for com
   maintainer may also license it under other terms.
 - **Built firmware.** The licence covers the source in this folder. A built firmware also contains ESPHome's C++
   code, which is under GPLv3. Whoever shares a built firmware must check both licences.
+
+[my-stove-form]: https://github.com/marco-igomes/esphome-ceza-modbus/issues/new?template=my-stove.yml

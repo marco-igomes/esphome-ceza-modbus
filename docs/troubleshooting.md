@@ -42,9 +42,10 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 | `This feature is only available on [<Platform.ESP32: 'esp32'>].` | Use an ESP32 board. |
 | `Platform missing. You must include one of the available platform keys: …` | Add the `esp32:` block with your board. The component sets no board and no framework. |
 | `a stove switch sends no command at boot: remove restore_mode.` (also `remove initial_state.`, `remove restore_state.`) | Remove that key from the switch. |
+| `Inverted is not supported for this platform!.` (under a switch, with `inverted: true` or `inverted: false`) | Remove `inverted:` from the switch. With it, "off" would send the "on" command: a start, for "Stove". |
 | `[min_value] is an invalid option for [target_temperature].` (also `max_value`, `step`, and the other numbers) | Remove the key. The hub options set every range. See [Options](options.md#the-hub-options). |
 | `[restore_mode] is an invalid option for [climate.ceza_modbus].` | Remove the key. The thermostat restores nothing. |
-| `[stove_type] is an invalid option for [ceza_modbus]. Please check the indentation.` (also `controller_family`, `register_table`) | Remove the key. The firmware has one controller family and one kind of stove, and no key picks them. See [How it works](how-it-works.md#add-a-controller-family). |
+| `[stove_type] is an invalid option for [ceza_modbus]. Please check the indentation.` (also `controller_family`, `register_table`) | Remove the key. The firmware has one controller family and one kind of stove, and no key picks them. |
 | `Name cannot be None when esphome->friendly_name is not set!.` | The thermostat's default name makes it the device's main entity. Set `friendly_name:` under `esphome:`, or give the thermostat a `name:`. |
 
 ## Known limits

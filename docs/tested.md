@@ -1,32 +1,8 @@
 # What is tested
 
 This page is for a maintainer. It says how each fact is known. Everything here was measured on one stove. See
+[What was measured](measured.md) for that stove and for what has not run on a real stove. See
 [Live tests](live-tests.md) for the tests to run on yours.
-
-## The stove it was measured on
-
-Compare your stove with this list before you trust a register. A register is a numbered memory cell in the
-controller.
-
-| | |
-| --- | --- |
-| Kind | air pellet insert: it heats room air and has no water circuit |
-| Power | 9 kW |
-| Power levels | 5, and an automatic mode that follows a target temperature |
-| Room fan | one, with 5 levels and an automatic level |
-| What the stove measures | room temperature, fumes temperature, fumes extractor speed, combustion airflow |
-| Firmware code, `D002` | `480611_06` |
-| Parameters code, `D011` | `30300001` |
-| Controller board | label `FSECZ110P0`; the print on the board ends in `Z110V1` |
-| Adapter board in the stove | label `FSECZ051P0`, print `ECSWMZ051V4`: a THERM. terminal, an RJ socket and a four-pin header, J4 |
-| Ceza Wi-Fi board it had | `ECSWCZ102V3` |
-
-The firmware code (`D002`) says where the controller keeps each value. The parameters code (`D011`) says which
-factory values it holds.
-
-- A stove that reads the same two codes may keep every value in the same place.
-- A stove with other codes may keep some values elsewhere. Start read-only and compare each reading with the
-  stove's panel.
 
 ## On a computer
 
@@ -86,45 +62,6 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Burner cleaning on 0.22 s after pellet loading on, stove off | "D104=1 not sent: pellet loading or burner cleaning is on", then "D100=1 confirmed" |
 | The other run's off during a run, stove off | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
 | The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | "Burner cleaning" stayed off |
-
-## Not tested
-
-- **The `ceza_modbus` component on a stove.** The rows above ran on a build with the same C++ checks, and YAML
-  packages to list the entities. The component's entities, its thermostat updates and its hub loops have run on a
-  computer and in builds only.
-- **Writes no entity sends.** The chrono programs (`Z311` to `Z426`), `D004` and the other writable codes of the
-  table are built from recorded frames. A Ceza Wi-Fi board wrote those frames. They have not run on hardware with
-  this board. Every code an entity writes has run (the rows above). So have the clock and the board info.
-- The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17).
-- What the input registers `0x006E`, `0x006F` and `0x0072` hold. They were logged after a clock write.
-- The live tests that no row of this page names. See [Live tests](live-tests.md). Also part (f) of test 13, which
-  asks for a run with the stove burning.
-- "Clear alarm" sending nothing during a motor run.
-- Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
-- A start-type command refused when the alarm or the stove state is too old (1.5 s). See
-  [Safety](safety.md#the-start-checks).
-- "Eco stop" off and "Room thermostat" off refused like a stove start.
-- "Stove" off and the thermostat's off while the stove does not answer the reads of its readings. Also a command
-  the board took just before those reads went unread.
-- "Burner cleaning" staying off while a pellet loading "on" of the board waits, and for 5 s after.
-- A motor-run stop asked for while its own start waits and the stove is not off.
-- A pellet loading or burner cleaning "on" with a lost, late or broken answer, or an exception.
-- A whole burn, from the start to the end of the shutdown.
-- The M5Stack Atom Lite on its own Grove port (the pins of `examples/m5stack-atom-lite.yaml`).
-- The plain ESP32 board on a stove.
-- Power from the stove through a step-down converter.
-- A 3.3 V to 5 V level shifter in place of the resistors.
-- Any other stove, and any stove that heats water. Its codes are in the table, but they were read from a stove
-  with no water circuit.
-- The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer. Also that a client shows no
-  light for it.
-- The board's time from `platform: sntp`, as the example gives it. Every clock row above ran with Home Assistant's
-  time.
-- Not decoded:
-  - the board info state value;
-  - the chrono state byte (`01 43 13 02`);
-  - the byte after the six chrono records;
-  - the firmware codes `D001`, `D003` and `D010`.
 
 ## Table rows not proven
 

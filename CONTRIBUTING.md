@@ -4,12 +4,7 @@ Thank you for helping. Reports from other stoves are the most useful thing you c
 
 ## Report your stove
 
-Open an issue with the [**My stove** form][my-stove-form]. It asks for the firmware code (`D002`), the appliance
-type, and a table of readings, each next to what the stove's display shows. It also asks for the "Log stove values"
-log lines and, if you tried commands, a table of their results. With that, the code can join the list of known
-firmware codes.
-
-[my-stove-form]: https://github.com/marco-igomes/esphome-ceza-modbus/issues/new?template=my-stove.yml
+Open an issue with the **My stove** form. The [README](README.md#help-and-contributing) says what it asks for.
 
 ## Change the code
 
@@ -31,17 +26,26 @@ firmware codes.
    ```
 
    A change to the component's options or entity keys also runs the config tests:
-   `make -C tests config-tests ESPHOME=<esphome>`.
+   `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what
+  they check.
 
 4. Test on a real stove only what you can watch, and say in the pull request what you tested. [Live
    tests](docs/live-tests.md) lists the tests.
 
 ## Before you open a pull request
 
-- `make -C tests` passes. It includes `tests/check-private-data.py`, which fails on IP addresses, MAC addresses,
-  Wi-Fi names and other private values.
+- `make -C tests` passes. It includes `tests/check-private-data.py`. Its first lines say what it finds. See
+  [How it works, Tests](docs/how-it-works.md#tests) for what it does not find.
 - Logs and recordings in the change hold no private values.
 - A change to what an entity does, or to a check, updates the docs in the same pull request.
+- A change to the C++ headers leaves every line and every branch side of them run by a test. Check it with
+  `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100`. It needs clang, `llvm-profdata` and `llvm-cov`. It prints
+  the lines and branches each header runs, and fails below 100 %.
+  - `tests/coverage-exclusions.txt` lists the conditions that no test input can make false: a header, a line, the
+    condition and the reason. The report leaves the two sides of each out of the totals. It fails when an entry no
+    longer matches its line, when both sides ran, or when the true side did not run: an entry may leave out a false
+    side only.
+  - Add an entry only for a condition that is never false. Otherwise write the test.
 
-The CI runs the same tests with GCC and Clang, validates and builds each example with ESPHome, runs the config
-tests, lints the YAML, checks the links in the docs, and scans every commit for secrets.
+The CI runs the same tests with GCC and Clang, runs the coverage step above, validates and builds each example with
+ESPHome, runs the config tests, lints the YAML, checks the links in the docs, and scans every commit for secrets.

@@ -61,8 +61,12 @@ external_components:
 ```
 
 Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in clear text in its cache, in the
-`.git/config` file of the cloned folder under `.esphome/external_components/` in your config folder. Delete the
-token once you use the short form.
+`.git/config` file of each cloned folder under `external_components/` in ESPHome's data folder. That folder is
+`.esphome/` beside your device file, and `/data` in the Home Assistant add-on. Each `ref` has its own cloned folder.
+
+Deleting the token from `secrets.yaml` does not remove the cached copies. Once you use the short form, revoke the
+token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
+too, so the next build is slow. This is unverified on 2026.11.3.
 
 A clone of this repository can use its own `components` folder. The examples do, with a path from the example's own
 folder:

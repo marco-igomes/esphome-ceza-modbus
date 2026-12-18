@@ -25,7 +25,7 @@ switch:
 - A key has no ESPHome `id:` unless the file gives one.
 - The log names the key that sent a command by its fixed text, whatever its name. For the key `stove`, the line is
   `command <result> (from switch Stove)`. The result text has no entity name in it.
-- A switch takes no `restore_mode:`, `initial_state:` or `restore_state:`. A number takes no `min_value:`,
+- A switch takes no `restore_mode:`, `initial_state:`, `restore_state:` or `inverted:`. A number takes no `min_value:`,
   `max_value:` or `step:`. See [Options](options.md#options-of-an-entity-key).
 
 `sensor:`
@@ -173,7 +173,7 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
   `(unread: D100)`, or how old a read was.
 
-See [What is tested](tested.md) for what has run on a real stove and what has not.
+See [What was measured](measured.md) for the stove it was measured on and what has not run on a real stove.
 
 ## Chrono programs and the clock
 
@@ -222,4 +222,4 @@ translates them.
 | `not sent: outside the stove's limits` | The value is outside the limits the stove gave for the setting. | Pick a value inside the limits. |
 | `not sent: the stove's limits are not read yet` | The board has not read the limits since the link came up. | Wait a few seconds, then press again. |
 | `not sent: not a valid value` | The code cannot take this value. An example is a fraction of a whole step. Another is a value other than 0 or 1 for an on/off code. | Pick another value. |
-| `not sent: the code cannot be written` | The code is read-only, or not in the table, or it is `D012` outside "Clear alarm". | Check the code. |
+| `not sent: the code cannot be written` | The code is read-only, or not in the table, or it is `D012` outside "Clear alarm". Or it is a chrono code (`Z311` to `Z426`) and the board has not read the programs yet. Or the table breaks its own rules, which the Ph2 table does not: a chrono row of a seventh program, or past the program's record; a write method the code does not know; two codes sent as a pair that are not two whole registers next to each other. | Check the code. For a chrono code, wait until the programs are read. |

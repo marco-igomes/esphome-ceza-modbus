@@ -4,7 +4,8 @@ These tests are for the person who installs the firmware. Run them yourself, on 
 
 Before you start:
 
-- Keep the stove cold and off, unless a test says otherwise.
+- Keep the stove cold and off, unless a test says otherwise. A test that starts or stops the stove, or needs it
+  burning, says so in its first line.
 - Keep the stove's panel within reach.
 - Keep the log open.
 
@@ -18,8 +19,9 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
    - The log shows no write after boot. With `send_board_info: true`, it shows only the board info and
      the clock. It also shows the line `clock write <date and time> confirmed`, with your local date and time.
    - On an M5Stack Atom Lite, the device's entities show no light for its LED.
-3. Read-only: set `read_only: true`, install, and turn "Stove" on. Expect "not sent: the board is set to
-   read only" and no write in the log. Then set it back.
+3. Read-only, with the stove off: a start goes out if the board is not read only. Set `read_only: true` and
+   install. Check that the log over USB shows `master started, read only`. Only then turn "Stove" on. Expect "not
+   sent: the board is set to read only" and no write in the log. Then set `read_only: false` again and install.
 4. Link loss: with the stove off, unplug the answer wire. Expect these results:
    - After 10 s, "Stove connected" is off and "Stove alarm" is unknown.
    - Turn "Stove" on. Expect "not sent: no link to the stove".
@@ -34,11 +36,11 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 6. No client: disconnect every client of the native API for a few minutes. For example, in Home Assistant, disable
    the device. Expect the stove to go on as it was, and nothing written. With `send_board_info: true`,
    expect only the board info and the clock.
-7. Rate limit: with the stove off, turn "Stove" on. Then turn it off at once. Then turn it on again within 30 s.
-   Expect the second start refused with "not sent: repeated too soon", and the stop sent. This is a real start,
-   and its stop lands during ignition. Pick the moment.
+7. This starts the stove, and stops it at once. Pick the moment. Rate limit: with the stove off, turn "Stove" on.
+   Then turn it off at once. Then turn it on again within 30 s. Expect the second start refused with "not sent:
+   repeated too soon", and the stop sent. The stop lands during ignition.
 8. Paired write: change "Pellet recipe" by one step. Expect one write and "confirmed". Change it back.
-9. Extinguishing: turn the stove off. Expect the thermostat's action to show "cooling" until the stove is off.
+9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "cooling" until the stove is off.
 10. Refused start with an alarm: while the stove shows an alarm, turn "Stove" on and set the thermostat to heat.
     Expect "not sent: alarm present, clear it first" for both, and no write in the log. Run this test the first
     time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the refusal.
@@ -63,8 +65,9 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
       ended, and "Burner cleaning" off throughout.
     - (e) 30 s after the "on" of (d), turn pellet loading on and burner cleaning on within 1 s. Expect "not sent:
       pellet loading or burner cleaning is on" for burner cleaning. Turn pellet loading off.
-    - (f) With the stove burning, turn one on. Expect "not sent: the stove is not off".
-14. Eco stop: with "Room thermostat" on and nothing wired to the stove's thermostat terminal, turn "Eco stop" on
+    - (f) This needs the stove burning. It starts and stops nothing. Turn one on. Expect "not sent: the stove is
+      not off".
+14. This stops a burning stove, and the stove may relight. Eco stop: with "Room thermostat" on and nothing wired to the stove's thermostat terminal, turn "Eco stop" on
     while the stove burns. Expect the shutdown to start within a few seconds, and no relight while "Eco stop"
     stays on. Turn "Eco stop" off. Expect "F004=0 confirmed". On `480611_06`, expect the stove to relight within a
     few seconds with no start command. On another stove, note whether it relit. Then wait 30 s and cause another
@@ -77,23 +80,24 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     `components/ceza_modbus/ceza-ph2-registers.h`. Install. Move "Target temperature" one step. Expect "not sent:
     unknown controller firmware" and no write in the log, not even the board info and the clock. Then put the file
     back and install again.
-16. Thermostat heat with a target in one call: with the stove off, send one climate call that sets the target and
-    the mode heat together. For example, in Home Assistant, call `climate.set_temperature` with `temperature:` and
-    `hvac_mode: heat`. Expect the target written before the start, both "confirmed".
+16. This starts the stove. Pick the moment. Thermostat heat with a target in one call: with the stove off, send one
+    climate call that sets the target and the mode heat together. For example, in Home Assistant, call
+    `climate.set_temperature` with `temperature:` and `hvac_mode: heat`. Expect the target written before the start,
+    both "confirmed". Then turn "Stove" off. Wait until "Stove state" reads off before test 17.
 17. Thermostat presets: pick PL2. Expect `E600` = 2, then `F001` = 0, both "confirmed". Pick none. Expect
     `F001` = 1.
 18. Service: note "Hours since service" and "Operating hours" (`D004`). Press "Reset service time". Expect
     `D005=0 confirmed` and "Operating hours" unchanged. Write the noted value back with the number "Hours since
     service". Expect "confirmed". Then move "Service interval" one step and back. Expect "confirmed" both ways.
-19. Stove start during a run: with the stove off, turn burner cleaning on. Wait 10 s after its "on", so the refusal
-    comes from the run that shows. Then turn "Stove" on and set the thermostat to heat. Expect "not sent: pellet
-    loading or burner cleaning is on" for each, no command taken in the log, and the cleaning still on. Turn
-    burner cleaning off. Do the same during pellet loading. A start that is not refused here lights the stove.
-    Pick the moment.
-20. Run after a stove start: with the stove off, turn "Stove" on. Within 30 s, turn pellet loading on, then burner
-    cleaning on. Expect "not sent: the stove is turned on or was just turned on" for both. Once "Stove state"
-    left "off", expect "not sent: the stove is not off" instead. Expect no command taken in the log. This is a real
-    start, so pick the moment. It fits the start of test 7. Do this with test 14 as well. Once the eco stop put
+19. A start that is not refused here lights the stove. Pick the moment. Stove start during a run: with the stove
+    off, turn burner cleaning on. Wait 10 s after its "on", so the refusal comes from the run that shows. Then turn
+    "Stove" on and set the thermostat to heat. Expect "not sent: pellet loading or burner cleaning is on" for each,
+    no command taken in the log, and the cleaning still on. Turn burner cleaning off. Do the same during pellet
+    loading.
+20. This starts the stove. Pick the moment. Run after a stove start: with the stove off, turn "Stove" on. Within
+    30 s, turn pellet loading on, then burner cleaning on. Expect "not sent: the stove is turned on or was just
+    turned on" for both. Once "Stove state" left "off", expect "not sent: the stove is not off" instead. Expect no
+    command taken in the log. It fits the start of test 7. Do this with test 14 as well. Once the eco stop put
     the fire out and "Stove state" reads "off" with "Stove" still on, turn pellet loading on. Expect "not sent:
     the stove is turned on or was just turned on".
 21. Wi-Fi drop, M5Stack Atom Lite, stove off: cut the board's Wi-Fi for a minute. For example, block it in your
