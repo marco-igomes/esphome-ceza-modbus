@@ -3,6 +3,7 @@
 #include "test-runner.h"
 #include "test-support.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -188,6 +189,29 @@ TEST(the_three_codes_sent_with_their_own_function_are_marked) {
   CHECK(find_code(code_table(), "D104")->write == WriteMethod::BURNER_CLEANING);
 }
 
+// A write method with a function of its own, and the one code that may carry it.
+struct OwnFunctionCode {
+  WriteMethod write;
+  const char *code;
+};
+
+constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
+    {WriteMethod::CLEAR_ALARM, codes::ALARM},
+    {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
+    {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
+};
+
+// The start checks are tied to these three codes, so another code with their write method would skip them
+TEST(no_other_code_is_sent_with_the_function_of_the_three) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    for (const OwnFunctionCode &own : OWN_FUNCTION_CODES) {
+      CHECK(row.write != own.write || std::strcmp(row.code, own.code) == 0);
+    }
+  }
+}
+
 TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
   const BusProfile &profile = bus_profile();
   for (size_t block = 0; block < profile.poll_block_count; block++) {
@@ -333,6 +357,39 @@ TEST(the_decimals_of_a_scale_show_every_step) {
   CHECK_EQUAL(decimals_of_scale(0), 0);
 }
 
+TEST(a_scale_that_divides_no_power_of_ten_shows_three_decimals) {
+  CHECK_EQUAL(decimals_of_scale(3), 3);
+  CHECK_EQUAL(decimals_of_scale(7), 3);
+  CHECK_TEXT(format_number(1.0f / 3.0f, decimals_of_scale(3)), "0.333");
+}
+
+// A value with no name in ValueType, as a table row with a type the decoders do not handle holds it.
+constexpr ValueType UNHANDLED_VALUE_TYPE = static_cast<ValueType>(0xFE);
+
+TEST(a_row_of_a_type_the_decoders_do_not_handle_reads_as_no_number_and_no_text) {
+  const uint16_t registers[] = {21, 0, 0, 0};
+  const CodeRow row = number_row(UNHANDLED_VALUE_TYPE, 1);
+  CHECK(std::isnan(decode_number(row, registers)));
+  CHECK_TEXT(decode_text(row, registers), "");
+  std::vector<uint16_t> encoded;
+  CHECK(!encode_number(row, 21.0f, encoded));
+}
+
+TEST(a_text_or_hex_row_of_more_registers_than_a_row_may_span_decodes_only_the_first_eight) {
+  const uint8_t too_many = ROW_REGISTERS_MAX + 1;
+  // The ninth value would show as "ZZ" or "5a5a" if it were read
+  const uint16_t text_with_ninth[] = {0x4241, 0x4443, 0x4645, 0x4847, 0x4A49, 0x4C4B, 0x4E4D, 0x504F, 0x5A5A};
+  CHECK_TEXT(decode_text(wide_row(ValueType::TEXT, too_many), text_with_ninth), "ABCDEFGHIJKLMNOP");
+  const uint16_t hex_with_ninth[] = {1, 2, 3, 4, 5, 6, 7, 8, 0x5A5A};
+  CHECK_TEXT(decode_text(wide_row(ValueType::HEX, too_many), hex_with_ninth), "00010002000300040005000600070008");
+  // A buffer of exactly ROW_REGISTERS_MAX, the size the callers pass
+  uint16_t buffer[ROW_REGISTERS_MAX];
+  std::copy(text_with_ninth, text_with_ninth + ROW_REGISTERS_MAX, buffer);
+  CHECK_TEXT(decode_text(wide_row(ValueType::TEXT, too_many), buffer), "ABCDEFGHIJKLMNOP");
+  std::copy(hex_with_ninth, hex_with_ninth + ROW_REGISTERS_MAX, buffer);
+  CHECK_TEXT(decode_text(wide_row(ValueType::HEX, too_many), buffer), "00010002000300040005000600070008");
+}
+
 // ENCODING
 
 TEST(a_number_is_multiplied_by_its_scale) {
@@ -392,6 +449,20 @@ TEST(a_two_register_number_is_split_high_word_first) {
   CHECK_EQUAL(registers[0], 0x0001);
   CHECK_EQUAL(registers[1], 0x2168);
   CHECK(!encode_number(wide_row(ValueType::UNSIGNED_32, 2), -1.0f, registers));
+}
+
+TEST(a_value_whose_scaled_form_is_past_any_float_is_not_encoded) {
+  std::vector<uint16_t> registers;
+  CHECK(!encode_number(number_row(ValueType::UNSIGNED, 10), 3e38f, registers));
+  CHECK(!encode_number(number_row(ValueType::SIGNED, 10), -3e38f, registers));
+}
+
+TEST(minutes_that_round_to_a_quarter_hour_outside_the_day_are_not_encoded) {
+  std::vector<uint16_t> registers;
+  CHECK(!encode_number(number_row(ValueType::QUARTER_HOURS, 0), -10.0f, registers));
+  CHECK(!encode_number(number_row(ValueType::QUARTER_HOURS, 0), 1450.0f, registers));
+  CHECK(encode_number(number_row(ValueType::QUARTER_HOURS, 0), -5.0f, registers));
+  CHECK_EQUAL(registers[0], 0);
 }
 
 TEST(minutes_are_encoded_as_quarter_hours) {

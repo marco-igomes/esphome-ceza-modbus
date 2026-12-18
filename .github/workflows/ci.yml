@@ -39,6 +39,20 @@ jobs:
           python-version: "3.12"
       - name: Build and run the tests, then the checks
         run: make -C tests CXX=${{ matrix.cxx }}
+      # Once per run; clang, llvm-profdata and llvm-cov of the same LLVM version
+      - name: Coverage, 100% of lines and branches
+        if: matrix.cxx == 'clang++'
+        env:
+          LLVM_VERSION: "18"
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$LLVM_VERSION" "llvm-$LLVM_VERSION" "libclang-rt-$LLVM_VERSION-dev"
+          "clang++-$LLVM_VERSION" --version
+          "llvm-profdata-$LLVM_VERSION" --version
+          "llvm-cov-$LLVM_VERSION" --version
+          make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100 COVERAGE_CXX="clang++-$LLVM_VERSION" \
+            LLVM_PROFDATA="llvm-profdata-$LLVM_VERSION" LLVM_COV="llvm-cov-$LLVM_VERSION"
 
   esphome:
     name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}

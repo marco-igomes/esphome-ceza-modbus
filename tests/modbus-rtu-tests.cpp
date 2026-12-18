@@ -7,6 +7,7 @@
 using namespace ceza_modbus;
 using test_support::from_hex;
 using test_support::to_hex;
+using test_support::with_crc;
 
 TEST(the_checksum_of_a_recorded_request_is_valid) {
   CHECK(has_valid_crc(from_hex("01030006007225ee")));
@@ -112,4 +113,23 @@ TEST(an_exception_answer_carries_its_code) {
   append_crc(answer);
   CHECK_EQUAL(exception_code(answer), 3);
   CHECK_EQUAL(answer.size(), EXCEPTION_ANSWER_SIZE);
+}
+
+TEST(a_frame_too_short_for_an_exception_code_is_no_exception_answer) {
+  const Frame answer = from_hex("0190");
+  CHECK(!is_exception_answer(answer));
+  CHECK_EQUAL(exception_code(answer), 0);
+}
+
+TEST(a_read_answer_whose_byte_count_is_not_its_register_count_is_not_parsed) {
+  const Frame answer = with_crc("0103030011ffcd");
+  std::vector<uint16_t> values;
+  CHECK(!parse_read_answer(answer, 1, functions::READ_HOLDING_REGISTERS, 2, values));
+  CHECK(values.empty());
+}
+
+TEST(a_write_answer_of_another_size_function_or_checksum_is_not_recognised) {
+  CHECK(!is_write_answer(with_crc("01100430000100"), 1, 0x0430, 1));
+  CHECK(!is_write_answer(from_hex("01100430000100f7"), 1, 0x0430, 1));
+  CHECK(!is_write_answer(with_crc("010304300001"), 1, 0x0430, 1));
 }

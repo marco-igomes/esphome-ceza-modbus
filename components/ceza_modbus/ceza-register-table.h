@@ -168,7 +168,7 @@ inline std::string decode_text(const CodeRow &row, const uint16_t *registers) {
       return text;
     case ValueType::TEXT: {
       std::string characters;
-      for (size_t index = 0; index < row.count; index++) {
+      for (size_t index = 0; index < row.count && index < ROW_REGISTERS_MAX; index++) {
         characters += static_cast<char>(registers[index] & 0xFF);
         characters += static_cast<char>(registers[index] >> 8);
       }
@@ -186,7 +186,7 @@ inline std::string decode_text(const CodeRow &row, const uint16_t *registers) {
       return text;
     case ValueType::HEX: {
       std::string digits;
-      for (size_t index = 0; index < row.count; index++) {
+      for (size_t index = 0; index < row.count && index < ROW_REGISTERS_MAX; index++) {
         std::snprintf(text, sizeof(text), "%04x", registers[index]);
         digits += text;
       }

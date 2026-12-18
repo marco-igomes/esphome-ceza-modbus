@@ -543,6 +543,9 @@ class Bus {
   bool is_write_blocked() const { return !is_write_allowed || !is_write_allowed(); }
 
   bool accepts_write(uint32_t now_ms, const WriteHandler &on_done) const {
+    if (!on_done) {
+      return false;
+    }
     if (read_only) {
       on_done(WriteResult::READ_ONLY);
       return false;

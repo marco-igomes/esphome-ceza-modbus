@@ -71,6 +71,13 @@ TEST(a_limits_answer_of_another_count_or_with_an_invalid_checksum_is_not_parsed)
   CHECK(!parse_limits_answer(answer, 1, 1, limits));
 }
 
+TEST(a_limits_answer_of_another_function_or_byte_count_is_not_parsed) {
+  std::vector<RegisterLimits> limits;
+  CHECK(!parse_limits_answer(with_crc("014305" "0001000501"), 1, 1, limits));
+  CHECK(!parse_limits_answer(with_crc("014104" "0001000501"), 1, 1, limits));
+  CHECK(limits.empty());
+}
+
 TEST(every_recorded_limits_answer_is_parsed) {
   for (const test_support::Exchange &exchange : test_support::load_exchanges("limits.txt")) {
     const uint16_t count = static_cast<uint16_t>(exchange.request[4] << 8 | exchange.request[5]);
@@ -91,6 +98,11 @@ TEST(the_clear_alarm_answer_is_the_request_echoed) {
   CHECK(is_clear_alarm_answer(from_hex("01428011"), 1));
   CHECK(!is_clear_alarm_answer(from_hex("014341d1"), 1));
   CHECK(!is_clear_alarm_answer(from_hex("01428011"), 2));
+}
+
+TEST(a_clear_alarm_answer_of_another_size_or_checksum_is_no_echo) {
+  CHECK(!is_clear_alarm_answer(with_crc("014200"), 1));
+  CHECK(!is_clear_alarm_answer(from_hex("01428012"), 1));
 }
 
 // COMMANDS
@@ -118,6 +130,12 @@ TEST(the_set_clock_request_equals_the_recorded_one) {
   CHECK(has_valid_crc(request));
   CHECK(is_set_clock_answer(from_hex("0143130a7d3b"), 1));
   CHECK(!is_set_clock_answer(from_hex("014341d1"), 1));
+}
+
+TEST(a_clock_answer_of_another_group_operation_or_checksum_is_no_confirmation) {
+  CHECK(!is_set_clock_answer(from_hex("0143130a7d3c"), 1));
+  CHECK(!is_set_clock_answer(with_crc("0143140a"), 1));
+  CHECK(!is_set_clock_answer(with_crc("01431309"), 1));
 }
 
 // CHRONO
@@ -149,6 +167,21 @@ TEST(a_chrono_answer_of_another_size_is_not_parsed) {
   CHECK(!parse_chrono_answer(from_hex("0143130200fce1"), 1, programs));
 }
 
+// The six records and the unread byte of the recorded chrono answer.
+static const std::string CHRONO_RECORDS_HEX =
+    "000001123c0100" "010001123c0100" "020001123c0100" "030001123c0100" "040001123c0100" "050001123c0100" "00";
+
+TEST(a_chrono_answer_of_another_group_operation_or_checksum_is_not_parsed) {
+  ChronoPrograms programs;
+  programs[0].power_level = 9;
+  CHECK(!parse_chrono_answer(from_hex("01431309" + CHRONO_RECORDS_HEX + "f610"), 1, programs));
+  CHECK(!parse_chrono_answer(with_crc("01431409" + CHRONO_RECORDS_HEX), 1, programs));
+  CHECK(!parse_chrono_answer(with_crc("01431305" + CHRONO_RECORDS_HEX), 1, programs));
+  CHECK_EQUAL(programs[0].power_level, 9);
+  CHECK(parse_chrono_answer(with_crc("01431309" + CHRONO_RECORDS_HEX), 1, programs));
+  CHECK_EQUAL(programs[0].power_level, 1);
+}
+
 TEST(a_chrono_write_request_equals_the_recorded_one) {
   ChronoProgram program;
   program.index = 0;
@@ -168,6 +201,26 @@ TEST(a_chrono_write_answer_names_the_program_written) {
   CHECK(is_write_chrono_answer(from_hex("01431305053ed2"), 1, 5));
   CHECK(!is_write_chrono_answer(from_hex("01431305053ed2"), 1, 0));
   CHECK(!is_write_chrono_answer(from_hex("014341d1"), 1, 0));
+}
+
+TEST(a_chrono_write_answer_of_another_group_operation_or_checksum_is_no_confirmation) {
+  CHECK(!is_write_chrono_answer(from_hex("0143130500fed2"), 1, 0));
+  CHECK(!is_write_chrono_answer(with_crc("0143140500"), 1, 0));
+  CHECK(!is_write_chrono_answer(with_crc("0143130900"), 1, 0));
+}
+
+TEST(two_programs_that_differ_in_one_field_are_not_the_same) {
+  const ChronoProgram program = {0, 0x1A, 0x1F, 18, 60, 1, 0x05};
+  CHECK(program == program);
+  for (size_t field = 0; field < CHRONO_RECORD_SIZE; field++) {
+    ChronoProgram changed = program;
+    uint8_t *const fields[CHRONO_RECORD_SIZE] = {&changed.index,           &changed.start_quarter_hours,
+                                                 &changed.stop_quarter_hours, &changed.room_temperature,
+                                                 &changed.heating_temperature, &changed.power_level,
+                                                 &changed.days};
+    *fields[field] += 1;
+    CHECK(!(changed == program));
+  }
 }
 
 TEST(a_program_whose_start_is_not_before_its_stop_has_invalid_times) {

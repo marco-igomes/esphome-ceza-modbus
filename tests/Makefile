@@ -8,6 +8,10 @@
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
 #                                          stove_type, the refused switch keys; COMPILE=1 also compiles the build
 #                                          with the test table
+#   make coverage                          every test program built with clang's source coverage; prints the lines
+#                                          and branches each header of the component runs. MIN_LINES=<percent>
+#                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
+#                                          llvm-cov (LLVM_PROFDATA=, LLVM_COV= to pick them)
 #   make clean                             removes the built programs
 
 CXX ?= c++
@@ -20,8 +24,14 @@ BUILD := build
 PROGRAMS := $(patsubst %.cpp,$(BUILD)/%,$(wildcard *-tests.cpp))
 CHECKS := $(sort $(wildcard check-*.py))
 HEADERS := $(wildcard *.h fixtures/*.h ../components/ceza_modbus/*.h)
+COVERAGE_CXX ?= clang++
+XCRUN := $(if $(shell command -v xcrun),xcrun )
+LLVM_PROFDATA ?= $(XCRUN)llvm-profdata
+LLVM_COV ?= $(XCRUN)llvm-cov
+COVERAGE := $(BUILD)/coverage
+COVERAGE_PROGRAMS := $(patsubst %.cpp,$(COVERAGE)/%,$(wildcard *-tests.cpp))
 
-.PHONY: test checks config-tests clean
+.PHONY: test checks config-tests coverage clean
 
 # The checks run last: a check that fails then hides no test result
 test: $(PROGRAMS)
@@ -41,6 +51,23 @@ checks:
 config-tests:
 	rm -rf $(BUILD)/config-tests
 	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) $(if $(COMPILE),--compile)
+
+# Not part of `test`, which needs no clang; each program's counts are exported as lines (lcov) and branches (JSON)
+coverage: $(COVERAGE_PROGRAMS)
+	$(PYTHON) coverage-report-tests.py
+	@for program in $(COVERAGE_PROGRAMS); do echo "$$program"; \
+	  LLVM_PROFILE_FILE=$$program.profraw ./$$program || exit 1; \
+	  $(LLVM_PROFDATA) merge -sparse -o $$program.profdata $$program.profraw || exit 1; \
+	  $(LLVM_COV) export -format=lcov -instr-profile $$program.profdata $$program > $$program.lcov || exit 1; \
+	  $(LLVM_COV) export -format=text -instr-profile $$program.profdata $$program > $$program.json || exit 1; \
+	done
+	$(PYTHON) coverage-report.py --folder ../components/ceza_modbus --exclusions coverage-exclusions.txt \
+	  $(if $(MIN_LINES),--min-lines $(MIN_LINES)) $(if $(MIN_BRANCHES),--min-branches $(MIN_BRANCHES)) \
+	  $(COVERAGE_PROGRAMS:=.lcov) $(COVERAGE_PROGRAMS:=.json)
+
+$(COVERAGE)/%: %.cpp $(HEADERS)
+	@mkdir -p $(COVERAGE)
+	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(CURDIR)/$<
 
 clean:
 	rm -rf $(BUILD)

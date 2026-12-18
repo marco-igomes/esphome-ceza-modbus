@@ -530,6 +530,23 @@ TEST(the_link_is_down_until_the_stove_answers) {
   CHECK(!bench.bus.is_ready());
 }
 
+TEST(a_bus_whose_transmit_was_never_set_sends_nothing_and_never_comes_up) {
+  Bus bus(bus_profile());
+  uint32_t now_ms = 0;
+  while (now_ms < bus.connection_timeout_ms + 1000) {
+    now_ms += test_support::STEP_MS;
+    bus.loop(now_ms);
+  }
+  CHECK(bus.request_count > 0u);
+  CHECK(bus.failed_request_count > 0u);
+  CHECK(!bus.is_connected(now_ms));
+  uint16_t value = 0;
+  CHECK(!bus.read_register(RegisterKind::INPUT_REGISTER, 0x0000, value));
+  Results results;
+  CHECK(!bus.write_registers(0x0008, {2}, now_ms, results.handler()));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_CONNECTED);
+}
+
 TEST(the_link_is_up_once_the_stove_answers) {
   SimulatedBench bench;
   load_stove_off(bench);
@@ -1163,6 +1180,42 @@ TEST(a_write_that_waited_too_long_ends_unsent) {
   CHECK(results.ended[0] == WriteResult::NO_ANSWER);
   CHECK(results.ended[1] == WriteResult::EXPIRED);
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 1u);
+}
+
+TEST(a_write_with_an_empty_handler_is_refused_at_once_and_nothing_is_sent) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  const uint16_t held = bench.wire.holding[0x0430];
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.bus.write_registers(0x0430, {static_cast<uint16_t>(held + 1)}, bench.now_ms, WriteHandler()));
+  CHECK(!bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, WriteHandler()));
+  CHECK(!bench.bus.clear_alarm(bench.now_ms, WriteHandler()));
+  CHECK(!bench.bus.run_motor(command_groups::FUMES_EXTRACTOR, true, bench.now_ms, WriteHandler()));
+  CHECK(!bench.bus.write_chrono_program(program, bench.now_ms, WriteHandler()));
+  CHECK(!bench.bus.has_waiting_write(0x0430));
+  CHECK(!bench.bus.has_waiting_write(0x0007));
+  bench.run(test_support::POLL_ROUND_WAIT_MS);
+  for (size_t index = sent_before; index < bench.sent.size(); index++) {
+    const Frame &request = bench.sent[index];
+    const bool is_register_read = request[1] == 0x03 || request[1] == 0x04 || request[1] == 0x41;
+    const bool is_chrono_read = request[1] == 0x43 && request[2] == 0x13 && (request[3] == 0x09 || request[3] == 0x02);
+    CHECK(is_register_read || is_chrono_read);
+  }
+  CHECK_EQUAL(bench.wire.holding[0x0430], held);
+  // Refused before the other checks: a read-only master calls no handler either
+  bench.bus.read_only = true;
+  CHECK(!bench.bus.write_registers(0x0430, {2}, bench.now_ms, WriteHandler()));
+  // The next write with a handler goes out and is confirmed
+  bench.bus.read_only = false;
+  Results results;
+  CHECK(bench.bus.write_registers(0x0430, {static_cast<uint16_t>(held + 1)}, bench.now_ms, results.handler()));
+  bench.run(test_support::POLL_ROUND_WAIT_MS);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
 }
 
 TEST(a_write_held_past_the_default_age_ends_unsent) {
@@ -2139,4 +2192,225 @@ TEST(the_stove_clock_registers_are_inside_one_poll_block_and_hold_nothing_privat
   }
   CHECK(is_in_one_block);
   CHECK(!overlaps_private_registers(profile, clock.kind, clock.first_register, clock.count));
+}
+
+TEST(the_stove_clock_registers_of_a_holding_block_are_logged_as_holding_registers_with_no_note) {
+  // 0x0008 and 0x0009 sit in the first holding block; the later holding blocks start after them
+  BusProfile profile = bus_profile();
+  profile.stove_clock_registers = {RegisterKind::HOLDING_REGISTER, 0x0008, 2};
+  profile.stove_clock_note = nullptr;
+  SimulatedBench bench(0, profile);
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && clock_write_count(bench) == 0; steps++) {
+    bench.step();
+  }
+  CHECK_EQUAL(clock_write_count(bench), 1u);
+  bench.wire.holding[0x0008] = 21;
+  bench.wire.holding[0x0009] = 3;
+  bench.run(1500);
+  CHECK_EQUAL(log.lines.size(), 2u);
+  CHECK_TEXT(log.lines[0], "INFO clock write " + EXAMPLE_LOCAL_TIME + " confirmed");
+  CHECK_TEXT(log.lines[1], "INFO holding registers polled after the clock write: 0x0008=21 (0x0015), 0x0009=3 (0x0003)");
+}
+
+// WRONG ANSWERS
+
+// A simulated stove whose answers a test can change after the stand-in built them.
+struct ChangedAnswerStove : test_support::SimulatedStove {
+  std::function<Frame(const Frame &request, const Frame &answer)> change_answer;
+
+  Frame answer(const Frame &request) {
+    const Frame answer = SimulatedStove::answer(request);
+    return change_answer && !answer.empty() ? change_answer(request, answer) : answer;
+  }
+};
+
+using ChangedAnswerBench = test_support::Bench<ChangedAnswerStove>;
+
+// The stove off and read, with the recorded limits.
+static void start_stove_off(ChangedAnswerBench &bench) {
+  bench.wire.load("poll-round-off.txt");
+  bench.wire.load("limits.txt");
+  bench.run_until_ready();
+}
+
+// `answer` without its checksum and its last `byte_count` data bytes, with the byte count at [2] lowered to match,
+// and a new checksum: a valid frame of one register or one limits entry fewer.
+static Frame with_fewer_bytes(const Frame &answer, size_t byte_count) {
+  Frame shorter(answer.begin(), answer.end() - 2 - static_cast<std::ptrdiff_t>(byte_count));
+  shorter[2] = static_cast<uint8_t>(shorter[2] - byte_count);
+  append_crc(shorter);
+  return shorter;
+}
+
+static bool is_chrono_request(const Frame &request, uint8_t operation) {
+  return request[1] == functions::COMMAND && request[2] == command_groups::CLOCK_AND_CHRONO && request[3] == operation;
+}
+
+TEST(a_write_counts_as_waiting_while_it_is_on_the_wire) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.answer_delay_ms = 300;
+  Results results;
+  bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  run_until_sent(bench, TARGET_WRITE_PREFIX_HEX);
+  CHECK(results.ended.empty());
+  CHECK(bench.bus.has_waiting_write(0x0008));
+  CHECK(!bench.bus.has_waiting_write(0x0009));
+  bench.run(2000);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
+  CHECK(!bench.bus.has_waiting_write(0x0008));
+}
+
+TEST(a_poll_answer_with_fewer_registers_than_asked_for_is_not_stored) {
+  ChangedAnswerBench bench;
+  start_stove_off(bench);
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    return request[1] == functions::READ_INPUT_REGISTERS ? with_fewer_bytes(answer, 2) : answer;
+  };
+  bench.run(bench.bus.stale_block_ms + 1000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  uint16_t value = 0;
+  CHECK(!bench.bus.read_register(RegisterKind::INPUT_REGISTER, test_support::ALARM_REGISTER, value));
+  CHECK(bench.bus.read_register(RegisterKind::HOLDING_REGISTER, 0x0008, value));
+}
+
+TEST(a_limits_answer_with_fewer_registers_than_asked_for_is_not_stored_and_is_asked_for_again) {
+  ChangedAnswerBench bench;
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    return request[1] == functions::LIMITS ? with_fewer_bytes(answer, LIMITS_BYTES_PER_REGISTER) : answer;
+  };
+  start_stove_off(bench);
+  RegisterLimits limits;
+  CHECK(!bench.bus.read_limits(0x0008, limits));
+  const size_t limits_requests_before = bench.wire.requests_with_function(functions::LIMITS).size();
+  bench.run(3000);
+  CHECK(bench.wire.requests_with_function(functions::LIMITS).size() > limits_requests_before);
+  CHECK(!bench.bus.read_limits(0x0008, limits));
+}
+
+TEST(a_chrono_answer_of_another_size_reads_no_programs_and_ends_a_chrono_write_not_read_back) {
+  ChangedAnswerBench bench;
+  start_stove_off(bench);
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    return is_chrono_request(request, chrono_operations::READ_PROGRAMS) ? with_crc("0143") : answer;
+  };
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  bench.run(500);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_READ_BACK);
+  bench.run(bench.bus.stale_block_ms);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.bus.read_chrono_programs(programs));
+}
+
+TEST(a_chrono_write_of_a_program_past_the_six_ends_not_kept) {
+  ChangedAnswerBench bench;
+  start_stove_off(bench);
+  ChronoProgram program;
+  program.index = CHRONO_PROGRAM_COUNT;
+  program.start_quarter_hours = 0x1A;
+  program.stop_quarter_hours = 0x1F;
+  // A stove that answers the write as if it held a seventh program
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    return is_chrono_request(request, chrono_operations::WRITE_PROGRAM) ? with_crc("0143130506") : answer;
+  };
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  bench.run(500);
+  CHECK(bench.has_sent("01431305061a1f", sent_before));
+  CHECK(bench.has_sent("0143130900", sent_before));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_KEPT);
+}
+
+TEST(a_chrono_program_with_no_answer_ends_with_no_answer) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  // The register reads keep the link up
+  bench.wire.silent_function = functions::COMMAND;
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  bench.run(1000);
+  CHECK(bench.has_sent("0143130505001f", sent_before));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
+}
+
+TEST(a_write_answer_naming_another_register_ends_with_no_answer_and_no_read_back) {
+  ChangedAnswerBench bench;
+  start_stove_off(bench);
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    if (request[1] != functions::WRITE_REGISTERS) {
+      return answer;
+    }
+    Frame other = {answer[0], answer[1], answer[2], static_cast<uint8_t>(answer[3] + 1), answer[4], answer[5]};
+    append_crc(other);
+    return other;
+  };
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  bench.run(1000);
+  CHECK(bench.has_sent(TARGET_WRITE_PREFIX_HEX, sent_before));
+  CHECK(!bench.has_sent("010300080001", sent_before));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
+}
+
+TEST(a_clock_write_the_stove_refuses_is_logged_with_its_exception_code) {
+  ChangedAnswerBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  bench.wire.change_answer = [](const Frame &request, const Frame &answer) {
+    return is_chrono_request(request, chrono_operations::SET_CLOCK) ? with_crc("01c303") : answer;
+  };
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  start_stove_off(bench);
+  bench.run(3000);
+  CHECK(!bench.bus.is_clock_confirmed);
+  CHECK_EQUAL(bench.bus.last_exception_code(), 3);
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING clock write " + EXAMPLE_LOCAL_TIME + " not confirmed: refused (exception 3)");
+}
+
+TEST(the_board_info_writes_waiting_when_the_link_goes_down_are_dropped_unsent) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  run_until_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX);
+  const std::string wifi_name_write_hex = "01102024";
+  CHECK(!bench.has_sent(wifi_name_write_hex));
+  // The bus loop is held past the link timeout while the Wi-Fi name, signal, clock and state writes wait
+  const size_t sent_at_loss = bench.sent.size();
+  bench.jump(bench.bus.connection_timeout_ms + 1000);
+  bench.step();
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING clock write " + EXAMPLE_LOCAL_TIME + " not confirmed: not sent");
+  bench.run(3000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  // The board info is sent again whole from its first write at link-up
+  const size_t ip_address_write = first_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX, sent_at_loss);
+  CHECK(ip_address_write < bench.sent.size());
+  CHECK(ip_address_write < first_sent(bench, wifi_name_write_hex, sent_at_loss));
+  CHECK(bench.has_sent(wifi_name_write_hex, ip_address_write));
 }

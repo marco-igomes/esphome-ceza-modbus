@@ -568,7 +568,8 @@ class Stove {
   bool read_registers(const CodeRow &row, uint16_t *registers) const {
     if (row.location == ValueLocation::CHRONO) {
       ChronoPrograms programs;
-      if (!bus_.read_chrono_programs(programs) || chrono_program_index(row) >= CHRONO_PROGRAM_COUNT) {
+      if (!bus_.read_chrono_programs(programs) || chrono_program_index(row) >= CHRONO_PROGRAM_COUNT ||
+          chrono_byte_index(row) >= CHRONO_RECORD_SIZE) {
         return false;
       }
       registers[0] = chrono_byte(programs[chrono_program_index(row)], chrono_byte_index(row));
@@ -971,7 +972,8 @@ class Stove {
   bool send_chrono_write(const CodeRow &row, const Command &command) {
     ChronoPrograms programs;
     const uint16_t program_index = chrono_program_index(row);
-    if (!bus_.read_chrono_programs(programs) || program_index >= CHRONO_PROGRAM_COUNT) {
+    if (!bus_.read_chrono_programs(programs) || program_index >= CHRONO_PROGRAM_COUNT ||
+        chrono_byte_index(row) >= CHRONO_RECORD_SIZE) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     ChronoProgram program = programs[program_index];

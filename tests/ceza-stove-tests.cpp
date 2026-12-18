@@ -764,6 +764,23 @@ TEST(burner_cleaning_is_not_started_while_a_pellet_loading_start_waits_on_the_bu
   CHECK_EQUAL(bench.stove.commands_taken_count, 1u);
 }
 
+TEST(pellet_loading_and_a_stove_start_are_not_sent_while_a_burner_cleaning_start_waits_on_the_bus) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  const size_t results_before = bench.results.size();
+  bench.stove.send_command(codes::BURNER_CLEANING, 1.0f, bench.now_ms, "test");
+  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 not sent: pellet loading or burner cleaning is on");
+  CHECK(!bench.stove.send_start(bench.now_ms, "switch Stove"));
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent: pellet loading or burner cleaning is on");
+  run_until_result(bench, results_before + 2);
+  CHECK_TEXT(bench.result(results_before + 2), "D104=1 confirmed");
+  bench.run(1500);
+  CHECK(!bench.has_sent("014305", sent_before));
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 1u);
+}
+
 TEST(pellet_loading_is_not_started_while_a_burner_cleaning_start_waits_for_the_stove_to_show_it) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
@@ -1591,6 +1608,20 @@ TEST(a_start_is_refused_until_the_rate_limit_has_passed_to_the_millisecond) {
   bench.runs_stove_loop = true;
   run_until_result(bench, results_before);
   CHECK_TEXT(bench.last_result(), "F000=1 confirmed");
+}
+
+TEST(a_start_asked_one_millisecond_before_the_rate_limit_ends_is_refused) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const uint32_t start_taken_ms = bench.now_ms;
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  while (bench.now_ms - start_taken_ms < bench.stove.start_rate_limit_ms - test_support::STEP_MS) {
+    bench.step();
+  }
+  const uint32_t asked_ms = start_taken_ms + bench.stove.start_rate_limit_ms - 1;
+  CHECK(!bench.stove.send_command(codes::STOVE_POWER, 1.0f, asked_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent: repeated too soon");
 }
 
 TEST(the_rate_limit_does_not_read_the_wait_before_a_motor_run) {
@@ -4360,6 +4391,444 @@ TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
     }
     CHECK(refreshed_ms.size() >= 5u);
   }
+}
+
+// TABLES AND VALUES THE STOVE CODE DOES NOT NAME
+
+// The E001 register.
+constexpr uint16_t TARGET_REGISTER = 0x0008;
+
+// The writes (function 0x10) and commands (0x42, 0x43) sent from `first_index` on: the frames that act on the stove.
+static size_t frames_that_act(const SimulatedBench &bench, size_t first_index) {
+  size_t count = 0;
+  for (size_t index = first_index; index < bench.sent.size(); index++) {
+    const uint8_t function = bench.sent[index][1];
+    const bool is_chrono_or_clock_read = function == functions::COMMAND && bench.sent[index][2] == 0x13 &&
+                                         (bench.sent[index][3] == 0x02 || bench.sent[index][3] == 0x09);
+    const bool acts = function == functions::WRITE_REGISTERS || function == functions::CLEAR_ALARM ||
+                      (function == functions::COMMAND && !is_chrono_or_clock_read);
+    count += acts ? 1 : 0;
+  }
+  return count;
+}
+
+// The table in use with the row of `code` changed by `change`.
+static std::vector<CodeRow> rows_with_changed(const char *code, const std::function<void(CodeRow &)> &change) {
+  std::vector<CodeRow> rows = copy_of_code_rows();
+  for (CodeRow &row : rows) {
+    if (row.code == std::string(code)) {
+      change(row);
+    }
+  }
+  return rows;
+}
+
+TEST(a_result_with_no_name_has_no_text_and_a_bus_result_with_no_name_ends_as_no_answer) {
+  CHECK_TEXT(command_result_to_string(static_cast<CommandResult>(0xFE)), "");
+  CHECK(to_command_result(static_cast<WriteResult>(0xFE)) == CommandResult::NO_ANSWER);
+}
+
+TEST(a_code_that_cannot_be_written_is_refused_for_that_before_the_other_checks) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  bench.bus.read_only = true;
+  CHECK(!bench.stove.send_command(codes::STATE, 1.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "D009=1 not sent: the code cannot be written");
+  bench.bus.read_only = false;
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.stove.send_command(codes::STATE, 1.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "D009=1 not sent: the code cannot be written");
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_table_row_with_a_write_method_the_stove_code_does_not_handle_is_refused) {
+  const std::vector<CodeRow> rows =
+      rows_with_changed(codes::TARGET_TEMPERATURE, [](CodeRow &row) { row.write = static_cast<WriteMethod>(0xFE); });
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "E001=22 not sent: the code cannot be written");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_clear_of_another_code_of_the_table_that_is_not_0_is_refused) {
+  // D008 reads the previous logic state; here a made-up table also clears the alarm with it
+  const std::vector<CodeRow> rows = rows_with_changed("D008", [](CodeRow &row) { row.write = WriteMethod::CLEAR_ALARM; });
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  start(bench, "poll-round-alarm.txt");
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.stove.send_command("D008", 5.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "D008=5 not sent: not a valid value");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_stove_with_no_one_listening_still_counts_its_commands_and_keeps_the_last_result) {
+  SimulatedBench bench;
+  bench.stove.on_command_taken = nullptr;
+  bench.stove.on_command_result = nullptr;
+  start(bench, "poll-round-off.txt");
+  const uint16_t held = bench.wire.holding[TARGET_REGISTER];
+  CHECK(bench.stove.send_command(codes::TARGET_TEMPERATURE, held + 1.0f, bench.now_ms, "test"));
+  CHECK_EQUAL(bench.stove.commands_taken_count, 1u);
+  bench.run(1000);
+  CHECK_EQUAL(bench.stove.command_result_count, 1u);
+  CHECK_TEXT(bench.stove.last_command_result, "E001=" + std::to_string(held + 1) + " confirmed");
+  CHECK(bench.results.empty());
+}
+
+TEST(the_stove_reads_the_table_it_was_given) {
+  const std::vector<CodeRow> rows = copy_of_code_rows();
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  CHECK(&bench.stove.table() == &table);
+  CHECK_TEXT(bench.stove.table().family, code_table().family);
+  CHECK_EQUAL(bench.stove.table().row_count, code_table().row_count);
+}
+
+TEST(the_firmware_is_not_known_before_its_code_is_read) {
+  SimulatedBench bench;
+  CHECK(!bench.stove.is_firmware_known());
+  start(bench, "poll-round-off.txt");
+  CHECK(bench.stove.is_firmware_known());
+}
+
+TEST(every_command_is_refused_on_a_table_whose_firmware_code_has_no_register) {
+  std::vector<CodeRow> rows_without_firmware = copy_of_code_rows();
+  std::erase_if(rows_without_firmware, [](const CodeRow &row) { return row.code == std::string(codes::FIRMWARE); });
+  const std::vector<CodeRow> rows_with_chrono_firmware = rows_with_changed(codes::FIRMWARE, [](CodeRow &row) {
+    row = {codes::FIRMWARE, ValueLocation::CHRONO, 0, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::NONE};
+  });
+  const std::string refusals[] = {STATE_NOT_READ_TEXT, "not sent: unknown controller firmware"};
+  const std::vector<CodeRow> *tables[] = {&rows_without_firmware, &rows_with_chrono_firmware};
+  for (size_t index = 0; index < 2; index++) {
+    const CodeTable table = code_table_with(*tables[index]);
+    SimulatedBench bench(0, bus_profile(), table);
+    start(bench, "poll-round-on.txt");
+    const size_t sent_before = bench.sent.size();
+    CHECK(!bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
+    CHECK_TEXT(bench.last_result(), "F000=0 " + refusals[index]);
+    CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
+    CHECK_TEXT(bench.last_result(), "E001=22 " + refusals[index]);
+    bench.run(1000);
+    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  }
+}
+
+TEST(every_command_is_refused_on_a_profile_with_no_input_block) {
+  std::vector<RegisterBlock> holding_blocks;
+  for (size_t index = 0; index < bus_profile().poll_block_count; index++) {
+    if (bus_profile().poll_blocks[index].kind == RegisterKind::HOLDING_REGISTER) {
+      holding_blocks.push_back(bus_profile().poll_blocks[index]);
+    }
+  }
+  const BusProfile profile = bus_profile_with(holding_blocks);
+  SimulatedBench bench(0, profile);
+  start(bench, "poll-round-on.txt");
+  CHECK(!bench.has_sent(INPUT_POLL_PREFIX_HEX));
+  CHECK(!bench.stove.has_value(codes::FIRMWARE));
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
+  CHECK_TEXT(bench.last_result(), "F000=0 " + STATE_NOT_READ_TEXT);
+  CHECK_TEXT(bench.last_detail(), "unread: D002");
+  CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "E001=22 " + STATE_NOT_READ_TEXT);
+  bench.run(2000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_start_is_refused_on_a_table_whose_stove_state_is_a_chrono_row) {
+  const std::vector<CodeRow> rows = rows_with_changed(codes::STATE, [](CodeRow &row) {
+    row = {codes::STATE, ValueLocation::CHRONO, 0, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::NONE};
+  });
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  start_with_the_power_bit_off(bench, "poll-round-off.txt");
+  CHECK(bench.stove.has_value(codes::STATE));
+  CHECK(!bench.stove.send_start(bench.now_ms, "switch Stove"));
+  CHECK_TEXT(bench.last_result(), "F000=1 " + STATE_NOT_READ_TEXT);
+  CHECK_TEXT(bench.last_detail(), "unread: D009");
+  bench.run(300);
+  CHECK_EQUAL(power_writes(bench, true), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_motor_run_on_a_table_with_a_numeric_burner_cleaning_code_takes_only_0_or_1) {
+  const std::vector<CodeRow> rows = rows_with_changed(codes::BURNER_CLEANING, [](CodeRow &row) {
+    row.type = ValueType::UNSIGNED;
+    row.bit = NO_BIT;
+    row.scale = 1;
+  });
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  start_with_the_power_bit_off(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  CHECK(!bench.stove.send_command(codes::BURNER_CLEANING, 7.0f, bench.now_ms, "switch Burner cleaning"));
+  CHECK_TEXT(bench.last_result(), "D104=7 not sent: not a valid value");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+// PAIRS OF SETTINGS
+
+// The pellet recipe while starting and stopping, and while running: two adjacent holding registers.
+constexpr const char *PELLET_RECIPE_START = "E617";
+constexpr const char *PELLET_RECIPE_RUN = "E618";
+
+TEST(a_pair_with_a_code_that_cannot_be_written_or_two_registers_apart_is_refused) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send_pair(bench, PELLET_RECIPE_START, codes::STATE, 3.0f),
+             "E617+D009=3 not sent: the code cannot be written");
+  CHECK_TEXT(send_pair(bench, codes::TARGET_TEMPERATURE, codes::POWER_LEVEL, 3.0f),
+             "E001+E600=3 not sent: the code cannot be written");
+  CHECK_TEXT(send_pair(bench, codes::TARGET_TEMPERATURE, codes::STOVE_POWER, 1.0f),
+             "E001+F000=1 not sent: the code cannot be written");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+TEST(a_pair_whose_first_row_is_not_one_whole_holding_register_is_refused) {
+  const std::vector<CodeRow> rows_in_input_registers = rows_with_changed(
+      PELLET_RECIPE_START, [](CodeRow &row) { row.location = ValueLocation::INPUT_REGISTER; });
+  const std::vector<CodeRow> rows_of_two_registers =
+      rows_with_changed(PELLET_RECIPE_START, [](CodeRow &row) { row.count = 2; });
+  for (const std::vector<CodeRow> *rows : {&rows_in_input_registers, &rows_of_two_registers}) {
+    const CodeTable table = code_table_with(*rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    start(bench, "poll-round-off.txt");
+    const size_t sent_before = bench.sent.size();
+    CHECK_TEXT(send_pair(bench, PELLET_RECIPE_START, PELLET_RECIPE_RUN, 3.0f),
+               "E617+E618=3 not sent: the code cannot be written");
+    bench.run(1000);
+    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  }
+}
+
+// SETTINGS AND THE REGISTER IMAGE
+
+TEST(a_setting_asked_back_to_the_held_value_while_a_write_to_it_is_on_the_wire_is_written) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const uint16_t held = bench.wire.holding[TARGET_REGISTER];
+  bench.answer_delay_ms = SLOW_ANSWER_MS;
+  const size_t sent_before = bench.sent.size();
+  CHECK(bench.stove.send_command(codes::TARGET_TEMPERATURE, held + 1.0f, bench.now_ms, "test"));
+  for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && !bench.has_sent(TARGET_WRITE_PREFIX_HEX, sent_before);
+       steps++) {
+    bench.step();
+  }
+  CHECK(bench.results.empty());
+  CHECK(bench.stove.send_command(codes::TARGET_TEMPERATURE, held, bench.now_ms, "test"));
+  run_until_result(bench, 0);
+  run_until_result(bench, 1);
+  bench.run(2000);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E001=" + std::to_string(held + 1) + " confirmed");
+  CHECK_TEXT(bench.result(1), "E001=" + std::to_string(held) + " confirmed");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 2u);
+  CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], held);
+}
+
+TEST(a_setting_is_written_while_its_holding_block_is_stale) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const uint16_t held = bench.wire.holding[TARGET_REGISTER];
+  // Without 0x0009 the stand-in answers the block of E001 with an exception; the read-back of E001 alone is answered
+  bench.wire.holding.erase(0x0009);
+  bench.run(bench.bus.stale_block_ms + POLL_ROUND_WAIT_MS);
+  CHECK(!bench.stove.has_value(codes::TARGET_TEMPERATURE));
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, codes::TARGET_TEMPERATURE, held), "E001=" + std::to_string(held) + " confirmed");
+  CHECK(bench.has_sent(TARGET_WRITE_PREFIX_HEX, sent_before));
+}
+
+// CHRONO
+
+// The days byte of program 0 is bit 0 Sunday to bit 6 Saturday: Z320 to Z326.
+constexpr const char *CHRONO_SUNDAY = "Z320";
+constexpr const char *CHRONO_TUESDAY = "Z322";
+constexpr const char *CHRONO_ROOM_TEMPERATURE = "Z313";
+constexpr const char *CHRONO_START = "Z311";
+
+// The program 0 write frame with this days byte, as hex, from the recorded program 0 (00:00 to 00:15, 18 °C, 60 °C,
+// power level 1).
+static std::string chrono_program_0_write_hex(const char *days_hex) {
+  return std::string("01431305000001123c01") + days_hex;
+}
+
+TEST(a_chrono_day_bit_on_sets_only_its_bit_and_off_clears_only_it) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_SUNDAY, 1.0f), "Z320=1 confirmed");
+  CHECK(bench.has_sent(chrono_program_0_write_hex("01"), sent_before));
+  sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_TUESDAY, 1.0f), "Z322=1 confirmed");
+  CHECK(bench.has_sent(chrono_program_0_write_hex("05"), sent_before));
+  sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_SUNDAY, 0.0f), "Z320=0 confirmed");
+  CHECK(bench.has_sent(chrono_program_0_write_hex("04"), sent_before));
+  CHECK_EQUAL(bench.stove.get_number(CHRONO_TUESDAY), 1.0f);
+  CHECK_EQUAL(bench.stove.get_number(CHRONO_SUNDAY), 0.0f);
+}
+
+TEST(a_chrono_value_between_two_steps_is_refused) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_ROOM_TEMPERATURE, 21.5f), "Z313=21.50 not sent: not a valid value");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+}
+
+TEST(a_chrono_code_reads_nothing_and_is_not_written_before_the_programs_are_read) {
+  SimulatedBench bench;
+  // The chrono reads go unanswered; the register reads keep the link up
+  bench.wire.silent_function = functions::COMMAND;
+  start(bench, "poll-round-off.txt");
+  CHECK(!bench.stove.has_value(CHRONO_START));
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_START, 60.0f), "Z311=60 not sent: the code cannot be written");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+}
+
+TEST(a_chrono_row_of_a_seventh_program_reads_nothing_and_is_not_written) {
+  const std::vector<CodeRow> rows =
+      rows_with_changed(CHRONO_START, [](CodeRow &row) { row.address = CHRONO_PROGRAM_COUNT; });
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  start(bench, "poll-round-off.txt");
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  CHECK(!bench.stove.has_value(CHRONO_START));
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, CHRONO_START, 60.0f), "Z311=60 not sent: the code cannot be written");
+  bench.run(1000);
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+}
+
+TEST(a_chrono_row_whose_byte_is_past_the_program_record_reads_nothing_and_is_not_written) {
+  struct ChronoWrite {
+    const char *code;
+    float value;
+    const char *result;
+  };
+  // A number field and a day bit, each at the first byte past the record
+  const ChronoWrite writes[] = {
+      {CHRONO_ROOM_TEMPERATURE, 21.0f, "Z313=21 not sent: the code cannot be written"},
+      {CHRONO_SUNDAY, 1.0f, "Z320=1 not sent: the code cannot be written"},
+  };
+  for (const ChronoWrite &write : writes) {
+    const std::vector<CodeRow> rows =
+        rows_with_changed(write.code, [](CodeRow &row) { row.count = CHRONO_RECORD_SIZE; });
+    const CodeTable table = code_table_with(rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    start(bench, "poll-round-off.txt");
+    ChronoPrograms programs;
+    CHECK(bench.bus.read_chrono_programs(programs));
+    CHECK(!bench.stove.has_value(write.code));
+    const size_t sent_before = bench.sent.size();
+    CHECK_TEXT(send(bench, write.code, write.value), write.result);
+    bench.run(1000);
+    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+  }
+}
+
+// A bench on a table where `code` spans one register more than a row may, the stand-in stove holding every
+// register but that ninth one, run until the link is up and a poll round is read.
+static void start_with_a_row_of_nine_whose_ninth_register_is_unread(const char *code,
+                                                                     const std::function<void(SimulatedBench &)> &check) {
+  const CodeRow *row = find_code(code_table(), code);
+  const uint16_t ninth_register = static_cast<uint16_t>(row->address + ROW_REGISTERS_MAX);
+  const std::vector<CodeRow> rows =
+      rows_with_changed(code, [](CodeRow &changed) { changed.count = ROW_REGISTERS_MAX + 1; });
+  const CodeTable table = code_table_with(rows);
+  const std::vector<RegisterBlock> poll_blocks =
+      poll_blocks_with_own_block_for_register(register_kind(row->location), ninth_register);
+  const BusProfile profile = bus_profile_with(poll_blocks);
+  SimulatedBench bench(0, profile, table);
+  bench.wire.load("poll-round-off.txt");
+  bench.wire.load("limits.txt");
+  // A read of a register the stand-in stove does not hold is answered with an exception
+  bench.wire.input.erase(ninth_register);
+  while (!bench.bus.is_connected(bench.now_ms)) {
+    bench.step();
+  }
+  bench.run(POLL_ROUND_WAIT_MS);
+  uint16_t ninth_value = 0;
+  CHECK(!bench.bus.read_register(register_kind(row->location), ninth_register, ninth_value));
+  check(bench);
+}
+
+TEST(a_row_of_more_registers_than_a_row_may_span_reads_its_first_eight_and_not_the_ninth) {
+  start_with_a_row_of_nine_whose_ninth_register_is_unread(codes::FIRMWARE, [](SimulatedBench &bench) {
+    CHECK(bench.stove.has_value(codes::FIRMWARE));
+    CHECK_TEXT(bench.stove.get_string(codes::FIRMWARE), "480611_06");
+    CHECK_TEXT(bench.stove.get_firmware_since_link_up(), "480611_06");
+    CHECK(bench.stove.is_firmware_known());
+  });
+}
+
+TEST(a_start_reads_and_ages_only_the_first_eight_registers_of_an_alarm_row_of_nine) {
+  start_with_a_row_of_nine_whose_ninth_register_is_unread(codes::ALARM, [](SimulatedBench &bench) {
+    CHECK(bench.stove.has_value(codes::ALARM));
+    CHECK_EQUAL(bench.stove.get_number(codes::ALARM), 0.0f);
+    const size_t sent_before = bench.sent.size();
+    CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+    CHECK(bench.has_sent("011000070001020009", sent_before));
+  });
+}
+
+// THE CLEAR AND ITS CONFIRMATION
+
+TEST(a_clear_whose_alarm_a_read_shows_cleared_before_the_stove_answers_it_is_confirmed_at_its_answer) {
+  SimulatedBench bench;
+  start(bench, "poll-round-alarm.txt");
+  // A holding read goes unanswered: the input block's poll goes before the clear
+  bench.wire.silent_function = functions::READ_HOLDING_REGISTERS;
+  const size_t sent_before = bench.sent.size();
+  for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && !bench.has_sent("0103", sent_before); steps++) {
+    bench.step();
+  }
+  CHECK(bench.has_sent("0103", sent_before));
+  CHECK(bench.stove.send_clear_alarm(bench.now_ms, CLEAR_ALARM_SOURCE));
+  // The stove clears the alarm by itself; no stove loop runs, so only the clear's answer can end it
+  bench.wire.input[test_support::ALARM_REGISTER] = 0;
+  bench.wire.silent_function = 0;
+  bench.runs_stove_loop = false;
+  run_until_result(bench, 0);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.last_result(), "D012=0 confirmed");
+  const size_t clear = first_sent(bench, "01428011", sent_before);
+  CHECK(clear < bench.sent.size());
+  CHECK(first_sent(bench, INPUT_POLL_PREFIX_HEX, sent_before) < clear);
+}
+
+// STATES
+
+TEST(the_known_states_are_the_five_the_profile_names) {
+  const StoveProfile &profile = stove_profile();
+  for (const int state : {profile.state_off, profile.state_igniting, profile.state_on, profile.state_extinguishing,
+                          profile.state_failure}) {
+    CHECK(is_known_state(state));
+  }
+  CHECK(!is_known_state(0));
+  CHECK(!is_known_state(6));
 }
 
 // The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held run comes.
