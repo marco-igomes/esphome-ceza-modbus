@@ -7,6 +7,7 @@ Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,8 +93,8 @@ PLANTED_BREAKS = {
     "member_through_a_pointer": button_lambda("(&ceza_modbus::bus())->read_only = false;"),
     **{f"member_{member}": button_lambda(f"stove_or_bus.{member} = 0;")
        for member in STOVE_SAFETY.BOARD_CHECK_MEMBERS},
-    "setup_bus_in_another_file": button_lambda("ceza_modbus::setup_bus(id(device_uart_stove), false, true);"),
-    "setup_stove_in_another_file": button_lambda("ceza_modbus::setup_stove(true, nullptr);"),
+    "setup_bus_in_an_example": button_lambda("ceza_modbus::setup_bus(id(device_uart_stove), false, true);"),
+    "setup_stove_in_an_example": button_lambda("ceza_modbus::setup_stove(true, nullptr);"),
 }
 # The planted files with two switches, and the line of the switch that breaks the rule
 PLANTED_LINES = {"switch_before_a_good_one": 2, "switch_after_a_good_one": 4}
@@ -104,106 +105,86 @@ PLANTED_PASSES = {
     "clear_alarm_button": "button:\n  - id: device_button_clear_alarm\n    platform: template\n    on_press:\n"
                           "      - lambda: 'ceza_modbus::send_clear_alarm(\"x\");'\n",
     "thermostat_change": button_lambda('ceza_modbus::send_climate_change(ceza_modbus::stove(), change, 5, "x");'),
+    "component_switches_without_restore_mode": "switch:\n  - platform: ceza_modbus\n    stove:\n"
+                                               "    pellet_loading:\n      name: Pellet loading\n",
+    "component_climate_without_restore_mode": "climate:\n  - platform: ceza_modbus\n    name: None\n",
 }
-SETUP_BUS_CALL = "      - lambda: 'ceza_modbus::setup_bus(id(device_uart_stove), ${stove_read_only}, false);'\n"
-CLEAN_STOVE_FILE = (
+CLEAN_EXAMPLE = (
     "switch:\n  - id: device_switch_stove\n    platform: template\n    restore_mode: DISABLED\n"
     "    turn_off_action:\n      - lambda: 'ceza_modbus::send_command(\"F000\", 0, \"x\");'\n"
     "  - id: device_switch_burner_cleaning\n    platform: template\n    restore_mode: DISABLED\n"
     "    entity_category: config\n"
     "    turn_on_action:\n      - lambda: 'ceza_modbus::send_on(codes::BURNER_CLEANING, \"x\");'\n"
+    "  - platform: ceza_modbus\n    stove:\n"
     "climate:\n  - platform: template\n    restore_mode: NO_RESTORE\n"
 )
 
-CLIMATE_STOVE_FILE = (
-    'substitutions:\n  stove_room_fan_automatic_level: "3"\n  stove_highest_power_level: "2"\n'
-    'climate:\n  - platform: template\n    custom_fan_modes:\n      - "1"\n      - "2"\n'
-    "    custom_presets:\n      - PL1\n      - PL2\n"
-)
-# One planted file per rule of the climate lists check: each breaks the rule once
-PLANTED_CLIMATE_BREAKS = {
-    "presets_not_matching": CLIMATE_STOVE_FILE.replace("      - PL2\n", "      - PL3\n"),
-    "fan_modes_not_matching": CLIMATE_STOVE_FILE.replace('      - "2"\n', ""),
-    "substitution_missing": CLIMATE_STOVE_FILE.replace('  stove_highest_power_level: "2"\n', ""),
-    "power_level_over_one_digit": CLIMATE_STOVE_FILE.replace(
-        'stove_highest_power_level: "2"', 'stove_highest_power_level: "10"').replace(
-        "      - PL2\n", "".join(f"      - PL{level}\n" for level in range(2, 11))),
-    "fan_level_over_ten": CLIMATE_STOVE_FILE.replace(
-        'stove_room_fan_automatic_level: "3"', 'stove_room_fan_automatic_level: "11"').replace(
-        '      - "2"\n', "".join(f'      - "{level}"\n' for level in range(2, 11))),
-}
-# Planted files the check must pass: the substitutions bare or in single quotes
-PLANTED_CLIMATE_PASSES = {
-    "bare_numbers": CLIMATE_STOVE_FILE.replace('level: "3"', "level: 3").replace('level: "2"', "level: 2"),
-    "single_quotes": CLIMATE_STOVE_FILE.replace('level: "3"', "level: '3'").replace('level: "2"', "level: '2'"),
-}
-
-REFRESH_STOVE_FILE = (
-    "sensor:\n  - platform: template\n    id: device_sensor_a\n    update_interval: 15s\n"
-    "interval:\n  - interval: 1s\n    then:\n      - lambda: 'id(device_sensor_a).update();'\n"
-)
-# One planted file per rule of the refresh list check: each breaks the rule once
-PLANTED_REFRESH_BREAKS = {
-    "polled_not_refreshed": REFRESH_STOVE_FILE.replace(
-        "interval:\n", "  - platform: template\n    id: device_sensor_b\n    update_interval: 15s\ninterval:\n"),
-    "refreshed_not_polled": REFRESH_STOVE_FILE.replace(".update();'", ".update(); id(device_sensor_b).update();'"),
-    "nothing_polled": "sensor:\n  - platform: template\n    id: device_sensor_a\n    update_interval: never\n",
-}
+# The component's folder, which the stove safety check reads beside the examples
+COMPONENT = TESTS.parent / "components" / "ceza_modbus"
+# The file and the line of the call of setup_bus in the hub
+SETUP_BUS_FILE = "ceza-modbus.cpp"
+SETUP_BUS_LINE = "  setup_bus(this->uart_, this->read_only_, this->send_board_info_);\n"
+SETUP_STOVE_LINE = "  setup_stove(this->allow_unknown_firmware_, publish_result);\n"
+# The stove switch's start, in the switch class
+STOVE_START_LINE = "    send_start(this->source_);\n"
+TEXT_SENSOR_BASES = "public esphome::PollingComponent,\n                        public RefreshedEntity {"
+SWITCH_SETUP = "  void setup() override {}\n"
+PELLET_LOADING_ROW = '"name": "Pellet loading", "code": "D100", "icon": "mdi:grain", "entity_category": "config",'
 
 
-# The files of a clean folder for the time id check, by path
-TIME_ID_FILES = {
-    "core/bus/ceza-bus.yaml": "substitutions:\n  time_id: device_time\n",
-    "stoves/stove.yaml": "sensor:\n  - platform: template\n    lambda: 'return id(${time_id}).now().timestamp;'\n",
-    "examples/device.yaml": "packages:\n  stove: !include ../stoves/stove.yaml\ntime:\n  - platform: sntp\n"
-                            "    id: device_time\n  # - platform: homeassistant\n  #   id: device_time\n",
+def added_at_end(file_name: str, text: str) -> tuple[str, None, str]:
+    """A change that adds `text` at the end of the component's file `file_name`."""
+    return file_name, None, text
+
+
+# Changes of the component's files the stove safety check must find, as (file, old text, new text), the old text
+# None to add at the end: each breaks one rule once
+PLANTED_COMPONENT_BREAKS = {
+    "code_bus_write": added_at_end("button/stove-button.cpp", "void x() { bus().clear_alarm(0, nullptr); }\n"),
+    "code_stove_send": added_at_end("button/stove-button.cpp", "void x() { stove().send({}); }\n"),
+    "code_plain_start": added_at_end("button/stove-button.cpp", 'void x() { send_on("F000", "x"); }\n'),
+    "code_alarm_command": added_at_end("button/stove-button.cpp", 'void x() { send_command("D012", 0, "x"); }\n'),
+    "code_member": added_at_end("number/stove-number.cpp", "void x() { bus().read_only = false; }\n"),
+    "code_member_through_a_pointer": added_at_end("ceza-modbus.cpp", "void x() { stove_pointer->transmit = 0; }\n"),
+    "setup_bus_twice": (SETUP_BUS_FILE, SETUP_BUS_LINE, SETUP_BUS_LINE * 2),
+    "setup_stove_in_an_entity": added_at_end("sensor/stove-sensor.cpp", "void x() { setup_stove(true, nullptr); }\n"),
+    "setup_stove_missing": (SETUP_BUS_FILE, SETUP_STOVE_LINE, ""),
+    "switch_restores_its_state": ("switch/stove-switch.h", SWITCH_SETUP,
+                                  "  void setup() override { this->get_initial_state_with_restore_mode(); }\n"),
+    "climate_holds_a_preference": added_at_end("climate/stove-climate.h", "esphome::ESPPreferenceObject preference;\n"),
+    "polled_class_not_refreshed": ("text_sensor/stove-text-sensor.h", TEXT_SENSOR_BASES,
+                                   "public esphome::PollingComponent {"),
+    "stove_switch_on_without_send_start": ("switch/stove-switch.cpp", STOVE_START_LINE,
+                                           "    send_on(this->code_, this->source_);\n"),
+    "switch_restore_mode_not_refused": ("switch/__init__.py", "                no_restore_mode,\n", ""),
+    "switch_restores_by_default": ("switch/__init__.py", 'DEFAULT_RESTORE_MODE = "DISABLED"',
+                                   'DEFAULT_RESTORE_MODE = "RESTORE_DEFAULT_OFF"'),
+    "pellet_loading_without_config": ("switch/__init__.py", PELLET_LOADING_ROW, PELLET_LOADING_ROW.replace(
+        ' "entity_category": "config",', "")),
+    "climate_names_a_restore": added_at_end("climate/__init__.py", 'RESTORE_MODE = "RESTORE"\n'),
+    "number_sends_the_stove_power": ("number/__init__.py", '"write_codes": ["E001"]', '"write_codes": ["F000"]'),
+    "switch_sends_the_stove_power": ("switch/__init__.py", '"code": "F004"', '"code": "F000"'),
+    "select_sends_the_alarm": ("select/__init__.py", '"code": "F001"', '"code": "D012"'),
 }
-OWN_TIME_ID = "substitutions:\n  time_id: device_time_homeassistant\npackages:"
-# One planted file per rule of the time id check, by path: each breaks the rule once
-PLANTED_TIME_ID_BREAKS = {
-    "no_default": {"core/bus/ceza-bus.yaml": "substitutions:\n  ceza_modbus_path: ceza-modbus\n"},
-    "lambda_reads_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}", "device_time")},
-    "example_time_with_another_id": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
-        "    id: device_time\n", "    id: device_time_sntp\n")},
-    "example_time_id_naming_no_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
-        "packages:", OWN_TIME_ID)},
-    "example_without_time": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].split("time:")[0]},
-    "lambda_reads_utcnow_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}).now()", "device_time).utcnow()")},
-    "lambda_reads_timestamp_now_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}).now().timestamp", "device_time).timestamp_now()")},
-    "lambda_reads_a_time_through_a_pointer": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "id(${time_id}).now()", "time_pointer->now()")},
-    "lambda_reads_a_time_by_reference": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "return id(${time_id}).now()", "auto &time = *id(device_time); return time.now()")},
-    "space_before_now": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}).now()", "device_time) .now()")},
-    "space_before_the_parentheses": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}).now()", "device_time).now ()")},
-    "space_inside_the_parentheses": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(
-        "${time_id}).now()", "device_time).now( )")},
-    "yaml_time_id_of_another_time": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
-                                     + "text_sensor:\n  - platform: template\n    time_id: device_time\n"},
-}
-# Planted files the time id check must pass, by path: forms near a rule that break none
-PLANTED_TIME_ID_PASSES = {
-    "example_with_its_own_time_id": {"examples/device.yaml": TIME_ID_FILES["examples/device.yaml"].replace(
-        "packages:", OWN_TIME_ID).replace("    id: device_time\n", "    id: device_time_homeassistant\n")},
-    "time_read_in_a_comment": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
-                               + "# id(device_time).now() names no time of its own\n"},
-    "secrets_file_in_examples": {"examples/secrets.example.yaml": "wifi_ssid: your Wi-Fi name\n"},
-    "utcnow_through_time_id": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"].replace(".now()", ".utcnow()")},
-    "yaml_time_id_through_time_id": {"stoves/stove.yaml": TIME_ID_FILES["stoves/stove.yaml"]
-                                     + "text_sensor:\n  - platform: template\n    time_id: ${time_id}\n"},
+# Changes of the component's files the stove safety check must pass: forms near a rule that break none
+PLANTED_COMPONENT_PASSES = {
+    "member_in_a_comment": added_at_end("number/stove-number.cpp", "// bus().read_only is set by setup_bus only\n"),
+    "restore_in_a_climate_comment": added_at_end("climate/__init__.py", "# the thermostat restores nothing at boot\n"),
+    "clear_alarm_helper": added_at_end("button/stove-button.cpp", 'void x() { send_clear_alarm("x"); }\n'),
+    "own_setter_of_a_check_option": added_at_end("ceza-modbus.cpp", "void x() { this->read_only_ = true; }\n"),
 }
 
-# The board file with the status LED, and the bus package whose sensor it extends
-STATUS_LED_BOARD = TESTS.parent / "boards" / "m5stack-atom-lite.yaml"
-BUS_PACKAGE_FILE = TESTS.parent / load_check("check-status-led").BUS_PACKAGE
-# The one action of the board file's default script for the connected state
-DEFAULT_SCRIPT_LINE = "      - light.turn_off: device_status_led\n"
-# The LED's id line, with the end of the line before it: the id is written deeper in the board's actions too
+# The example with the status LED
+STATUS_LED_EXAMPLE = TESTS.parent / "examples" / "m5stack-atom-lite.yaml"
+# The example's last line: scripts and intervals added after it go at the end of the file
+LAST_LINE = "      - delay: 30s\n"
+# The one action of device_script_show_when_connected
+CONNECTED_ACTION_LINE = "            - light.turn_off: device_status_led\n"
+# The action of the boot item, with the line before it: the link sensor runs the same action at the same indent
+BOOT_ACTION = "      then:\n        - script.execute: device_script_show_status\n"
+# The link sensor's action
+LINK_ACTION = "      on_state:\n        - script.execute: device_script_show_status\n"
+# The LED's id line, with the end of the line before it: the id is written deeper in the example's actions too
 LED_ID_LINE = "\n    id: device_status_led\n"
 
 
@@ -213,90 +194,82 @@ def led_effect_action(effect: str, light_id: str = "device_status_led") -> str:
 
 
 def extra_led_script(effect: str) -> str:
-    """A script added at the end of the board file that turns another light on with `effect`."""
+    """A script added at the end of the example that turns another light on with `effect`."""
     return "  - id: device_script_test\n    then:\n" + led_effect_action(effect, "device_light_test")
 
 
 def led_off_action(item_indent: int) -> str:
-    """An action at `item_indent` that turns the LED off, in two lines so it is not DEFAULT_SCRIPT_LINE."""
+    """An action at `item_indent` that turns the LED off, in two lines so it is not CONNECTED_ACTION_LINE."""
     return f"{' ' * item_indent}- light.turn_off:\n{' ' * (item_indent + 4)}id: device_status_led\n"
 
 
 def added_interval(action: str) -> tuple[str, str]:
-    """A change that adds, after the board file's last line, an interval that runs `action` every second."""
-    return DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + "interval:\n  - interval: 1s\n    then:\n" + action
+    """A change that adds, after the example's last line, an interval that runs `action` every second."""
+    return LAST_LINE, LAST_LINE + "interval:\n  - interval: 1s\n    then:\n" + action
 
 
 # The end of "Blink blue", and of "Blink yellow" with the light
 BLINK_BLUE_END = "            - state: false\n              duration: 250ms\n      - strobe:"
-LIGHT_END = "              duration: 250ms\n\nbinary_sensor:"
+LIGHT_END = "              duration: 250ms\n\n# https://esphome.io/components/script.html\nscript:"
 # The end of device_script_show_status's lambda
 SHOW_STATUS_END = "              id(device_script_show_when_connected).execute();\n            }\n          }\n"
 
 
-# One change of the board file per rule of the status LED check, as (old text, new text): each breaks it once
+# One change of the example per rule of the status LED check, as (old text, new text): each breaks it once
 PLANTED_STATUS_LED_BREAKS = {
     "boot_priority": ("    - priority: 600", "    - priority: -100"),
-    "boot_runs_another_script": ("        - script.execute: device_script_show_status",
-                                 "        - script.execute: device_script_show_wifi_connected"),
+    "boot_runs_another_script": (BOOT_ACTION, BOOT_ACTION.replace("show_status", "show_wifi_connected")),
     "connect_without_wait": ("script.wait:", "script.execute:"),
     "disconnect_without_stop": ("    - script.stop: device_script_show_wifi_connected\n", ""),
-    "link_change_shows_nothing": ("    on_state:\n      - script.execute: device_script_show_status\n",
-                                  "    on_state: []\n"),
+    "wifi_hooks_under_another_key": ("\nwifi:\n", "\nethernet:\n"),
+    "link_change_shows_nothing": (LINK_ACTION, "      on_state: []\n"),
+    "link_sensor_without_its_id": ("      id: device_binary_sensor_stove_connected\n", ""),
     "blinks_swapped": ('set_effect("Blink blue")', 'set_effect("Blink yellow")'),
     "blink_stopped_without_turn_on": ('turn_on().set_effect("none")', 'make_call().set_effect("none")'),
     "blue_not_steady": ("          blue: 100%\n          effect: none", "          blue: 50%\n          effect: none"),
     "thirty_seconds_queued": ("    mode: restart", "    mode: queued"),
-    "turn_on_after_the_thirty_seconds": ("      - delay: 30s\n",
-                                         "      - delay: 30s\n      - light.turn_on: device_status_led\n"),
-    "default_script_missing": ("  status_led_when_connected_script: device_script_turn_off_status_led",
-                               "  status_led_when_connected_script: device_script_missing"),
-    "default_script_turns_the_led_on": (DEFAULT_SCRIPT_LINE, "      - light.turn_on: device_status_led\n"),
-    "default_script_starts_a_blink": (DEFAULT_SCRIPT_LINE, led_effect_action('"Blink yellow"')),
-    "effect_not_of_the_led": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + extra_led_script('"Blink grey"')),
+    "turn_on_after_the_thirty_seconds": (LAST_LINE, LAST_LINE + "      - light.turn_on: device_status_led\n"),
+    "connected_turns_the_led_on": (CONNECTED_ACTION_LINE, "            - light.turn_on: device_status_led\n"),
+    "connected_starts_a_blink": (CONNECTED_ACTION_LINE, "            - light.turn_on:\n"
+                                 "                id: device_status_led\n                effect: \"Blink yellow\"\n"),
+    "effect_not_of_the_led": (LAST_LINE, LAST_LINE + extra_led_script('"Blink grey"')),
     "led_not_internal": ("    internal: true", "    internal: false"),
     "led_internal_commented_out": ("    internal: true", "    # internal: true"),
     "blink_blue_is_red": ("              red: 0%\n", "              red: 100%\n"),
     "blink_yellow_is_blue": ("              red: 100%\n              green: 100%\n              blue: 0%\n",
                              "              red: 0%\n              green: 0%\n              blue: 100%\n"),
-    "blink_blue_never_off": ("            - state: false\n              duration: 250ms\n      - strobe:",
-                             "            - state: true\n              duration: 250ms\n      - strobe:"),
-    "blink_yellow_never_dark": ("            - state: false\n              duration: 250ms\n\nbinary_sensor:",
-                                "            - state: true\n              duration: 250ms\n\nbinary_sensor:"),
+    "blink_blue_never_off": (BLINK_BLUE_END, BLINK_BLUE_END.replace("state: false", "state: true")),
+    "blink_yellow_never_dark": ("            - state: false\n" + LIGHT_END, "            - state: true\n" + LIGHT_END),
     "when_connected_without_wifi": ("              - wifi.connected:\n", ""),
     "when_connected_during_the_thirty_seconds": (
         "              - not:\n                  script.is_running: device_script_show_wifi_connected\n", ""),
     "when_connected_without_the_stove": ("              - lambda: 'return ceza_modbus::is_connected();'\n", ""),
-    "connected_script_run_elsewhere": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + "  - id: device_script_test\n"
-                                       "    then:\n      - script.execute: ${status_led_when_connected_script}\n"),
+    "show_when_connected_run_elsewhere": (LAST_LINE, LAST_LINE + "  - id: device_script_test\n"
+                                          "    then:\n      - script.execute: device_script_show_when_connected\n"),
     "show_status_then_off": (SHOW_STATUS_END, SHOW_STATUS_END + led_off_action(6)),
-    "when_connected_else_off": ("            - script.execute: ${status_led_when_connected_script}\n",
-                                "            - script.execute: ${status_led_when_connected_script}\n"
-                                "          else:\n" + led_off_action(12)),
-    "link_release_off": ("    on_state:\n      - script.execute: device_script_show_status\n",
-                         "    on_state:\n      - script.execute: device_script_show_status\n"
-                         "    on_release:\n" + led_off_action(6)),
-    "second_boot_item_off": ("        - script.execute: device_script_show_status\n",
-                             "        - script.execute: device_script_show_status\n"
-                             "    - priority: -100\n      then:\n" + led_off_action(8)),
+    "when_connected_else_off": (CONNECTED_ACTION_LINE, CONNECTED_ACTION_LINE + "          else:\n"
+                                + led_off_action(12)),
+    "link_release_off": (LINK_ACTION, LINK_ACTION + "      on_release:\n" + led_off_action(8)),
+    "second_boot_item_off": (BOOT_ACTION, BOOT_ACTION + "    - priority: -100\n      then:\n" + led_off_action(8)),
     "blink_blue_red_step": (BLINK_BLUE_END, BLINK_BLUE_END.replace(
         "      - strobe:", "            - state: true\n              red: 100%\n              duration: 250ms\n"
                            "      - strobe:")),
     "blink_yellow_dark_step": (LIGHT_END, LIGHT_END.replace(
         "\n\n", "\n            - state: false\n              duration: 1000ms\n\n")),
     "interval_turns_off": added_interval(led_off_action(6)),
-    "interval_runs_the_turn_off_script": added_interval("      - script.execute: device_script_turn_off_status_led\n"),
+    "interval_runs_show_when_connected": added_interval(
+        "      - script.execute: device_script_show_when_connected\n"),
     "interval_shows_wifi_connected": added_interval("      - script.execute: device_script_show_wifi_connected\n"),
-    "light_turn_on_runs_the_turn_off_script": ("    channel_colors: GRB\n", "    channel_colors: GRB\n    on_turn_on:\n"
-                                               "      - script.execute: device_script_turn_off_status_led\n"),
+    "light_turn_on_turns_it_off": ("    channel_colors: GRB\n", "    channel_colors: GRB\n    on_turn_on:\n"
+                                   "      - light.turn_off: device_status_led\n"),
     "partition_light_on_the_led": (LIGHT_END, LIGHT_END.replace(
         "\n\n", "\n  - platform: partition\n    name: \"LED\"\n    segments:\n      - id: device_status_led\n"
                 "        from: 0\n        to: 0\n\n")),
 }
-# Changes of the board file the status LED check must pass: forms near a rule that break none
+# Changes of the example the status LED check must pass: forms near a rule that break none
 PLANTED_STATUS_LED_PASSES = {
     "comment_changed": ("  # Wi-Fi first, then the stove link", "  # Another comment"),
-    "effect_name_in_another_case": (DEFAULT_SCRIPT_LINE, DEFAULT_SCRIPT_LINE + extra_led_script('"blink yellow"')),
+    "effect_name_in_another_case": (LAST_LINE, LAST_LINE + extra_led_script('"blink yellow"')),
     "comment_after_the_led_id": (LED_ID_LINE, LED_ID_LINE.replace("led\n", "led # the RGB LED\n")),
 }
 
@@ -309,35 +282,39 @@ def files_folder(folder: Path, files: dict[str, str]) -> Path:
     return folder
 
 
-def status_led_folder(folder: Path, change: tuple[str, str] | None, bus_package: str | None = None) -> Path:
-    """A folder with the board file, changed once when `change` is given, and the bus package."""
-    board = STATUS_LED_BOARD.read_text(encoding="utf-8")
+def changed_once(text: str, change: tuple[str, str], what: str) -> str:
+    """`text` with the old text of `change` replaced by its new text; the old text must be there once."""
+    old, new = change
+    if text.count(old) != 1:
+        raise AssertionError(f"{what} holds {old!r} {text.count(old)} times, not once")
+    return text.replace(old, new)
+
+
+def status_led_folder(folder: Path, change: tuple[str, str] | None) -> Path:
+    """A folder with the LED example, changed once when `change` is given."""
+    example = STATUS_LED_EXAMPLE.read_text(encoding="utf-8")
     if change is not None:
-        old, new = change
-        if board.count(old) != 1:
-            raise AssertionError(f"the board file holds {old!r} {board.count(old)} times, not once")
-        board = board.replace(old, new)
-    bus = BUS_PACKAGE_FILE.read_text(encoding="utf-8") if bus_package is None else bus_package
-    return files_folder(folder, {"boards/m5stack-atom-lite.yaml": board, "core/bus/ceza-bus.yaml": bus})
+        example = changed_once(example, change, "the example")
+    return files_folder(folder, {"examples/m5stack-atom-lite.yaml": example})
 
 
-def planted_folder(folder: Path, extra_file: str | None, extra_path: str = "examples/device.yaml") -> Path:
-    """A folder with a clean stove file, and `extra_file` at `extra_path` when given."""
-    (folder / "stoves").mkdir(parents=True)
-    (folder / "stoves" / "stove.yaml").write_text(CLEAN_STOVE_FILE, encoding="utf-8")
+def planted_folder(folder: Path, extra_file: str | None = None, extra_path: str = "examples/device.yaml",
+                   component_change: tuple[str, str | None, str] | None = None, has_example: bool = True) -> Path:
+    """A folder with a clean example, unless `has_example` is false, and the component's files; `extra_file` at
+    `extra_path` when given, and the component's file changed once when `component_change` is given."""
+    if has_example:
+        files_folder(folder, {"examples/clean.yaml": CLEAN_EXAMPLE})
+    component = folder / "components" / "ceza_modbus"
+    shutil.copytree(COMPONENT, component, ignore=shutil.ignore_patterns("__pycache__"))
     if extra_file is not None:
-        (folder / extra_path).parent.mkdir(parents=True, exist_ok=True)
-        (folder / extra_path).write_text(extra_file, encoding="utf-8")
+        files_folder(folder, {extra_path: extra_file})
+    if component_change is not None:
+        file_name, old, new = component_change
+        path = component / file_name
+        text = path.read_text(encoding="utf-8")
+        text = text + new if old is None else changed_once(text, (old, new), file_name)
+        path.write_text(text, encoding="utf-8")
     return folder
-
-
-def stove_file_problems(check_name: str, folder: Path, stove_file: str) -> list[str]:
-    """The problems a check that reads only stoves/ finds in one planted stove file."""
-    (folder / "stoves").mkdir()
-    (folder / "stoves" / "stove.yaml").write_text(stove_file, encoding="utf-8")
-    check = load_check(check_name)
-    check.STOVES = folder / "stoves"
-    return check.problems()
 
 
 class CheckTest(unittest.TestCase):
@@ -381,7 +358,7 @@ class PrivateDataCheckTest(CheckTest):
 
 class StoveSafetyCheckTest(CheckTest):
     def test_passes_a_clean_folder(self):
-        self.assertEqual(STOVE_SAFETY.problems(planted_folder(self.folder("clean"), None)), [])
+        self.assertEqual(STOVE_SAFETY.problems(planted_folder(self.folder("clean"))), [])
 
     def test_finds_each_planted_break(self):
         for name, planted in PLANTED_BREAKS.items():
@@ -400,66 +377,31 @@ class StoveSafetyCheckTest(CheckTest):
                 self.assertEqual(STOVE_SAFETY.problems(folder),
                                  [f"examples/device.yaml:{line}: a switch without restore_mode: DISABLED"])
 
-    def test_takes_setup_bus_once_in_its_own_package(self):
-        for name, calls, problem_count in [("once", 1, 0), ("twice", 2, 1)]:
+    def test_finds_each_planted_break_of_the_component(self):
+        for name, change in PLANTED_COMPONENT_BREAKS.items():
             with self.subTest(name):
-                package = "esphome:\n  on_boot:\n    then:\n" + SETUP_BUS_CALL * calls
-                folder = planted_folder(self.folder(name), package, "core/bus/ceza-bus.yaml")
-                self.assertEqual(len(STOVE_SAFETY.problems(folder)), problem_count)
+                folder = planted_folder(self.folder(name), component_change=change)
+                self.assertEqual(len(STOVE_SAFETY.problems(folder)), 1)
 
-    def test_stops_without_a_stove_file(self):
+    def test_passes_each_planted_near_miss_of_the_component(self):
+        for name, change in PLANTED_COMPONENT_PASSES.items():
+            with self.subTest(name):
+                folder = planted_folder(self.folder(name), component_change=change)
+                self.assertEqual(STOVE_SAFETY.problems(folder), [])
+
+    def test_stops_without_an_example(self):
+        folder = planted_folder(self.folder("no_example"), has_example=False)
         with self.assertRaises(SystemExit):
-            STOVE_SAFETY.problems(self.folder("empty"))
+            STOVE_SAFETY.problems(folder)
 
-
-class ClimateListCheckTest(CheckTest):
-    def test_passes_a_clean_stove_file(self):
-        self.assertEqual(stove_file_problems("check-climate-lists", self.folder("clean"), CLIMATE_STOVE_FILE), [])
-
-    def test_finds_each_planted_break(self):
-        for name, planted in PLANTED_CLIMATE_BREAKS.items():
-            with self.subTest(name):
-                self.assertEqual(len(stove_file_problems("check-climate-lists", self.folder(name), planted)), 1)
-
-    def test_passes_each_planted_near_miss(self):
-        for name, planted in PLANTED_CLIMATE_PASSES.items():
-            with self.subTest(name):
-                self.assertEqual(stove_file_problems("check-climate-lists", self.folder(name), planted), [])
-
-
-class RefreshListCheckTest(CheckTest):
-    def test_passes_a_clean_stove_file(self):
-        self.assertEqual(stove_file_problems("check-refresh-list", self.folder("clean"), REFRESH_STOVE_FILE), [])
-
-    def test_finds_each_planted_break(self):
-        for name, planted in PLANTED_REFRESH_BREAKS.items():
-            with self.subTest(name):
-                self.assertEqual(len(stove_file_problems("check-refresh-list", self.folder(name), planted)), 1)
-
-
-class TimeIdCheckTest(CheckTest):
-    def test_passes_a_clean_folder(self):
-        self.assertEqual(load_check("check-time-id").problems(files_folder(self.folder("clean"), TIME_ID_FILES)), [])
-
-    def test_finds_each_planted_break(self):
-        for name, planted in PLANTED_TIME_ID_BREAKS.items():
-            with self.subTest(name):
-                folder = files_folder(self.folder(name), {**TIME_ID_FILES, **planted})
-                self.assertEqual(len(load_check("check-time-id").problems(folder)), 1)
-
-    def test_passes_each_planted_near_miss(self):
-        for name, planted in PLANTED_TIME_ID_PASSES.items():
-            with self.subTest(name):
-                folder = files_folder(self.folder(name), {**TIME_ID_FILES, **planted})
-                self.assertEqual(load_check("check-time-id").problems(folder), [])
-
-    def test_stops_without_the_bus_package(self):
+    def test_stops_without_the_component(self):
+        folder = files_folder(self.folder("no_component"), {"examples/clean.yaml": CLEAN_EXAMPLE})
         with self.assertRaises(SystemExit):
-            load_check("check-time-id").problems(self.folder("empty"))
+            STOVE_SAFETY.problems(folder)
 
 
 class StatusLedCheckTest(CheckTest):
-    def test_passes_the_board_file(self):
+    def test_passes_the_example(self):
         self.assertEqual(load_check("check-status-led").problems(status_led_folder(self.folder("clean"), None)), [])
 
     def test_finds_each_planted_break(self):
@@ -474,22 +416,16 @@ class StatusLedCheckTest(CheckTest):
                 folder = status_led_folder(self.folder(name), change)
                 self.assertEqual(load_check("check-status-led").problems(folder), [])
 
-    def test_finds_a_link_sensor_the_bus_package_does_not_have(self):
-        folder = status_led_folder(self.folder("no_sensor"), None, bus_package="binary_sensor:\n")
-        self.assertEqual(len(load_check("check-status-led").problems(folder)), 1)
-
-    def test_skips_another_board_file(self):
+    def test_skips_another_example(self):
         folder = status_led_folder(self.folder("another"), None)
-        files_folder(folder, {"boards/another.yaml": "light:\n  - platform: binary\n    id: device_status_led\n"})
+        files_folder(folder, {"examples/another.yaml": "light:\n  - platform: binary\n    id: device_status_led\n"})
         self.assertEqual(load_check("check-status-led").problems(folder), [])
 
-    def test_stops_without_the_board_file(self):
-        bus_package = BUS_PACKAGE_FILE.read_text(encoding="utf-8")
-        folder = files_folder(self.folder("no_board"), {"core/bus/ceza-bus.yaml": bus_package})
+    def test_stops_without_the_example(self):
         with self.assertRaises(SystemExit):
-            load_check("check-status-led").problems(folder)
+            load_check("check-status-led").problems(self.folder("no_example"))
 
-    def test_stops_when_the_board_file_has_no_status_led(self):
+    def test_stops_when_the_example_has_no_status_led(self):
         folder = status_led_folder(self.folder("no_led"), (LED_ID_LINE, LED_ID_LINE.replace("status_led", "led")))
         with self.assertRaises(SystemExit):
             load_check("check-status-led").problems(folder)

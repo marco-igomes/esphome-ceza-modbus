@@ -1,4 +1,4 @@
-// Host tests of core/stove/ceza-stove-climate.h: the thermostat's presets, fan modes and action, and the commands
+// Host tests of ceza-stove-climate.h: the thermostat's presets, fan modes and action, and the commands
 // of one thermostat change. ESPHome's climate_mode.h is the stand-in under stubs/.
 #include "test-runner.h"
 #include "test-support.h"
@@ -12,7 +12,7 @@ using test_support::POWER_REGISTER;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 
-// The highest power level and the automatic room fan level of the stove file's substitutions
+// The highest power level and the automatic room fan level: the defaults of the component's options
 constexpr int HIGHEST_POWER_LEVEL = 5;
 constexpr int AUTOMATIC_ROOM_FAN_LEVEL = 6;
 
@@ -305,6 +305,124 @@ TEST(a_fan_mode_that_is_no_room_fan_level_sends_nothing) {
   CHECK_TEXT(bench.result(0), "E601=0 not sent: not a valid value");
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
   CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 2);
+}
+
+// WHAT THE THERMOSTAT SHOWS
+
+// The input registers of D508 (scale 2) and D009
+constexpr uint16_t ROOM_TEMPERATURE_REGISTER = 0x0010;
+constexpr uint16_t STATE_REGISTER = 0x0013;
+// Past the time with no valid answer after which the link is down.
+constexpr uint32_t LINK_LOST_AFTER_MS = 11000;
+
+// A stove read once: on or off, the mode bit, target 21, room temperature 21.5, the power and fan levels, `state`.
+static void read_stove(SimulatedBench &bench, bool is_on, bool is_automatic, uint16_t power_level,
+                       uint16_t room_fan_level, uint16_t state) {
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[POWER_REGISTER] = static_cast<uint16_t>(
+      is_on ? bench.wire.holding[POWER_REGISTER] | POWER_MASK : bench.wire.holding[POWER_REGISTER] & ~POWER_MASK);
+  bench.wire.holding[MODE_REGISTER] = static_cast<uint16_t>(
+      is_automatic ? bench.wire.holding[MODE_REGISTER] | MODE_MASK : bench.wire.holding[MODE_REGISTER] & ~MODE_MASK);
+  bench.wire.holding[TARGET_REGISTER] = 21;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = power_level;
+  bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = room_fan_level;
+  bench.wire.input[ROOM_TEMPERATURE_REGISTER] = 43;
+  bench.wire.input[STATE_REGISTER] = state;
+  bench.run_until_ready();
+}
+
+TEST(nothing_read_shows_nothing) {
+  SimulatedBench bench;
+  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  CHECK(!state.is_heat.has_value());
+  CHECK(!state.target_temperature.has_value());
+  CHECK(std::isnan(state.current_temperature));
+  CHECK(!state.is_fan_auto);
+  CHECK(!state.custom_fan_mode.has_value());
+  CHECK(!state.is_preset_none);
+  CHECK(!state.custom_preset.has_value());
+  CHECK(!state.action.has_value());
+  CHECK(state == ClimateState{});
+}
+
+TEST(a_burning_stove_in_automatic_shows_heat_its_target_fan_auto_and_preset_none) {
+  SimulatedBench bench;
+  read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
+  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  CHECK(state.is_heat == std::optional<bool>(true));
+  CHECK(state.target_temperature == std::optional<float>(21.0f));
+  CHECK_EQUAL(state.current_temperature, 21.5f);
+  CHECK(state.is_fan_auto);
+  CHECK(!state.custom_fan_mode.has_value());
+  CHECK(state.is_preset_none);
+  CHECK(!state.custom_preset.has_value());
+  CHECK(state.action == std::optional<esphome::climate::ClimateAction>(esphome::climate::CLIMATE_ACTION_HEATING));
+}
+
+TEST(manual_shows_the_power_level_as_a_preset_and_a_fixed_fan_level_as_a_fan_mode) {
+  SimulatedBench bench;
+  read_stove(bench, false, false, 3, 2, stove_profile().state_off);
+  const ClimateState state = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  CHECK(state.is_heat == std::optional<bool>(false));
+  CHECK(!state.is_preset_none);
+  CHECK(state.custom_preset == std::optional<std::string>("PL3"));
+  CHECK(!state.is_fan_auto);
+  CHECK(state.custom_fan_mode == std::optional<std::string>("2"));
+  CHECK(state.action == std::optional<esphome::climate::ClimateAction>(esphome::climate::CLIMATE_ACTION_OFF));
+}
+
+TEST(fan_auto_follows_the_automatic_level_given) {
+  SimulatedBench bench;
+  read_stove(bench, false, true, 1, 4, stove_profile().state_off);
+  CHECK(read_climate_state(bench.stove, 4, bench.now_ms).is_fan_auto);
+  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).custom_fan_mode ==
+        std::optional<std::string>("4"));
+}
+
+TEST(extinguishing_shows_cooling) {
+  SimulatedBench bench;
+  read_stove(bench, true, true, 1, 1, stove_profile().state_extinguishing);
+  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).action ==
+        std::optional<esphome::climate::ClimateAction>(esphome::climate::CLIMATE_ACTION_COOLING));
+}
+
+TEST(a_state_outside_the_known_ones_shows_no_action) {
+  for (const uint16_t unknown_state : {0, 6, 9}) {
+    SimulatedBench bench;
+    read_stove(bench, true, true, 1, 1, unknown_state);
+    CHECK(!read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms).action.has_value());
+  }
+}
+
+TEST(with_the_link_lost_every_property_reads_unread_and_the_current_temperature_unknown) {
+  SimulatedBench bench;
+  read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
+  const ClimateState before = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  bench.wire.is_silent = true;
+  bench.run(LINK_LOST_AFTER_MS);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  const ClimateState after = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  CHECK(after == ClimateState{});
+  CHECK(!(after == before));
+}
+
+TEST(two_reads_of_the_same_values_compare_equal_and_a_change_does_not) {
+  SimulatedBench bench;
+  read_stove(bench, true, true, 3, AUTOMATIC_ROOM_FAN_LEVEL, stove_profile().state_on);
+  const ClimateState first = read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms);
+  bench.run(test_support::POLL_ROUND_WAIT_MS);
+  CHECK(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms) == first);
+  bench.wire.holding[TARGET_REGISTER] = 22;
+  bench.run(test_support::POLL_ROUND_WAIT_MS);
+  CHECK(!(read_climate_state(bench.stove, AUTOMATIC_ROOM_FAN_LEVEL, bench.now_ms) == first));
+}
+
+TEST(two_unknown_current_temperatures_compare_equal) {
+  ClimateState first;
+  ClimateState second;
+  CHECK(first == second);
+  second.current_temperature = 20.0f;
+  CHECK(!(first == second));
 }
 
 // THE AGE OF THE ALARM READ AT THE WIRE'S SPEED

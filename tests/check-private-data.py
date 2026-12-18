@@ -10,7 +10,8 @@ Run before publishing: `python3 check-private-data.py`. It reads every file of t
     placeholder ("your ..." or "replace with ...")
   - in the fixtures: a frame with an invalid checksum, and the places where a recording of a stove holds
     private values: the board's IP address, the Wi-Fi name and the technical menu's password (their registers
-    are read from the BUS_PROFILE of each table file, tables/*.h). The chrono answers (function 0x43) are not
+    are read from the BUS_PROFILE of each table file, components/ceza_modbus/ceza-*-registers.h). The chrono
+    answers (function 0x43) are not
     checked
 """
 
@@ -24,7 +25,8 @@ from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-TABLES = FOLDER / "tables"
+TABLES = FOLDER / "components" / "ceza_modbus"
+TABLE_FILES = "ceza-*-registers.h"
 SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}
 EXAMPLE_SECRETS = "secrets.example.yaml"
 
@@ -55,9 +57,9 @@ PLACEHOLDER_SSID = b"Example WiFi"
 
 
 def table_files() -> list[Path]:
-    found = sorted(TABLES.glob("*.h"))
+    found = sorted(TABLES.glob(TABLE_FILES))
     if not found:
-        sys.exit("no table file in tables/: the check cannot run")
+        sys.exit(f"no table file {TABLE_FILES} in {TABLES.relative_to(FOLDER)}/: the check cannot run")
     return found
 
 
@@ -68,7 +70,7 @@ def board_info_registers() -> list[tuple[int, int, int]]:
         text = path.read_text(encoding="utf-8-sig")
         fields = [IP_ADDRESS_REGISTER.search(text), SSID_REGISTER.search(text), SSID_REGISTER_COUNT.search(text)]
         if not all(fields):
-            sys.exit(f"tables/{path.name}: no board info registers found: the check cannot run")
+            sys.exit(f"{path.relative_to(FOLDER)}: no board info registers found: the check cannot run")
         found.append((int(fields[0].group(1), 16), int(fields[1].group(1), 16), int(fields[2].group(1))))
     return found
 
@@ -79,7 +81,7 @@ def password_registers() -> list[tuple[int, int]]:
     for path in table_files():
         match = PASSWORD_REGISTERS.search(path.read_text(encoding="utf-8-sig"))
         if match is None:
-            sys.exit(f"tables/{path.name}: no password registers found: the check cannot run")
+            sys.exit(f"{path.relative_to(FOLDER)}: no password registers found: the check cannot run")
         first = int(match.group(2), 16)
         found += [(READ_FUNCTIONS[match.group(1)], address) for address in range(first, first + int(match.group(3)))]
     return found

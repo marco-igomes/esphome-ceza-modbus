@@ -1,24 +1,119 @@
 # Entities
 
-This page is for the person who uses the firmware. It lists what `stoves/air-pellet-insert.yaml` shows to an
-ESPHome client. A client can be Home Assistant, the ESPHome web server or any app on the native API. The page also
-says what to know before you press things. See [Safety](safety.md) for when the board refuses a command, and why.
+This page is for the person who uses the firmware. It lists what the `ceza_modbus` component shows to an ESPHome
+client. A client can be Home Assistant, the ESPHome web server or any app on the native API. The page also says
+what to know before you press things. See [Safety](safety.md) for when the board refuses a command, and why.
 
-| Kind | Entities |
+## Entity keys
+
+Your device file lists the entities it wants. Under each ESPHome platform (`sensor:`, `switch:` and so on), write
+one entry with `platform: ceza_modbus`, then one key for each entity. A key with nothing under it gets the default
+name below.
+
+```yaml
+switch:
+  - platform: ceza_modbus
+    stove:
+    pellet_loading:
+      name: "Load pellets"
+```
+
+- An entity that the file does not list does not exist. No client reads it or sends its command. The polling, the
+  checks and the log do not change. Without `stove_last_command_result`, a result shows only in the log. Without
+  `stove_connected`, no entity shows the link to the stove.
+- A `name:` under a key wins over the default name. The unit, icon, class and category are the component's.
+- A key has no ESPHome `id:` unless the file gives one.
+- The log names the key that sent a command by its fixed text, whatever its name. For the key `stove`, the line is
+  `command <result> (from switch Stove)`. The result text has no entity name in it.
+- A switch takes no `restore_mode:`, `initial_state:` or `restore_state:`. A number takes no `min_value:`,
+  `max_value:` or `step:`. See [Options](options.md#options-of-an-entity-key).
+
+`sensor:`
+
+| Key | Default name | What it shows |
+| --- | --- | --- |
+| `room_temperature` | Room temperature | the stove's own room probe, in °C |
+| `fumes_temperature` | Fumes temperature | in °C |
+| `fumes_extractor_speed` | Fumes extractor speed | the measured speed, in rpm |
+| `fumes_extractor_target_speed` | Fumes extractor target speed | the speed the stove asks of the extractor |
+| `pellet_consumption` | Pellet consumption | in kg/h, computed by the stove |
+| `pellet_feeder_ratio` | Pellet feeder ratio | how long the feeder runs, as a share of each cycle, in % |
+| `room_fan_speed` | Room fan speed | the speed the stove asks of the room fan, in rpm |
+| `combustion_airflow` | Combustion airflow | the airflow the stove asks for, in m³/h |
+| `operating_hours` | Operating hours | the hours the stove has been on over its whole life |
+| `hours_until_service` | Hours until service | below zero once the service is overdue |
+| `current_on_time` | Current on time | the hours since the stove was last turned on, counted by the board |
+| `stove_request_count` | Stove request count | the requests sent since the board started |
+| `stove_failed_request_count` | Stove failed request count | the requests among them with no valid answer |
+| `stove_command_count` | Stove command count | the commands the board took since it started |
+
+`binary_sensor:`
+
+| Key | Default name | What it shows |
+| --- | --- | --- |
+| `stove_alarm` | Stove alarm | on while an alarm is present |
+| `service_due` | Service due | on once the hours since service pass the service interval |
+| `stove_connected` | Stove connected | on while the stove answers |
+
+`text_sensor:`
+
+| Key | Default name | What it shows |
+| --- | --- | --- |
+| `stove_state` | Stove state | the state the stove reports, as text |
+| `stove_logic_state_code` | Stove logic state code | the step the stove is in, finer than its state |
+| `stove_execution_state_code` | Stove execution state code | the level whose parameters the stove runs |
+| `stove_alarm_code` | Stove alarm code | 0 when there is no alarm |
+| `stove_alarm_message` | Stove alarm message | the alarm as text |
+| `stove_firmware_code` | Stove firmware code | the stove's `D002` |
+| `stove_parameters_code` | Stove parameters code | the stove's `D011` |
+| `stove_last_command_result` | Stove last command result | how the last command ended |
+
+`number:`
+
+| Key | Default name |
 | --- | --- |
-| Thermostat | off / heat, target temperature, fan modes, presets (see below this table) |
-| Sensors | room temperature, fumes temperature, fumes extractor speed and target speed, pellet consumption, pellet feeder ratio, room fan speed, combustion airflow, operating hours, hours until service, current on time |
-| State | stove state, logic state code, execution state code, alarm code, alarm message, stove alarm, service due, firmware code, parameters code |
-| Numbers | target temperature, power level, room fan level, combustion air offset, pellet recipe, hours since service, service interval |
-| Switches | stove, eco stop, room thermostat, pellet loading, burner cleaning |
-| Other | stove mode (manual / automatic), clear alarm, reset service time |
-| Diagnostics | stove connected, request count, failed request count, command count, last command result, log stove values |
+| `target_temperature` | Target temperature |
+| `power_level` | Power level |
+| `room_fan_level` | Room fan level |
+| `combustion_air_offset` | Combustion air offset |
+| `pellet_recipe` | Pellet recipe |
+| `hours_since_service` | Hours since service |
+| `service_interval` | Service interval |
 
-The thermostat's fan modes and presets are:
+`select:`
 
-- Fan modes: `1` up to the level below `stove_room_fan_automatic_level`, and auto.
-- Presets: none, which follows the target temperature. Also `PL1` up to `stove_highest_power_level`. A `PL` preset
-  means manual mode at that power level.
+| Key | Default name | What it shows |
+| --- | --- | --- |
+| `stove_mode` | Stove mode | `manual` or `automatic` |
+
+`switch:`
+
+| Key | Default name |
+| --- | --- |
+| `stove` | Stove |
+| `eco_stop` | Eco stop |
+| `room_thermostat` | Room thermostat |
+| `pellet_loading` | Pellet loading |
+| `burner_cleaning` | Burner cleaning |
+
+`button:`
+
+| Key | Default name | What it does |
+| --- | --- | --- |
+| `clear_alarm` | Clear alarm | clears the alarm |
+| `reset_service_time` | Reset service time | sets "Hours since service" to 0 |
+| `log_stove_values` | Log stove values | logs every code of the table and the limits of the settings; sends nothing |
+
+`climate:` has no key. One entry with `platform: ceza_modbus` makes the thermostat: off / heat, target temperature,
+fan modes and presets. Its default name is `None`, which makes it the device's main entity. So the device file needs
+a `friendly_name:` under `esphome:`, or a `name:` for the thermostat.
+
+The thermostat's range, fan modes and presets come from the [options](options.md#the-hub-options):
+
+- Range: `target_temperature_min` to `target_temperature_max`.
+- Fan modes: `1` up to the level below `room_fan_automatic_level`, and auto.
+- Presets: none, which follows the target temperature. Also `PL1` up to `highest_power_level`. A `PL` preset means
+  manual mode at that power level.
 
 ## Good to know before you press things
 

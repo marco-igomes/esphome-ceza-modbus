@@ -607,7 +607,7 @@ constexpr CodeRow ROWS[] = {
 };
 
 // The firmware codes (D002) this table lists. Writes are refused on any other unless the device allows it
-// (stove_allow_unknown_firmware).
+// (allow_unknown_firmware).
 constexpr const char *FIRMWARE_CODES[] = {"480611_06"};
 
 constexpr CodeTable CODE_TABLE = {

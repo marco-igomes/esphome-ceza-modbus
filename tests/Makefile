@@ -2,7 +2,7 @@
 # Needs a C++20 compiler and python3 (3.9 or newer).
 #
 #   make                                   every test program and every check
-#   make TABLE=ceza-<family>-registers.h   builds them against another table file of ../tables; the tests assert
+#   make TABLE=ceza-<family>-registers.h   builds them against another table file of the component; the tests assert
 #                                          Ph2 values, so another table needs its own fixtures and stand-in values
 #   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make clean                             removes the built programs
@@ -11,11 +11,11 @@ CXX ?= c++
 PYTHON ?= python3
 CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
 TABLE ?= ceza-ph2-registers.h
-INCLUDES := -Istubs -I../core/bus -I../core/stove -I../tables -DCEZA_TABLE_HEADER='"$(TABLE)"'
+INCLUDES := -Istubs -I../components/ceza_modbus -DCEZA_TABLE_HEADER='"$(TABLE)"'
 BUILD := build
 PROGRAMS := $(patsubst %.cpp,$(BUILD)/%,$(wildcard *-tests.cpp))
 CHECKS := $(sort $(wildcard check-*.py))
-HEADERS := $(wildcard *.h ../core/bus/*.h ../core/stove/*.h ../tables/*.h)
+HEADERS := $(wildcard *.h ../components/ceza_modbus/*.h)
 
 .PHONY: test checks clean
 

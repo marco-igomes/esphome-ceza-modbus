@@ -1,4 +1,4 @@
-// Host tests of core/bus/ceza-bus.h: the poll round and its pacing, the link state, the register image, writes
+// Host tests of ceza-bus.h: the poll round and its pacing, the link state, the register image, writes
 // with their read-back, and the board info. The stove is a stand-in from test-support.h.
 #include "test-runner.h"
 #include "test-support.h"

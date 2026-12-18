@@ -1,4 +1,4 @@
-// Host tests of core/stove/ceza-stove.h: reading a code, and each kind of command with its result, its source
+// Host tests of ceza-stove.h: reading a code, and each kind of command with its result, its source
 // and the safety rules. The stove is a stand-in from test-support.h, loaded with a recorded round.
 #include "test-runner.h"
 #include "test-support.h"

@@ -1,4 +1,4 @@
-// Host tests of core/bus/ceza-functions.h: limits (0x41), clear alarm (0x42) and the commands of 0x43.
+// Host tests of ceza-functions.h: limits (0x41), clear alarm (0x42) and the commands of 0x43.
 #include "test-runner.h"
 #include "test-support.h"
 

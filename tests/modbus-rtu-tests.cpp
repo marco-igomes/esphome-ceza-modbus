@@ -1,4 +1,4 @@
-// Host tests of core/bus/modbus-rtu.h: checksums, and the frames of functions 0x03, 0x04 and 0x10.
+// Host tests of modbus-rtu.h: checksums, and the frames of functions 0x03, 0x04 and 0x10.
 #include "test-runner.h"
 #include "test-support.h"
 

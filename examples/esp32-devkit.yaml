@@ -1,0 +1,144 @@
+# Example device file: an air pellet insert on a plain ESP32 development board. To use it: docs/setup.md.
+# ESP32-WROOM-32, such as the ESP32-DevKitC:
+# https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/index.html
+
+substitutions:
+  name: fireplace
+  friendly_name: "Fireplace"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+# https://esphome.io/components/external_components/
+external_components:
+  # In your own device file, outside this repository:
+  # - source: github://marco-igomes/esphome-ceza-modbus@<commit>
+  #   components: [ceza_modbus]
+  - source:
+      type: local
+      path: ../components
+    components: [ceza_modbus]
+
+# https://esphome.io/components/esp32.html
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO  # each command and its result; VERBOSE adds every request and answer
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+# Encrypted with the API key: ESPHome refuses another key here
+ota:
+  - platform: esphome
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# The board's time, from internet time servers. Any ESPHome time platform with now() works:
+# https://esphome.io/components/time/
+time:
+  - platform: sntp
+    id: device_time
+    # timezone: Asia/Tokyo # your time zone; unset: the zone of the computer that builds the firmware
+
+  # With Home Assistant on the native API, in place of the item above: its time (Setup says which time zone)
+  # - platform: homeassistant
+  #   id: device_time
+
+# The stove's wires go to the second UART's default pins. Modbus RTU as the stove speaks it: 19200 baud, 8 data
+# bits, no parity, 1 stop bit. https://esphome.io/components/uart.html
+uart:
+  - id: device_uart_stove
+    tx_pin: GPIO17
+    rx_pin: GPIO16
+    baud_rate: 19200
+    rx_buffer_size: 1024
+
+ceza_modbus:
+  id: device_ceza_modbus
+  # true (the default) for the first start on a new stove: the board only reads, and writes nothing to the stove.
+  # false once the readings look right: the controls then send commands.
+  read_only: true
+  allow_unknown_firmware: false
+  send_board_info: false
+  highest_power_level: 5
+  room_fan_automatic_level: 6
+  target_temperature_min: 5
+  target_temperature_max: 40
+  steps_min: -10
+  steps_max: 10
+  service_interval_max_hours: 50000
+
+sensor:
+  - platform: ceza_modbus
+    room_temperature:
+    fumes_temperature:
+    fumes_extractor_speed:
+    fumes_extractor_target_speed:
+    pellet_consumption:
+    operating_hours:
+    current_on_time:
+    hours_until_service:
+    room_fan_speed:
+    combustion_airflow:
+    pellet_feeder_ratio:
+    stove_request_count:
+    stove_failed_request_count:
+    stove_command_count:
+
+binary_sensor:
+  - platform: ceza_modbus
+    stove_alarm:
+    service_due:
+    stove_connected:
+
+text_sensor:
+  - platform: ceza_modbus
+    stove_state:
+    stove_logic_state_code:
+    stove_execution_state_code:
+    stove_alarm_code:
+    stove_alarm_message:
+    stove_firmware_code:
+    stove_parameters_code:
+    stove_last_command_result:
+
+number:
+  - platform: ceza_modbus
+    target_temperature:
+    power_level:
+    room_fan_level:
+    combustion_air_offset:
+    pellet_recipe:
+    hours_since_service:
+    service_interval:
+
+select:
+  - platform: ceza_modbus
+    stove_mode:
+
+switch:
+  - platform: ceza_modbus
+    stove:
+    eco_stop:
+    room_thermostat:
+    pellet_loading:
+    burner_cleaning:
+
+button:
+  - platform: ceza_modbus
+    clear_alarm:
+    reset_service_time:
+    log_stove_values:
+
+climate:
+  - platform: ceza_modbus
+    name: None  # the device's main entity: Home Assistant shows it under the device's own name

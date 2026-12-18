@@ -83,7 +83,7 @@ inline uint16_t chrono_program_index(const CodeRow &row) { return row.address; }
 // The byte of its program's record a CHRONO row reads, 1 to 6.
 inline uint8_t chrono_byte_index(const CodeRow &row) { return row.count; }
 
-// The table in use. Defined by the table file the device includes, from tables/.
+// The table in use. Defined by the table file the component includes.
 inline const CodeTable &code_table();
 
 // The row of a code, or nullptr.

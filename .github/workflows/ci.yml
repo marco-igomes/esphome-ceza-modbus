@@ -20,9 +20,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  ESPHOME_CURRENT: "2026.12.1"
-
 jobs:
   host-tests:
     name: Host tests and checks (${{ matrix.cxx }})
@@ -41,14 +38,14 @@ jobs:
         run: make -C tests CXX=${{ matrix.cxx }}
 
   esphome:
-    name: ESPHome ${{ matrix.esphome }}, ${{ matrix.board }}
+    name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        board: [m5stack-atom-lite, esp32-devkit]
-        # The oldest version the code allows (min_version in core/bus/ceza-bus.yaml), and the current one
+        example: [m5stack-atom-lite, esp32-devkit]
+        # The oldest version the component allows, and the current one
         esphome: ["2026.11.3", "2026.12.1"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -57,26 +54,22 @@ jobs:
           python-version: "3.12"
       - name: Install ESPHome
         run: pip install "esphome==${{ matrix.esphome }}"
-      - name: Make the device file and its secrets
+      - name: Make the secrets of the examples
         working-directory: examples
         run: |
           printf 'wifi_ssid: "ci"\nwifi_password: "ci-password"\napi_encryption_key: "%s"\n' \
             "$(openssl rand -base64 32)" > secrets.yaml
-          sed 's#boards/m5stack-atom-lite.yaml#boards/${{ matrix.board }}.yaml#' fireplace.yaml > ci-device.yaml
-          grep -q 'boards/${{ matrix.board }}.yaml' ci-device.yaml
       - name: Validate
-        run: esphome config examples/ci-device.yaml > /dev/null
+        run: esphome config examples/${{ matrix.example }}.yaml > /dev/null
       - name: Restore the build cache
-        if: matrix.esphome == env.ESPHOME_CURRENT
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ~/.platformio
             examples/.esphome
           key: >-
-            esphome-${{ matrix.esphome }}-${{ matrix.board }}-${{
-            hashFiles('core/**', 'tables/**', 'stoves/**', 'boards/**', 'examples/fireplace.yaml') }}
-          restore-keys: esphome-${{ matrix.esphome }}-${{ matrix.board }}-
+            esphome-${{ matrix.esphome }}-${{ matrix.example }}-${{
+            hashFiles('components/**', 'examples/*.yaml') }}
+          restore-keys: esphome-${{ matrix.esphome }}-${{ matrix.example }}-
       - name: Compile
-        if: matrix.esphome == env.ESPHOME_CURRENT
-        run: esphome compile examples/ci-device.yaml
+        run: esphome compile examples/${{ matrix.example }}.yaml

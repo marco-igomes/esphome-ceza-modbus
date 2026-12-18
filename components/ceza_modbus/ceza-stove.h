@@ -55,7 +55,7 @@ struct StoveProfile {
   size_t alarm_text_count;
 };
 
-// The profile in use. Defined by the table file the device includes, from tables/.
+// The profile in use. Defined by the table file the component includes.
 inline const StoveProfile &stove_profile();
 
 // How a command ended.

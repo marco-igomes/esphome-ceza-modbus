@@ -65,7 +65,7 @@ struct BusProfile {
   const char *stove_clock_note;
 };
 
-// The profile in use. Defined by the table file the device includes, from tables/.
+// The profile in use. Defined by the table file the component includes.
 inline const BusProfile &bus_profile();
 
 // True when registers `first` to `first + count - 1` of `kind` hold a private value of the profile: the board's

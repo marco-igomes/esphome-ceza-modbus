@@ -154,13 +154,13 @@ inline void loop_stove() {
     if (firmware_state == 0) {
       ESP_LOGW(STOVE_TAG, "controller firmware %s is not in the %s table's list: %s",
                stove().get_string(codes::FIRMWARE).c_str(), stove().table().family,
-               stove().allow_unknown_firmware ? "writes allowed by stove_allow_unknown_firmware"
+               stove().allow_unknown_firmware ? "writes allowed by allow_unknown_firmware"
                                               : "every write is refused");
     }
   }
 }
 
-// True when the stove file's entities should update now.
+// True when the polled entities should update now.
 inline bool is_refresh_due() {
   static EntityRefresh refresh = {REFRESH_INTERVAL_MS};
   return refresh.is_due(bus().data_version(), stove().command_result_count, esphome::millis());

@@ -1,6 +1,8 @@
 // Conversions between the stove's values and an ESPHome climate entity, and the commands of one thermostat change.
 #pragma once
 
+#include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -101,6 +103,67 @@ inline void send_climate_change(Stove &stove, const ClimateChange &change, int h
       stove.send_command(codes::MODE, 0.0f, now_ms, source);
     }
   }
+}
+
+// The stove's own room probe, the thermostat's current temperature.
+constexpr const char *ROOM_TEMPERATURE_CODE = "D508";
+
+// What the thermostat shows, from the values read from the stove: empty while the codes of a property are unread.
+struct ClimateState {
+  std::optional<bool> is_heat;  // mode heat, else off
+  std::optional<float> target_temperature;
+  float current_temperature = NAN;  // unknown while disconnected or unread
+  bool is_fan_auto = false;
+  std::optional<std::string> custom_fan_mode;
+  bool is_preset_none = false;
+  std::optional<std::string> custom_preset;
+  std::optional<esphome::climate::ClimateAction> action;
+
+  // Two unknown current temperatures count as equal, so an unknown one is shown once.
+  bool operator==(const ClimateState &other) const {
+    const bool is_same_current_temperature =
+        current_temperature == other.current_temperature ||
+        (std::isnan(current_temperature) && std::isnan(other.current_temperature));
+    return is_heat == other.is_heat && target_temperature == other.target_temperature &&
+           is_same_current_temperature && is_fan_auto == other.is_fan_auto &&
+           custom_fan_mode == other.custom_fan_mode && is_preset_none == other.is_preset_none &&
+           custom_preset == other.custom_preset && action == other.action;
+  }
+};
+
+// Reads what the thermostat shows: mode heat while F000 reads 1; target E001; fan auto at
+// `automatic_room_fan_level`, else the level of E601; preset none in automatic, else PL<E600>; the action for a
+// known state only; the current temperature, unknown while disconnected.
+inline ClimateState read_climate_state(const Stove &stove, int automatic_room_fan_level, uint32_t now_ms) {
+  ClimateState state;
+  if (stove.has_value(codes::STOVE_POWER)) {
+    state.is_heat = stove.is_on(codes::STOVE_POWER);
+  }
+  if (stove.has_value(codes::TARGET_TEMPERATURE)) {
+    state.target_temperature = stove.get_number(codes::TARGET_TEMPERATURE);
+  }
+  state.current_temperature = stove.get_number_if_connected(ROOM_TEMPERATURE_CODE, now_ms);
+  if (stove.has_value(codes::ROOM_FAN_LEVEL)) {
+    const float room_fan_level = stove.get_number(codes::ROOM_FAN_LEVEL);
+    if (room_fan_level == static_cast<float>(automatic_room_fan_level)) {
+      state.is_fan_auto = true;
+    } else {
+      state.custom_fan_mode = room_fan_level_to_custom_fan_mode(static_cast<int>(room_fan_level));
+    }
+  }
+  const bool has_mode = stove.has_value(codes::MODE);
+  if (has_mode && stove.is_on(codes::MODE)) {
+    state.is_preset_none = true;
+  } else if (has_mode && stove.has_value(codes::POWER_LEVEL)) {
+    state.custom_preset = power_level_to_preset(static_cast<int>(stove.get_number(codes::POWER_LEVEL)));
+  }
+  if (stove.has_value(codes::STATE)) {
+    const int stove_state = static_cast<int>(stove.get_number(codes::STATE));
+    if (is_known_state(stove_state)) {
+      state.action = to_climate_action(stove_state);
+    }
+  }
+  return state;
 }
 
 }  // namespace ceza_modbus
