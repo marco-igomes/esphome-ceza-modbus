@@ -265,6 +265,74 @@ TEST(a_power_preset_the_stove_refuses_still_sends_manual_mode) {
   CHECK(first_write_to(bench, MODE_REGISTER) < bench.sent.size());
 }
 
+TEST(power_presets_while_the_stove_burns_in_manual_write_the_level_and_nothing_for_the_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-on.txt");
+  bench.wire.holding[MODE_REGISTER] &= static_cast<uint16_t>(~MODE_MASK);
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  // A second one within 30 s: manual already set does not count toward the rate limit
+  change.custom_preset = "PL4";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 4u);
+  CHECK_TEXT(bench.result(0), "E600=3 confirmed");
+  CHECK_TEXT(bench.result(1), "F001=0 confirmed: already set");
+  CHECK_TEXT(bench.result(2), "E600=4 confirmed");
+  CHECK_TEXT(bench.result(3), "F001=0 confirmed: already set");
+  CHECK_EQUAL(first_write_to(bench, MODE_REGISTER), bench.sent.size());
+  CHECK_EQUAL(bench.wire.holding[POWER_LEVEL_REGISTER], 4);
+}
+
+TEST(a_power_preset_with_an_alarm_present_writes_the_level_and_refuses_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-alarm.txt");
+  bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "F001=0 not sent: alarm present, clear it first");
+  CHECK_TEXT(bench.result(1), "E600=3 confirmed");
+  CHECK_EQUAL(first_write_to(bench, MODE_REGISTER), bench.sent.size());
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
+  // Preset none is a setting: sent with the alarm present
+  ClimateChange none;
+  none.is_preset_none = true;
+  send_change(bench, none);
+  CHECK_TEXT(bench.last_result(), "F001=1 confirmed: already set");
+}
+
+TEST(a_power_preset_from_automatic_within_30_s_of_the_last_manual_writes_the_level_and_refuses_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change);
+  ClimateChange none;
+  none.is_preset_none = true;
+  send_change(bench, none);
+  change.custom_preset = "PL4";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 5u);
+  CHECK_TEXT(bench.result(1), "F001=0 confirmed");
+  CHECK_TEXT(bench.result(2), "F001=1 confirmed");
+  // The refusal ends at once, before the level's write
+  CHECK_TEXT(bench.result(3), "F001=0 not sent: repeated too soon");
+  CHECK_TEXT(bench.result(4), "E600=4 confirmed");
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
+  bench.run(bench.stove.start_rate_limit_ms);
+  send_change(bench, change);
+  CHECK_TEXT(bench.last_result(), "F001=0 confirmed");
+}
+
 TEST(a_preset_that_is_no_power_level_sends_nothing) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");

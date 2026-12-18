@@ -84,7 +84,7 @@ switch:
 
 | Key | Default name | What it shows |
 | --- | --- | --- |
-| `stove_mode` | Stove mode | `manual` or `automatic` |
+| `stove_mode` | Stove mode | `manual` or `automatic`. Manual is a start-type command: see [Thermostat and modes](#thermostat-and-modes). |
 
 `switch:`
 
@@ -141,6 +141,14 @@ options.
 - Setting a target temperature never changes the mode.
 - Preset none switches the stove to automatic mode. A power preset (`PL1`, `PL2`, …) switches it to manual mode at
   that power level.
+- "Stove mode" manual and a power preset send `F001` = 0, a start-type command. It gets the
+  [start checks](safety.md#the-start-checks) and its own 30 s count. Automatic mode (`F001` = 1) and preset none are
+  settings and never refused by them.
+  - A refused change shows `F001=0 not sent: …` as the result, such as `not sent: alarm present, clear it first` or
+    `not sent: repeated too soon`. It is refused also when the stove already reads manual.
+  - A preset whose `F001` = 0 is refused still writes its power level, and the refusal comes first. The mode stays as
+    it was.
+  - After an eco stop put the fire out, manual mode can relight the stove. Not seen live.
 - Say you send heat and a preset in one change. The board sends the start first, then the mode and the level. If
   the level of the first ignition matters, pick the preset before you pick heat.
 
@@ -159,6 +167,16 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 
 - While the board does not reach the stove, "Stove alarm" and "Service due" are unknown.
 - The switches, the select and the thermostat keep their last state. ESPHome cannot show them as unknown.
+- "Current on time" is the hours of a run the board recorded at the last start it saw. The run ends at the last
+  read, taken every 1 s, that saw the stove burning (igniting, on or extinguishing), not at the first read of off or
+  failure. A gap with no such read does not count: no link to the stove, a stale block of readings, a state the table
+  does not list, or no valid time. After a board restart with no burning read since, the run ends at the first read
+  of off or failure, the gap counted.
+  - While a run is recorded, the value counts only while the stove reads burning. While the stove reads off or
+    failure, it shows the hours up to the last burning read, which is the value the run ends with.
+  - It is unknown while a run is recorded and the stove's state is unread or not listed, the time is not valid, or no
+    burning read is known since the board started. It is also unknown while the link is down.
+  - With no run recorded, it shows the hours of the last ended run, unknown before the first run.
 - The text sensors show `unknown` while the board does not reach the stove or has not read the value. Text sensors
   are "Stove state", "Alarm message", "Firmware code" and the like. A client shows them as unknown.
 - The stove reports "Service due" only while it runs. With the stove off, it reads off, even when the service is
@@ -218,7 +236,7 @@ translates them.
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |
 | `not sent: unknown controller firmware` | `D002` is not one the table lists. | See [Setup](setup.md#a-firmware-code-the-table-does-not-list). |
 | `not sent: controller firmware unread or unknown` | When the command's turn came, `D002` had read a code the table does not list. | Check "Stove firmware code", then press again. |
-| `not sent: alarm present, clear it first` | The command was a start, "Eco stop" off or "Room thermostat" off, and the stove shows an alarm. | Read the alarm. Then press "Clear alarm". |
+| `not sent: alarm present, clear it first` | The command was a start, "Eco stop" off, "Room thermostat" off or `F001` = 0 ("Stove mode" manual, a preset), and the stove shows an alarm. | Read the alarm. Then press "Clear alarm". |
 | `not sent: the alarm is not read yet` | The board has not read the alarm since the link came up, or has not read it for 5 s. | Wait a second, then press again. If it stays, the stove does not answer these reads. Use its panel. |
 | `not sent: the stove is not off` | The command was pellet loading or burner cleaning "on" while the stove is not off. Or it was their "off" while their own "on" waits and the stove is not off. | For "on", turn the stove off first. For "off", check the stove. Press "off" again if the run shows. |
 | `not sent: the stove is turned on or was just turned on` | The command was pellet loading or burner cleaning "on", and one of three things holds. "Stove" reads on. Or a stove start of the board waits. Or a stove start went out less than 30 s ago. | Turn "Stove" off first. After a stove start, wait 30 s. |

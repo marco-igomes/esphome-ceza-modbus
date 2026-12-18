@@ -29,6 +29,7 @@ constexpr const char *ROOM_FAN_LEVEL = "E601";      // the room fan's level; one
 constexpr const char *FIRMWARE = "D002";            // the controller's firmware code
 constexpr const char *STATE = "D009";               // see StoveProfile
 constexpr const char *LOGIC_STATE = "D006";         // the step the stove is in
+constexpr const char *ROOM_TEMPERATURE = "D508";    // the stove's own room probe, the thermostat's current temperature
 constexpr const char *ALARM = "D012";               // 0 or the alarm number; sending 0 clears it
 constexpr const char *PELLET_LOADING = "D100";      // sent: a run of the pellet feeder with the stove off
 constexpr const char *BURNER_CLEANING = "D104";     // sent: a run of the fumes extractor with the stove off
@@ -196,7 +197,8 @@ struct StartCommand {
 };
 constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {codes::ALARM, 0.0f},
                                            {codes::PELLET_LOADING, 1.0f},  {codes::BURNER_CLEANING, 1.0f},
-                                           {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f}};
+                                           {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f},
+                                           {codes::MODE, 0.0f}};
 constexpr size_t START_COMMAND_COUNT = sizeof(START_COMMANDS) / sizeof(START_COMMANDS[0]);
 
 // The codes a start-type command needs read within Stove::start_state_max_age_ms.
@@ -1101,6 +1103,8 @@ constexpr float SECONDS_PER_HOUR = 3600.0f;
 struct OnTime {
   uint32_t started_at = 0;  // 0: never turned on
   uint32_t ended_at = 0;    // 0: still on
+  // The last update_on_time that read the stove burning; not persisted, so 0 after a restart.
+  uint32_t last_seen_burning_at = 0;
 
   bool is_running() const { return started_at != 0 && ended_at == 0; }
 
@@ -1128,18 +1132,47 @@ struct OnTime {
   }
 };
 
-// Records the stove turning on or off in `on_time` at `timestamp`, the board's clock as a Unix timestamp, 0 while
-// it is not set. Records nothing with no clock, while the stove does not answer, or while its state is unread or
-// a value the profile does not name. Returns true when that started or ended a run.
+// True while the stove answers and its state reads a value the profile names; `state` gets that value.
+inline bool read_known_state(const Stove &stove, uint32_t now_ms, int &state) {
+  if (!stove.has_value_if_connected(codes::STATE, now_ms)) {
+    return false;
+  }
+  state = static_cast<int>(stove.get_number(codes::STATE));
+  return is_known_state(state);
+}
+
+// Records the stove turning on or off in `on_time` at `timestamp`, the board's clock as a Unix timestamp (0: not
+// set); nothing with no clock or no known state (read_known_state). A run ends at the last call that read the
+// stove burning, or at `timestamp` with none since the board started. Returns true when that started or ended a run.
 inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
-  if (timestamp == 0 || !stove.has_value_if_connected(codes::STATE, now_ms)) {
+  int state = 0;
+  if (timestamp == 0 || !read_known_state(stove, now_ms, state)) {
     return false;
   }
-  const int state = static_cast<int>(stove.get_number(codes::STATE));
-  if (!is_known_state(state)) {
-    return false;
+  const bool is_burning = is_burning_state(state);
+  if (is_burning) {
+    on_time.last_seen_burning_at = timestamp;
   }
-  return on_time.update(is_burning_state(state), timestamp);
+  const bool has_burning_read = on_time.last_seen_burning_at != 0;
+  const uint32_t recorded_at = is_burning || !has_burning_read ? timestamp : on_time.last_seen_burning_at;
+  return on_time.update(is_burning, recorded_at);
+}
+
+// The hours of the current on time at `timestamp`. While a run is recorded: counted to `timestamp` while the stove
+// reads burning, to the last call of update_on_time that read it burning while it reads another state; NAN when
+// neither is known.
+inline float current_on_time_hours(const OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
+  if (!on_time.is_running()) {
+    return on_time.hours(timestamp);
+  }
+  int state = 0;
+  if (timestamp == 0 || !read_known_state(stove, now_ms, state)) {
+    return NAN;
+  }
+  if (is_burning_state(state)) {
+    return on_time.hours(timestamp);
+  }
+  return on_time.last_seen_burning_at == 0 ? NAN : on_time.hours(on_time.last_seen_burning_at);
 }
 
 // REFRESH

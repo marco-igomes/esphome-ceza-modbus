@@ -72,6 +72,7 @@ PLANTED_BREAKS = {
     "api_services": "api:\n  services:\n    - service: start\n",
     "mqtt": "mqtt:\n  broker: !secret mqtt_broker\n",
     "web_server": "web_server:\n  port: 80\n",
+    "zigbee": "zigbee:\n  router: true\n",
     "plain_start_as_a_code_name": button_lambda('ceza_modbus::send_on(ceza_modbus::codes::STOVE_POWER, "x");'),
     "plain_start_as_a_fraction": button_lambda('ceza_modbus::send_command("F000", 0.5f, "x");'),
     "alarm_command_as_a_code_name": button_lambda('ceza_modbus::send_command(ceza_modbus::codes::ALARM, 0, "x");'),

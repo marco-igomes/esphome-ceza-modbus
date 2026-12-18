@@ -64,6 +64,7 @@ A motor run is pellet loading or burner cleaning.
 | "Stove" on, or the thermostat's heat | `F000` = 1 | The start checks below apply. |
 | "Clear alarm" | `D012` = 0, and nothing after it | The start checks below apply. See [Clear alarm](#clear-alarm). |
 | "Eco stop" (`F004`) off, or "Room thermostat" (`F003`) off, after an eco stop put the fire out | `F004` = 0 or `F003` = 0. The stove can relight through its own logic, with no start command. | The start checks below apply, each with its own 30 s count. |
+| "Stove mode" manual, or a thermostat preset `PL1` up to `PL<n>` | `F001` = 0. A preset sends `E600` (the level) first. After an eco stop put the fire out, the stove likely relights through its own logic (not seen live). | The start checks below apply, with their own 30 s count for `F001` = 0. A preset whose `F001` = 0 is refused still writes the level. Automatic mode (`F001` = 1, preset none) is a setting. |
 | A chrono program on the stove: the panel's "Cro", or the controller's programs (`Z311` to `Z426`) | The stove itself | This is the stove's own schedule. The board sets no limit and does not log it as a start. |
 | "Eco stop" (`F004`) on, with "Room thermostat" (`F003`) on | The stove itself | This is the stove's own logic. The board sets no limit and does not log it as a start. |
 
@@ -75,7 +76,7 @@ follows these rules:
 
 - It goes out only when someone asks. It never goes out on boot, link-up, restore or retry.
 - It is logged with who asked, such as "from switch Stove" or "from thermostat".
-- If it is `F000` = 1, `F004` = 0 or `F003` = 0, it is refused while an alarm is present or not read yet. The clear
+- If it is `F000` = 1, `F004` = 0, `F003` = 0 or `F001` = 0, it is refused while an alarm is present or not read yet. The clear
   and the motor runs have checks of their own, below.
 - It is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before the command was
   asked for, or is not read. The 1.5 s counts from when the board asked the stove for that read. A late answer or a
@@ -93,8 +94,11 @@ follows these rules:
   - A stop is never refused for this.
   - A command the board did not take (too many waiting), or that ended "already set", does not count.
   - The count is per code. "Stove" on and the thermostat's heat share `F000`. The clear, "Eco stop" off, "Room
-    thermostat" off, pellet loading and burner cleaning have one each.
-- The checks run in this order. For "Stove" on, the thermostat's heat, "Eco stop" off and "Room thermostat" off, the
+    thermostat" off, "Stove mode" manual (`F001` = 0, also from a preset), pellet loading and burner cleaning have
+    one each.
+  - `F001` = 0 is refused also when the stove already reads manual, because the checks come before the read.
+    One that ends "already set" does not count.
+- The checks run in this order. For "Stove" on, the thermostat's heat, "Eco stop" off, "Room thermostat" off and `F001` = 0, the
   checks above come before the 30 s limit. For the clear and the motor runs, only the 1.5 s age comes first. Then
   comes the 30 s limit, then their own checks.
 - It is dropped when it waited more than 2 s for its turn.
@@ -209,7 +213,7 @@ The right column shows what a client such as Home Assistant shows.
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
 | A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests). | The command's result |
 | More than 8 commands waiting | The next command is refused. | "not sent: too many commands waiting" |
-| A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. | "Stove state" unknown |
+| A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
 | Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. Nothing is written at boot or link-up, except the board info and the clock when `send_board_info` is `true`. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
 | Stove alarm | The alarm is shown. The board clears it only through "Clear alarm". | "Stove alarm" on, with code and message |
@@ -248,6 +252,7 @@ the documents named here.
 | Home Assistant taken over | Whoever controls it | None. It holds the API key, and it gives the time when the device file uses `platform: homeassistant`. So the rows "ESPHome native API, with the key", "The board's time" and "OTA upload" apply. If it also runs the ESPHome Device Builder, the "ESPHome Device Builder" rows apply too. |
 | Web server | Nobody | None is configured. Do not add one. |
 | MQTT | Nobody | None is configured. Do not add one: an MQTT broker's clients could send commands. |
+| Zigbee | Nobody | None is configured. Do not add `zigbee:` (ESP32-C5, C6, H2, H4 and S31): every switch and number of the component would become a Zigbee endpoint with no API key. |
 | A fallback hotspot (`wifi: ap:`) | Anyone in Wi-Fi range, while the board has no Wi-Fi | None is configured in the example. With one, give it a password. |
 | The USB port | Physical access | None. It installs any firmware and shows the log. |
 | ESPHome Device Builder, as a Home Assistant add-on | Anyone who reaches it | Keep the add-on option `leave_front_door_open` off, or its port 6052 unmapped. It then opens only inside Home Assistant, behind its login. Mapping port 6052 alone does not change that. With port 6052 mapped and `leave_front_door_open: true`, it has no login for anyone on the network. |
@@ -266,7 +271,7 @@ the documents named here.
   stove values", the log also holds every code of the table with its value, the six chrono programs (`Z311` to
   `Z426`) and the brand and model texts. ESPHome's own lines log the IP address and the Wi-Fi names it scans. A log
   sent to another host with ESPHome's `syslog:` travels as plain UDP.
-- `tests/check-stove-safety.py` checks the "Web server" and "MQTT" rows for the example device files and the
-  component only, not for your device file.
+- `tests/check-stove-safety.py` checks the "Web server", "MQTT" and "Zigbee" rows for the example device files and
+  the component only, not for your device file.
 - With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
   installed over OTA, USB or the ESPHome Device Builder can turn it off.

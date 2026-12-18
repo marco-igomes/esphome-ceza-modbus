@@ -10,7 +10,8 @@ In the examples (examples/*.yaml):
   - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit
     of the bus or the stove, or a hook of its log, or calls setup_bus or setup_stove: each would undo a check
   - a switch of another platform than ceza_modbus that sends D100 or D104 without `entity_category: config`
-  - `actions:` (or the older `services:`) under `api:`, a `web_server:` or an `mqtt:`: a way in that sends commands
+  - `actions:` (or the older `services:`) under `api:`, a `web_server:`, an `mqtt:` or a `zigbee:`: a way in that
+    sends commands
 In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
   - the same rules for the start, the alarm, the writes and the members, outside `//` comments
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
@@ -76,6 +77,7 @@ ENTITY_CATEGORY = re.compile(r"^    entity_category: (\w+)")
 API_ACTIONS = re.compile(r"^api:[ \t]*(?:#.*)?$(?:\n(?:[ #].*)?$)*?\n[ \t]+(?:actions|services):", re.MULTILINE)
 WEB_SERVER = re.compile(r"^web_server:", re.MULTILINE)
 MQTT = re.compile(r"^mqtt:", re.MULTILINE)
+ZIGBEE = re.compile(r"^zigbee:", re.MULTILINE)
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -194,6 +196,8 @@ def example_problems(relative: Path, text: str) -> list[str]:
         found.append(f"{relative}: web_server: lets a browser send commands")
     if MQTT.search(text):
         found.append(f"{relative}: mqtt: lets a broker client send commands")
+    if ZIGBEE.search(text):
+        found.append(f"{relative}: zigbee: lets a Zigbee network send commands")
     return found
 
 

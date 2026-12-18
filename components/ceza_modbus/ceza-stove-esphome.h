@@ -177,12 +177,9 @@ inline void update_on_time(uint32_t timestamp) {
   }
 }
 
-// The hours of the current on time. NAN (unknown) while it runs and the clock is not set.
+// The hours of the current on time of this board's stove.
 inline float get_current_on_time_hours(uint32_t timestamp) {
-  if (on_time().is_running() && timestamp == 0) {
-    return NAN;
-  }
-  return on_time().hours(timestamp);
+  return current_on_time_hours(on_time(), stove(), esphome::millis(), timestamp);
 }
 
 // READERS: get_, has_, is_

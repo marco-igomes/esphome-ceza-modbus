@@ -105,9 +105,6 @@ inline void send_climate_change(Stove &stove, const ClimateChange &change, int h
   }
 }
 
-// The stove's own room probe, the thermostat's current temperature.
-constexpr const char *ROOM_TEMPERATURE_CODE = "D508";
-
 // Whether a level is one the thermostat's options list: a whole number from 1 to `highest_level`.
 inline bool is_listed_level(float level, int highest_level) {
   return level >= 1.0f && level <= static_cast<float>(highest_level) && level == std::floor(level);
@@ -151,7 +148,7 @@ inline ClimateState read_climate_state(const Stove &stove, int highest_power_lev
   if (stove.has_value(codes::TARGET_TEMPERATURE)) {
     state.target_temperature = stove.get_number(codes::TARGET_TEMPERATURE);
   }
-  state.current_temperature = stove.get_number_if_connected(ROOM_TEMPERATURE_CODE, now_ms);
+  state.current_temperature = stove.get_number_if_connected(codes::ROOM_TEMPERATURE, now_ms);
   if (stove.has_value(codes::ROOM_FAN_LEVEL)) {
     const float room_fan_level = stove.get_number(codes::ROOM_FAN_LEVEL);
     if (room_fan_level == static_cast<float>(automatic_room_fan_level)) {

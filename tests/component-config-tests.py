@@ -217,12 +217,14 @@ def run_cases(run: Run, compile_too: bool):
                                   "example-without-limits.yaml"),
                       "'steps_max' is a required option")
 
-    # A stove switch refuses each key that sets a state at boot
-    for key, value in (("restore_mode", "DISABLED"), ("initial_state", "true"), ("restore_state", "none")):
-        switch = f"switch:\n  - platform: ceza_modbus\n    eco_stop:\n      {key}: {value}\n"
-        run.check_refused(f"switch refuses {key}",
-                          device_file(shipped, f"case-switch-{key.replace('_', '-')}", extra=switch),
-                          f"a stove switch sends no command at boot: remove {key}")
+    # Every stove switch refuses each key that sets a state at boot
+    for switch_index, switch_key in enumerate(SWITCH_KEYS):
+        for key, value in (("restore_mode", "DISABLED"), ("initial_state", "true"), ("restore_state", "none")):
+            switch = f"switch:\n  - platform: ceza_modbus\n    {switch_key}:\n      {key}: {value}\n"
+            # The case is the device name, which ESPHome keeps to 31 characters
+            case = f"case-boot-{switch_index}-{key.replace('_', '-')}"
+            run.check_refused(f"switch {switch_key} refuses {key}", device_file(shipped, case, extra=switch),
+                              f"a stove switch sends no command at boot: remove {key}")
 
     # Every stove switch refuses `inverted:`, true or false
     for key, value in [(key, "true") for key in SWITCH_KEYS] + [("stove", "false")]:
