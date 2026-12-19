@@ -13,7 +13,7 @@ This page is for a maintainer. It says how each fact is known. Everything here w
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
 | The firmware compiles | Each example device file compiled on one build of this folder. The oldest ESPHome it compiled with is 2026.11.3. The Atom Lite example also validated (test 1: valid, compiled). Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
-| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: the component's own refusals (the list is in [Troubleshooting](troubleshooting.md#esphome-config-refuses-the-device-file)), the defaults of a kind of stove, and a build with a made-up table file |
+| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: some of the component's refusals (the first lines of `tests/component-config-tests.py` list them), the defaults of a kind of stove, and a build with a made-up table file |
 | What the thermostat shows, and a second table file | unit tests: the thermostat's mode, target, fan, preset and action from the values read; the master and the stove on a made-up table |
 
 See [How it works](how-it-works.md#tests) for what each test program covers and what the tests of the board's loop

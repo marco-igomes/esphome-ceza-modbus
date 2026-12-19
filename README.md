@@ -60,7 +60,7 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 ## What you need
 
 - A pellet stove with a Ceza controller.
-- An ESP32 board with Wi-Fi. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the boards that were tested.
+- An ESP32 board with Wi-Fi. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
 - Three resistors and three wires. See [Wiring](docs/wiring.md) for where they go.
 - ESPHome 2026.11.3 or newer, with the ESP-IDF framework. The firmware is built and tested with ESP-IDF only, so
   `esphome config` refuses any other framework.

@@ -66,7 +66,7 @@ Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in
 
 Deleting the token from `secrets.yaml` does not remove the cached copies. Once you use the short form, revoke the
 token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
-too, so the next build is slow. This is unverified on 2026.11.3.
+too, so the next build is slow.
 
 A clone of this repository can use its own `components` folder. The examples do, with a path from the example's own
 folder:

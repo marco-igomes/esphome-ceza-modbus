@@ -175,7 +175,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the four loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | `tests/check-stove-safety.py` reads `examples/*.yaml` |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` refuses `api: actions:`, `web_server:`, `mqtt:` and `zigbee:` in them |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options, their defaults and ranges | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |

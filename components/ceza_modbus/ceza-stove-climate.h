@@ -18,11 +18,11 @@ constexpr const char *POWER_PRESET_PREFIX = "PL";
 inline std::string room_fan_level_to_custom_fan_mode(int level) { return std::to_string(level); }
 
 // The room fan level of a climate custom fan mode, "3" -> 3. 0 for anything but one digit from 1 to below
-// `automatic_level`: levels 1 to 9.
-inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int automatic_level) {
+// `room_fan_automatic_level`: levels 1 to 9.
+inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int room_fan_automatic_level) {
   const bool is_one_digit = fan_mode.size() == 1 && fan_mode[0] >= '1' && fan_mode[0] <= '9';
   const int level = is_one_digit ? fan_mode[0] - '0' : 0;
-  return level < automatic_level ? level : 0;
+  return level < room_fan_automatic_level ? level : 0;
 }
 
 // Converts a value of codes::STATE to a climate action: igniting and on are HEATING, extinguishing is COOLING.
@@ -40,14 +40,14 @@ inline esphome::climate::ClimateAction to_climate_action(int state) {
 // The climate custom preset of a power level: 3 -> "PL3".
 inline std::string power_level_to_preset(int power_level) { return POWER_PRESET_PREFIX + std::to_string(power_level); }
 
-// Converts a climate custom preset to a power level, "PL3" -> 3. 0 for a preset outside 1 to `highest_level`,
-// or with more than one digit: levels 1 to 9.
-inline int preset_to_power_level(const std::string &preset, int highest_level) {
+// Converts a climate custom preset to a power level, "PL3" -> 3. 0 for a preset outside 1 to
+// `highest_power_level`, or with more than one digit: levels 1 to 9.
+inline int preset_to_power_level(const std::string &preset, int highest_power_level) {
   const std::string prefix = POWER_PRESET_PREFIX;
   const bool has_one_digit = preset.size() == prefix.size() + 1 && preset.compare(0, prefix.size(), prefix) == 0 &&
                              preset.back() >= '1' && preset.back() <= '9';
   const int power_level = has_one_digit ? preset.back() - '0' : 0;
-  return power_level <= highest_level ? power_level : 0;
+  return power_level <= highest_power_level ? power_level : 0;
 }
 
 // One thermostat change as a client sent it: what the climate call sets, nothing for what it leaves.
@@ -64,7 +64,7 @@ struct ClimateChange {
 // Sends the commands of one thermostat change in this order: off, target, heat, fan, preset. The target goes
 // before the start, so the stove starts at the new target.
 inline void send_climate_change(Stove &stove, const ClimateChange &change, int highest_power_level,
-                                int automatic_room_fan_level, uint32_t now_ms, const std::string &source) {
+                                int room_fan_automatic_level, uint32_t now_ms, const std::string &source) {
   if (change.is_off) {
     stove.send_command(codes::STOVE_POWER, 0.0f, now_ms, source);
   }
@@ -76,9 +76,9 @@ inline void send_climate_change(Stove &stove, const ClimateChange &change, int h
   }
 
   if (change.is_fan_auto) {
-    stove.send_command(codes::ROOM_FAN_LEVEL, static_cast<float>(automatic_room_fan_level), now_ms, source);
+    stove.send_command(codes::ROOM_FAN_LEVEL, static_cast<float>(room_fan_automatic_level), now_ms, source);
   } else if (change.custom_fan_mode.has_value()) {
-    const int level = custom_fan_mode_to_room_fan_level(*change.custom_fan_mode, automatic_room_fan_level);
+    const int level = custom_fan_mode_to_room_fan_level(*change.custom_fan_mode, room_fan_automatic_level);
     if (level == 0) {
       stove.report_not_sent(codes::ROOM_FAN_LEVEL, 0.0f, CommandResult::INVALID_VALUE, source);
     } else {
@@ -137,9 +137,9 @@ struct ClimateState {
 };
 
 // Reads what the thermostat shows: mode heat while F000 reads 1; target E001; fan auto at
-// `automatic_room_fan_level`, else the level of E601; preset none in automatic, else PL<E600>; no fan mode or
+// `room_fan_automatic_level`, else the level of E601; preset none in automatic, else PL<E600>; no fan mode or
 // preset for a level the options do not list; the action for a known state only; the current temperature.
-inline ClimateState read_climate_state(const Stove &stove, int highest_power_level, int automatic_room_fan_level,
+inline ClimateState read_climate_state(const Stove &stove, int highest_power_level, int room_fan_automatic_level,
                                        uint32_t now_ms) {
   ClimateState state;
   if (stove.has_value(codes::STOVE_POWER)) {
@@ -151,9 +151,9 @@ inline ClimateState read_climate_state(const Stove &stove, int highest_power_lev
   state.current_temperature = stove.get_number_if_connected(codes::ROOM_TEMPERATURE, now_ms);
   if (stove.has_value(codes::ROOM_FAN_LEVEL)) {
     const float room_fan_level = stove.get_number(codes::ROOM_FAN_LEVEL);
-    if (room_fan_level == static_cast<float>(automatic_room_fan_level)) {
+    if (room_fan_level == static_cast<float>(room_fan_automatic_level)) {
       state.is_fan_auto = true;
-    } else if (is_listed_level(room_fan_level, automatic_room_fan_level - 1)) {
+    } else if (is_listed_level(room_fan_level, room_fan_automatic_level - 1)) {
       state.custom_fan_mode = room_fan_level_to_custom_fan_mode(static_cast<int>(room_fan_level));
     } else {
       state.has_no_fan_mode = true;

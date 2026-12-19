@@ -4659,6 +4659,20 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid) {
   CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
   CHECK(run.on_time.ended_at <= run.latest_end_after(gap_at));
   CHECK(run.on_time.ended_at < clock_back_at);
+  // The clock not valid again with the stove lit: the ended run's hours stay and no start is recorded
+  run.is_clock_valid = false;
+  set_stove_state(run.bench, stove_profile().state_on);
+  int burning_reads_with_no_clock = 0;
+  while (run.elapsed_ms() < 40000) {
+    run.step();
+    if (run.reads_burning()) {
+      burning_reads_with_no_clock++;
+      CHECK_EQUAL(run.current_hours(), run.hours_to(run.on_time.ended_at));
+    }
+  }
+  CHECK(burning_reads_with_no_clock > 0);
+  CHECK_EQUAL(run.changes, 2);
+  CHECK(!run.on_time.is_running());
 }
 
 TEST(the_current_on_time_counts_only_while_the_stove_reads_burning) {

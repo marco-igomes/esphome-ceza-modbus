@@ -59,6 +59,7 @@ factory values it holds.
 - A whole burn, from the start to the end of the shutdown.
 - The M5Stack Atom Lite on its own Grove port (the pins of `examples/m5stack-atom-lite.yaml`).
 - The plain ESP32 board on a stove.
+- `esphome clean-all` removing the cached copies of the token (see [Setup](setup.md)), on 2026.11.3.
 - Power from the stove through a step-down converter.
 - A 3.3 V to 5 V level shifter in place of the resistors.
 - Any other stove, and any stove that heats water. Its codes are in the table, but they were read from a stove

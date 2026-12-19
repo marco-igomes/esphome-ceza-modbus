@@ -64,7 +64,7 @@ A motor run is pellet loading or burner cleaning.
 | "Stove" on, or the thermostat's heat | `F000` = 1 | The start checks below apply. |
 | "Clear alarm" | `D012` = 0, and nothing after it | The start checks below apply. See [Clear alarm](#clear-alarm). |
 | "Eco stop" (`F004`) off, or "Room thermostat" (`F003`) off, after an eco stop put the fire out | `F004` = 0 or `F003` = 0. The stove can relight through its own logic, with no start command. | The start checks below apply, each with its own 30 s count. |
-| "Stove mode" manual, or a thermostat preset `PL1` up to `PL<n>` | `F001` = 0. A preset sends `E600` (the level) first. After an eco stop put the fire out, the stove likely relights through its own logic (not seen live). | The start checks below apply, with their own 30 s count for `F001` = 0. A preset whose `F001` = 0 is refused still writes the level. Automatic mode (`F001` = 1, preset none) is a setting. |
+| "Stove mode" manual, or a thermostat preset `PL1` up to `PL<n>` | `F001` = 0. A preset sends `E600` (the level) first. After an eco stop put the fire out, the stove can relight through its own logic. | The start checks below apply, with their own 30 s count for `F001` = 0. A preset whose `F001` = 0 is refused still writes the level. Automatic mode (`F001` = 1, preset none) is a setting. |
 | A chrono program on the stove: the panel's "Cro", or the controller's programs (`Z311` to `Z426`) | The stove itself | This is the stove's own schedule. The board sets no limit and does not log it as a start. |
 | "Eco stop" (`F004`) on, with "Room thermostat" (`F003`) on | The stove itself | This is the stove's own logic. The board sets no limit and does not log it as a start. |
 
@@ -274,7 +274,7 @@ the documents named here.
   stove values", the log also holds every code of the table with its value, the six chrono programs (`Z311` to
   `Z426`) and the brand and model texts. ESPHome's own lines log the IP address and the Wi-Fi names it scans. A log
   sent to another host with ESPHome's `syslog:` travels as plain UDP.
-- `tests/check-stove-safety.py` checks the "Web server", "MQTT" and "Zigbee" rows for the example device files and
-  the component only, not for your device file.
+- `tests/check-stove-safety.py` checks the "Web server", "MQTT" and "Zigbee" rows, and `api: actions:`, for the example device files
+  only, not for your device file.
 - With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
   installed over OTA, USB or the ESPHome Device Builder can turn it off.
