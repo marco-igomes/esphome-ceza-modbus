@@ -1,6 +1,7 @@
 """Fails when a file of this folder holds a value that looks private.
 
-Run before publishing: `python3 check-private-data.py`. It reads every file of the folder and checks:
+Run before publishing: `python3 check-private-data.py`. It reads every file git would publish from the folder, or
+every file of the folder when git cannot list them, and checks:
   - an IP address (IPv4 or IPv6) outside the ranges kept for documentation (192.0.2.x, 198.51.100.x,
     203.0.113.x, 2001:db8::/32)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
@@ -19,11 +20,14 @@ Run before publishing: `python3 check-private-data.py`. It reads every file of t
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
+THIS_CHECK = Path(__file__).resolve().relative_to(FOLDER)
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TABLES = FOLDER / "components" / "ceza_modbus"
 TABLE_FILES = "ceza-*-registers.h"
@@ -87,9 +91,37 @@ def password_registers() -> list[tuple[int, int]]:
     return found
 
 
-def folder_files() -> list[Path]:
-    return sorted(path for path in FOLDER.rglob("*")
-                  if path.is_file() and not SKIPPED_FOLDERS.intersection(path.relative_to(FOLDER).parts))
+def published_files(folder: Path) -> list[Path] | None:
+    """The files git would publish from `folder`: tracked, or new and not ignored; None when git cannot list them."""
+    try:
+        # A hook or an alias of git sets variables that name its own repo, which may not be the folder's
+        repo_variables = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, check=True,
+                                        text=True).stdout.split()
+        environment = {name: value for name, value in os.environ.items() if name not in repo_variables}
+        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+                             capture_output=True, check=True, env=environment)
+        listed = subprocess.run(["git", "-C", str(folder), "ls-files", "-z", "--cached", "--others",
+                                 "--exclude-standard"], capture_output=True, check=True, env=environment)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    # A folder inside another repo would get that repo's ignore rules
+    if Path(os.fsdecode(top.stdout.rstrip(b"\n"))).resolve() != folder.resolve():
+        return None
+    paths = {folder / os.fsdecode(name) for name in listed.stdout.split(b"\0") if name}
+    # An ignore rule from outside the folder can leave out this check too
+    if folder / THIS_CHECK not in paths:
+        return None
+    # A tracked file deleted from disk is still listed
+    return sorted(path for path in paths if path.is_file())
+
+
+def folder_files(folder: Path = FOLDER) -> list[Path]:
+    """The files git would publish; every file outside SKIPPED_FOLDERS when git cannot list them."""
+    published = published_files(folder)
+    if published is not None:
+        return published
+    return sorted(path for path in folder.rglob("*")
+                  if path.is_file() and not SKIPPED_FOLDERS.intersection(path.relative_to(folder).parts))
 
 
 def is_documentation_address(text: str) -> bool:
@@ -203,9 +235,9 @@ def fixture_problems(path: Path) -> list[str]:
     return problems
 
 
-def problems() -> list[str]:
+def problems(files: list[Path]) -> list[str]:
     found = []
-    for path in folder_files():
+    for path in files:
         found += text_problems(path)
     for path in sorted(FIXTURES.glob("*.txt")):
         if not path.name.endswith(".expected.txt"):
@@ -214,8 +246,9 @@ def problems() -> list[str]:
 
 
 if __name__ == "__main__":
-    found = problems()
+    files = folder_files()
+    found = problems(files)
     for problem in found:
         print(problem)
-    print(f"{len(folder_files())} files checked: {'no private-looking value' if not found else f'{len(found)} to fix'}")
+    print(f"{len(files)} files checked: {'no private-looking value' if not found else f'{len(found)} to fix'}")
     sys.exit(1 if found else 0)

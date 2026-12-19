@@ -93,7 +93,7 @@ RESTORE_CALL = re.compile(r"\b(?:get_initial_state\w*|restore_state_|make_entity
 CLASS_START = re.compile(r"^class (\w+)\s*:([^{]*)\{", re.MULTILINE)
 UPDATE_DECLARED = re.compile(r"\bvoid update\(\) override\b")
 REFRESHED_BASE = re.compile(r"\bpublic RefreshedEntity\b")
-# The polled class that updates at its interval only, as the counters always did
+# The polled class that updates at its interval only
 NOT_REFRESHED_CLASSES = {"StoveCounterSensor"}
 SWITCH_CLASS_FILE = COMPONENT / "switch" / "stove-switch.cpp"
 STOVE_START = re.compile(r"\bsend_start\s*\(")
