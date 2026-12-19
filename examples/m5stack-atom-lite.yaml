@@ -23,6 +23,7 @@ external_components:
       path: ../components
     components: [ceza_modbus]
 
+# https://esphome.io/components/esp32.html
 esp32:
   board: m5stack-atom
   framework:
@@ -78,6 +79,7 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
+  # An air pellet insert's limits: set your stove's from what "Log stove values" writes to the log
   highest_power_level: 5
   room_fan_automatic_level: 6
   target_temperature_min: 5
@@ -191,7 +193,8 @@ light:
 
 # https://esphome.io/components/script.html
 script:
-  # Wi-Fi first, then the stove link; a call that changes nothing does not restart a blink
+  # Wi-Fi first, then the stove link (is_connected(): true while the stove answers); a call that changes nothing
+  # does not restart a blink
   - id: device_script_show_status
     then:
       - lambda: |-

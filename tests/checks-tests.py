@@ -28,6 +28,25 @@ def button_lambda(code: str) -> str:
 
 
 STOVE_SAFETY = load_check("check-stove-safety")
+WORKFLOWS = load_check("check-workflows")
+
+CHECKOUT_LINE = "      - uses: actions/checkout@0000000000000000000000000000000000000000  # v1\n"
+# Planted workflows of the workflow check: each holds one checkout that keeps the token
+PLANTED_WORKFLOW_BREAKS = {
+    "no_with": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - run: make\n",
+    "persist_credentials_true": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
+                                "          persist-credentials: true\n",
+    "in_the_next_step": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - uses: other@1\n        with:\n"
+                        "          persist-credentials: false\n",
+    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n",
+}
+# Planted workflows the workflow check must pass
+PLANTED_WORKFLOW_PASSES = {
+    "with_a_comment": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
+                      "          persist-credentials: false  # no token left behind\n",
+    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n        with:\n"
+                  "          fetch-depth: 0\n          persist-credentials: false\n",
+}
 
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
@@ -165,12 +184,19 @@ PLANTED_COMPONENT_BREAKS = {
                                          BOOT_STATE_KEYS_LINE.replace(", CONF_RESTORE_STATE", "")),
     "switch_restores_by_default": ("switch/__init__.py", 'DEFAULT_RESTORE_MODE = "DISABLED"',
                                    'DEFAULT_RESTORE_MODE = "RESTORE_DEFAULT_OFF"'),
+    "switch_inverted_not_refused": ("switch/__init__.py", "                    block_inverted=True,\n", ""),
+    "switch_inverted_allowed": ("switch/__init__.py", "block_inverted=True,", "block_inverted=False,"),
     "pellet_loading_without_config": ("switch/__init__.py", PELLET_LOADING_ROW, PELLET_LOADING_ROW.replace(
         ' "entity_category": "config",', "")),
     "climate_names_a_restore": added_at_end("climate/__init__.py", 'RESTORE_MODE = "RESTORE"\n'),
     "number_sends_the_stove_power": ("number/__init__.py", '"write_codes": ["E001"]', '"write_codes": ["F000"]'),
     "switch_sends_the_stove_power": ("switch/__init__.py", '"code": "F004"', '"code": "F000"'),
     "select_sends_the_alarm": ("select/__init__.py", '"code": "F001"', '"code": "D012"'),
+    "mode_select_options_swapped": ("select/__init__.py", '["manual", "automatic"]', '["automatic", "manual"]'),
+    "preset_prefix_of_the_climate_file": ("climate/__init__.py", 'POWER_PRESET_PREFIX = "PL"',
+                                          'POWER_PRESET_PREFIX = "PX"'),
+    "preset_prefix_of_the_header": ("ceza-stove-climate.h", 'POWER_PRESET_PREFIX = "PL"',
+                                    'POWER_PRESET_PREFIX = "PX"'),
 }
 # Changes of the component's files the stove safety check must pass: forms near a rule that break none
 PLANTED_COMPONENT_PASSES = {
@@ -404,6 +430,27 @@ class StoveSafetyCheckTest(CheckTest):
         folder = files_folder(self.folder("no_component"), {"examples/clean.yaml": CLEAN_EXAMPLE})
         with self.assertRaises(SystemExit):
             STOVE_SAFETY.problems(folder)
+
+
+class WorkflowCheckTest(CheckTest):
+    def test_passes_the_folder(self):
+        self.assertEqual(WORKFLOWS.problems(), [])
+
+    def test_finds_each_planted_break(self):
+        for name, text in PLANTED_WORKFLOW_BREAKS.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {f".github/workflows/{name}.yml": text})
+                self.assertEqual(len(WORKFLOWS.problems(folder)), 1)
+
+    def test_passes_each_planted_near_miss(self):
+        for name, text in PLANTED_WORKFLOW_PASSES.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {f".github/workflows/{name}.yml": text})
+                self.assertEqual(WORKFLOWS.problems(folder), [])
+
+    def test_stops_without_a_workflow(self):
+        with self.assertRaises(SystemExit):
+            WORKFLOWS.problems(self.folder("empty"))
 
 
 class StatusLedCheckTest(CheckTest):

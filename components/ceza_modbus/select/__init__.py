@@ -4,13 +4,20 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import select
 
-from .. import CONF_CEZA_MODBUS_ID, CezaModbus, ceza_modbus_ns, entity_defaults, schema_options, with_defaults
+from .. import (
+    CONF_CEZA_MODBUS_ID,
+    UPDATE_INTERVAL,
+    CezaModbus,
+    ceza_modbus_ns,
+    entity_defaults,
+    schema_options,
+    with_defaults,
+)
 
 DEPENDENCIES = ["ceza_modbus"]
 
 StoveSelect = ceza_modbus_ns.class_("StoveSelect", select.Select, cg.PollingComponent)
 
-UPDATE_INTERVAL = "15s"
 SCHEMA_KEYS = ("icon", "entity_category")
 
 # Each select: its default name, its code, its two options in the order of the code's values 0 and 1, and the

@@ -4,7 +4,15 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import sensor
 
-from .. import CONF_CEZA_MODBUS_ID, CezaModbus, ceza_modbus_ns, entity_defaults, schema_options, with_defaults
+from .. import (
+    CONF_CEZA_MODBUS_ID,
+    UPDATE_INTERVAL,
+    CezaModbus,
+    ceza_modbus_ns,
+    entity_defaults,
+    schema_options,
+    with_defaults,
+)
 
 DEPENDENCIES = ["ceza_modbus"]
 
@@ -13,7 +21,6 @@ StoveCounterSensor = ceza_modbus_ns.class_("StoveCounterSensor", sensor.Sensor, 
 SensorReading = ceza_modbus_ns.enum("SensorReading", is_class=True)
 Counter = ceza_modbus_ns.enum("Counter", is_class=True)
 
-UPDATE_INTERVAL = "15s"
 COUNTER_UPDATE_INTERVAL = "60s"
 SCHEMA_KEYS = ("unit_of_measurement", "icon", "accuracy_decimals", "device_class", "state_class", "entity_category")
 
@@ -49,7 +56,7 @@ SENSORS = {
         "device_class": "duration", "state_class": "total_increasing", "accuracy_decimals": 0,
         "entity_category": "diagnostic",
     },
-    # Counted by the board since the stove was last turned on; keeps the last hours once it is off
+    # Hours of the last run the board recorded; counts only while the stove reads burning
     "current_on_time": {
         "name": "Current on time", "reading": "CURRENT_ON_TIME", "unit_of_measurement": "h",
         "device_class": "duration", "state_class": "measurement", "accuracy_decimals": 2,

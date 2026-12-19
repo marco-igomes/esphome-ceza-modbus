@@ -1,5 +1,6 @@
 # Conditions `make coverage` leaves out of its totals: never false, so no test input can reach their false side.
-# One per line: <header>:<line> `<condition>` <reason>. The condition is the code text as it stands on that line:
+# One per line: <header>:<line> `<condition>` <reason>; the reason names the code that keeps the condition true.
+# The condition is the code text as it stands on that line:
 # the report fails when the line no longer holds it, when both its sides are taken, or when its true side is not.
 ceza-bus.h:338 `is_clear_alarm_answer(answer, profile_.address)` The bus gives ANSWERED to a clear only for a frame that passed every check this makes again, so it is never false here.
 ceza-bus.h:355 `is_command_answer(answer, profile_.address)` The bus gives ANSWERED to a motor run only for a frame that passed every check this makes again, so it is never false here.

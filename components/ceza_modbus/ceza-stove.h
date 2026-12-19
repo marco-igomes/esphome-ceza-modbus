@@ -26,10 +26,10 @@ constexpr const char *ECO_STOP = "F004";            // eco stop: 1 on, 0 off
 constexpr const char *TARGET_TEMPERATURE = "E001";  // the room temperature the stove aims for
 constexpr const char *POWER_LEVEL = "E600";         // the power level in manual mode
 constexpr const char *ROOM_FAN_LEVEL = "E601";      // the room fan's level; one level means automatic
+constexpr const char *ROOM_TEMPERATURE = "D508";    // the stove's own room probe, the thermostat's current temperature
 constexpr const char *FIRMWARE = "D002";            // the controller's firmware code
 constexpr const char *STATE = "D009";               // see StoveProfile
 constexpr const char *LOGIC_STATE = "D006";         // the step the stove is in
-constexpr const char *ROOM_TEMPERATURE = "D508";    // the stove's own room probe, the thermostat's current temperature
 constexpr const char *ALARM = "D012";               // 0 or the alarm number; sending 0 clears it
 constexpr const char *PELLET_LOADING = "D100";      // sent: a run of the pellet feeder with the stove off
 constexpr const char *BURNER_CLEANING = "D104";     // sent: a run of the fumes extractor with the stove off
@@ -1099,11 +1099,11 @@ inline bool is_burning_state(int state) {
 constexpr float SECONDS_PER_HOUR = 3600.0f;
 
 // How long the stove has been on since it was last turned on: the start and the end of that run, as Unix
-// timestamps. Persisted by the board, so a reboot does not restart the count.
+// timestamps. Its start and end are persisted by the board, so a reboot does not restart the count.
 struct OnTime {
   uint32_t started_at = 0;  // 0: never turned on
   uint32_t ended_at = 0;    // 0: still on
-  // The last update_on_time that read the stove burning; not persisted, so 0 after a restart.
+  // Time of the last update_on_time that read the stove burning; RAM only, 0 after a restart.
   uint32_t last_seen_burning_at = 0;
 
   bool is_running() const { return started_at != 0 && ended_at == 0; }
@@ -1158,9 +1158,9 @@ inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms,
   return on_time.update(is_burning, recorded_at);
 }
 
-// The hours of the current on time at `timestamp`. While a run is recorded: counted to `timestamp` while the stove
-// reads burning, to the last call of update_on_time that read it burning while it reads another state; NAN when
-// neither is known.
+// The hours of the current on time at `timestamp`. While a run is recorded: up to `timestamp` while the stove reads
+// burning, up to `last_seen_burning_at`, when known, while it reads off or failure; NAN otherwise. Else the last run's
+// hours.
 inline float current_on_time_hours(const OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
   if (!on_time.is_running()) {
     return on_time.hours(timestamp);

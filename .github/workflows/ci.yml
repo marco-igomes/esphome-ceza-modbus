@@ -41,6 +41,11 @@ jobs:
           python-version: "3.12"
       - name: Build and run the tests, then the checks
         run: make -C tests CXX=${{ matrix.cxx }}
+      - name: The tests again, under AddressSanitizer and UndefinedBehaviorSanitizer
+        if: matrix.cxx == 'clang++'
+        run: >-
+          make -C tests CXX=clang++ BUILD=build/sanitize
+          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
       # Once per run; clang, llvm-profdata and llvm-cov of the same LLVM version
       - name: Coverage, 100% of lines and branches
         if: matrix.cxx == 'clang++'

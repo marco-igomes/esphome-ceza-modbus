@@ -18,12 +18,15 @@ using test_support::BOARD_INFO_WRITE_PREFIX_HEX;
 using test_support::BOARD_STOVE_LOOP_INTERVAL_MS;
 using test_support::CLIENT_COMMAND_AFTER_BUS_LOOP_MS;
 using test_support::INPUT_POLL_PREFIX_HEX;
+using test_support::MODE_MASK;
+using test_support::MODE_REGISTER;
 using test_support::POLL_ROUND_WAIT_MS;
 using test_support::POWER_MASK;
 using test_support::POWER_REGISTER;
 using test_support::power_writes;
 using test_support::START_STATE_MAX_AGE_MS;
 using test_support::STATE_NOT_READ_TEXT;
+using test_support::STATE_REGISTER;
 using test_support::STOVE_ANSWER_DELAYS_MS;
 using test_support::TARGET_WRITE_PREFIX_HEX;
 using test_support::to_hex;
@@ -95,8 +98,7 @@ static std::string clear_alarm(SimulatedBench &bench) {
 
 // The read of the F000 register alone, which begins every F000 command.
 static const std::string POWER_READ_HEX = "010300070001";
-// The D009 register, an input register, and its value for "extinguishing".
-constexpr uint16_t STATE_REGISTER = 0x0013;
+// The value of D009 for "extinguishing".
 constexpr uint16_t STATE_EXTINGUISHING = 4;
 
 // Clears the power bit the stand-in stove holds, so a start writes it.
@@ -104,24 +106,20 @@ static void turn_power_bit_off(SimulatedBench &bench) {
   bench.wire.holding[POWER_REGISTER] &= static_cast<uint16_t>(~POWER_MASK);
 }
 
-// The registers and bits of eco stop (F004) and the room thermostat (F003).
+// The registers of eco stop (F004) and the room thermostat (F003), and the masks of their bits.
 constexpr uint16_t ECO_STOP_REGISTER = 0x0006;
-constexpr uint16_t ECO_STOP_BIT = 1u << 1;
+constexpr uint16_t ECO_STOP_MASK = 1u << 1;
 constexpr uint16_t ROOM_THERMOSTAT_REGISTER = 0x0131;
-constexpr uint16_t ROOM_THERMOSTAT_BIT = 1u << 2;
+constexpr uint16_t ROOM_THERMOSTAT_MASK = 1u << 2;
 
 // Sets the eco stop and the room thermostat bits on the stand-in stove, so their "off" writes.
 static void turn_eco_stop_and_room_thermostat_on(SimulatedBench &bench) {
-  bench.wire.holding[ECO_STOP_REGISTER] |= ECO_STOP_BIT;
-  bench.wire.holding[ROOM_THERMOSTAT_REGISTER] |= ROOM_THERMOSTAT_BIT;
+  bench.wire.holding[ECO_STOP_REGISTER] |= ECO_STOP_MASK;
+  bench.wire.holding[ROOM_THERMOSTAT_REGISTER] |= ROOM_THERMOSTAT_MASK;
 }
 
-// The register and bit of the mode (F001), 1 for automatic.
-constexpr uint16_t MODE_REGISTER = 0x0006;
-constexpr uint16_t MODE_BIT = 1u << 0;
-
 // Sets the stand-in stove to automatic mode, so manual (F001 = 0) writes.
-static void turn_automatic_mode_on(SimulatedBench &bench) { bench.wire.holding[MODE_REGISTER] |= MODE_BIT; }
+static void turn_automatic_mode_on(SimulatedBench &bench) { bench.wire.holding[MODE_REGISTER] |= MODE_MASK; }
 
 // As start(), with the power bit off.
 static void start_with_the_power_bit_off(SimulatedBench &bench, const char *round) {
@@ -1806,11 +1804,36 @@ TEST(manual_mode_has_its_own_rate_limit_and_automatic_has_none) {
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 confirmed");
   CHECK_TEXT(send(bench, codes::MODE, 1.0f), "F001=1 confirmed");
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 not sent: repeated too soon");
-  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_BIT, MODE_BIT);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
   CHECK_TEXT(send(bench, codes::ECO_STOP, 0.0f), "F004=0 confirmed");
   CHECK_TEXT(send(bench, codes::ROOM_THERMOSTAT, 0.0f), "F003=0 confirmed");
   bench.run(bench.stove.start_rate_limit_ms);
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 confirmed");
+}
+
+TEST(manual_mode_is_refused_until_its_rate_limit_has_passed_to_the_millisecond) {
+  SimulatedBench bench;
+  bench.wire.load("poll-round-off.txt");
+  bench.wire.load("limits.txt");
+  turn_automatic_mode_on(bench);
+  bench.run_until_ready();
+  const uint32_t start_taken_ms = bench.now_ms;
+  CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 confirmed");
+  CHECK_TEXT(send(bench, codes::MODE, 1.0f), "F001=1 confirmed");
+  while (bench.now_ms - start_taken_ms < bench.stove.start_rate_limit_ms - test_support::STEP_MS) {
+    bench.step();
+  }
+  CHECK(!bench.stove.send_command(codes::MODE, 0.0f, start_taken_ms + bench.stove.start_rate_limit_ms - 1, "test"));
+  CHECK_TEXT(bench.last_result(), "F001=0 not sent: repeated too soon");
+  // No stove loop in this step: the check of the command alone decides, not the loop that ends the limit
+  bench.runs_stove_loop = false;
+  bench.step();
+  CHECK_EQUAL(bench.now_ms - start_taken_ms, bench.stove.start_rate_limit_ms);
+  const size_t results_before = bench.results.size();
+  CHECK(bench.stove.send_command(codes::MODE, 0.0f, bench.now_ms, "test"));
+  bench.runs_stove_loop = true;
+  run_until_result(bench, results_before);
+  CHECK_TEXT(bench.last_result(), "F001=0 confirmed");
 }
 
 TEST(manual_mode_already_set_does_not_count_toward_the_rate_limit) {
@@ -1836,7 +1859,7 @@ TEST(manual_mode_is_sent_while_the_stove_burns_and_after_an_eco_stop) {
   eco_stop_bench.wire.load("poll-round-off.txt");
   eco_stop_bench.wire.load("limits.txt");
   eco_stop_bench.wire.holding[POWER_REGISTER] |= POWER_MASK;
-  eco_stop_bench.wire.holding[ECO_STOP_REGISTER] |= ECO_STOP_BIT;
+  eco_stop_bench.wire.holding[ECO_STOP_REGISTER] |= ECO_STOP_MASK;
   turn_automatic_mode_on(eco_stop_bench);
   eco_stop_bench.run_until_ready();
   CHECK_EQUAL(eco_stop_bench.stove.get_number(codes::STATE), static_cast<float>(stove_profile().state_off));
@@ -1848,7 +1871,7 @@ TEST(manual_mode_is_sent_while_the_stove_burns_and_after_an_eco_stop) {
 TEST(eco_stop_off_and_room_thermostat_off_already_set_do_not_count_toward_the_rate_limit) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
-  bench.wire.holding[ECO_STOP_REGISTER] &= static_cast<uint16_t>(~ECO_STOP_BIT);
+  bench.wire.holding[ECO_STOP_REGISTER] &= static_cast<uint16_t>(~ECO_STOP_MASK);
   bench.run(1500);
   CHECK_TEXT(send(bench, codes::ECO_STOP, 0.0f), "F004=0 confirmed: already set");
   CHECK_TEXT(send(bench, codes::ECO_STOP, 1.0f), "F004=1 confirmed");
@@ -2006,11 +2029,11 @@ TEST(eco_stop_off_and_room_thermostat_off_are_refused_while_an_alarm_is_present_
 TEST(manual_mode_is_refused_while_an_alarm_is_present_also_when_already_set_and_automatic_is_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-alarm.txt");
-  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_BIT, 0);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, 0);
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 not sent: alarm present, clear it first");
   CHECK_TEXT(send(bench, codes::MODE, 1.0f), "F001=1 confirmed");
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 not sent: alarm present, clear it first");
-  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_BIT, MODE_BIT);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
   // Refused ones do not count: once the alarm is cleared it goes out
   CHECK_TEXT(clear_alarm(bench), "D012=0 confirmed");
   CHECK_TEXT(send(bench, codes::MODE, 0.0f), "F001=0 confirmed");
@@ -4305,6 +4328,14 @@ TEST(the_start_type_commands_are_the_ones_that_can_start_or_relight_the_stove_or
 
 // ON TIME
 
+// Sets the state (D009) the stand-in stove reports.
+static void set_stove_state(SimulatedBench &bench, int state) {
+  bench.wire.input[STATE_REGISTER] = static_cast<uint16_t>(state);
+}
+
+// A value of D009 the profile does not name.
+constexpr int STATE_THE_PROFILE_DOES_NOT_NAME = 9;
+
 TEST(the_on_time_is_unknown_before_the_first_run) {
   OnTime on_time;
   CHECK(!on_time.is_running());
@@ -4360,88 +4391,57 @@ TEST(the_on_time_records_nothing_while_the_stove_does_not_answer_or_its_state_is
   OnTime on_time;
   start(bench, "poll-round-off.txt");
   CHECK(!update_on_time(on_time, bench.stove, bench.now_ms, 1000));
-  bench.wire.input[STATE_REGISTER] = 9;
+  set_stove_state(bench, STATE_THE_PROFILE_DOES_NOT_NAME);
   bench.run(1500);
   CHECK(!update_on_time(on_time, bench.stove, bench.now_ms, 1000));
-  bench.wire.input[STATE_REGISTER] = static_cast<uint16_t>(stove_profile().state_on);
+  set_stove_state(bench, stove_profile().state_on);
   bench.wire.is_silent = true;
   bench.run(bench.bus.connection_timeout_ms + 1000);
   CHECK(!update_on_time(on_time, bench.stove, bench.now_ms, 1000));
   CHECK(!on_time.is_running());
 }
 
-// The hub's on time loop period, and how late its one held run comes.
+// The hub's on time loop period, how late its one held loop comes, and start offsets ESPHome may give it (0 to 499 ms).
 constexpr uint32_t ON_TIME_LOOP_INTERVAL_MS = 1000;
 constexpr uint32_t ON_TIME_LOOP_HELD_MS = 3000;
+constexpr uint32_t ON_TIME_LOOP_START_OFFSETS_MS[] = {0, 10, 250, 490};
 // The board's clock at the bench's 0 ms, as a Unix timestamp.
 constexpr uint32_t BENCH_CLOCK_START = 1700000000;
 
-TEST(the_on_time_at_the_hub_loop_period_records_each_change_once_also_after_a_held_loop) {
-  SimulatedBench bench;
-  OnTime on_time;
-  start(bench, "poll-round-off.txt");
-  bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
-  const auto timestamp = [&bench]() { return BENCH_CLOCK_START + bench.now_ms / 1000; };
-  uint32_t next_run_ms = bench.now_ms;
-  uint32_t held_run_timestamp = 0;
-  int changes = 0;
-  // The stove lights at 2 s; the on time loop runs every second, the run after 1.5 s held 3 s late
-  for (uint32_t elapsed_ms = 0; elapsed_ms < 10000; elapsed_ms += BOARD_BUS_LOOP_INTERVAL_MS) {
-    if (elapsed_ms == 2000) {
-      bench.wire.input[STATE_REGISTER] = static_cast<uint16_t>(stove_profile().state_on);
-    }
-    bench.step();
-    if (bench.now_ms < next_run_ms) {
-      continue;
-    }
-    const bool is_held_run = held_run_timestamp == 0 && elapsed_ms >= 1500;
-    if (is_held_run && bench.now_ms < next_run_ms + ON_TIME_LOOP_HELD_MS) {
-      continue;
-    }
-    if (is_held_run) {
-      held_run_timestamp = timestamp();
-    }
-    changes += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
-    next_run_ms = bench.now_ms + ON_TIME_LOOP_INTERVAL_MS;
-  }
-  CHECK_EQUAL(changes, 1);
-  CHECK(on_time.is_running());
-  // The held run is the first to see the stove burn: the run starts at its time
-  CHECK_EQUAL(on_time.started_at, held_run_timestamp);
-}
-
-// Sets the state (D009) the stand-in stove reports.
-static void set_stove_state(SimulatedBench &bench, int state) {
-  bench.wire.input[STATE_REGISTER] = static_cast<uint16_t>(state);
-}
-
 // The hub's on time loop on a bench at the board's periods: a bus loop every BOARD_BUS_LOOP_INTERVAL_MS and
-// update_on_time every ON_TIME_LOOP_INTERVAL_MS, the first in the first step.
-struct OnTimeRun {
+// update_on_time every ON_TIME_LOOP_INTERVAL_MS, the first `start_offset_ms` after the start.
+struct OnTimeLoopBench {
   SimulatedBench bench;
   OnTime on_time;
   uint32_t start_ms = 0;
-  uint32_t next_run_ms = 0;
-  // The first run due this long after the start or later comes ON_TIME_LOOP_HELD_MS late.
+  uint32_t next_loop_ms = 0;
+  // The first loop due this long after the start or later comes ON_TIME_LOOP_HELD_MS late.
   uint32_t hold_from_ms = UINT32_MAX;
-  // The time of the held run; 0 before it.
-  uint32_t held_run_at = 0;
-  // The time of every run, and of the last one that found the stove burning (0 before one).
-  std::vector<uint32_t> run_at;
-  uint32_t last_burning_run_at = 0;
+  bool has_held_loop = false;
+  // The time of the held loop; 0 before it, or when the clock was not valid then.
+  uint32_t held_loop_at = 0;
+  // The time of every loop with a valid clock, and of the last one that found the stove burning (0 before one).
+  std::vector<uint32_t> loop_at;
+  uint32_t last_burning_loop_at = 0;
   int changes = 0;
   bool is_clock_valid = true;
 
-  explicit OnTimeRun(const char *round) {
+  explicit OnTimeLoopBench(const char *round, uint32_t start_offset_ms = 0) {
     start(bench, round);
     bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
     start_ms = bench.now_ms;
-    next_run_ms = bench.now_ms;
+    next_loop_ms = bench.now_ms + start_offset_ms;
   }
 
   uint32_t elapsed_ms() const { return bench.now_ms - start_ms; }
   // The board's clock, in whole seconds as the time component gives it; 0 while it is not valid.
   uint32_t timestamp() const { return is_clock_valid ? BENCH_CLOCK_START + bench.now_ms / 1000 : 0; }
+
+  // True while the stove answers and its state reads `state`, read from the stove itself.
+  bool reads_state(int state) const {
+    return bench.stove.has_value_if_connected(codes::STATE, bench.now_ms) &&
+           static_cast<int>(bench.stove.get_number(codes::STATE)) == state;
+  }
 
   // True while the stove answers and its state reads burning, read from the stove itself.
   bool reads_burning() const {
@@ -4449,35 +4449,34 @@ struct OnTimeRun {
            is_burning_state(static_cast<int>(bench.stove.get_number(codes::STATE)));
   }
 
-  bool reads_state(int state) const {
-    return bench.stove.get_number_if_connected(codes::STATE, bench.now_ms) == static_cast<float>(state);
-  }
-
   // One bus loop, then the on time loop when it is due.
   void step() {
     bench.step();
-    if (bench.now_ms < next_run_ms) {
+    if (bench.now_ms < next_loop_ms) {
       return;
     }
-    const bool is_held_run = held_run_at == 0 && elapsed_ms() >= hold_from_ms;
-    if (is_held_run && bench.now_ms < next_run_ms + ON_TIME_LOOP_HELD_MS) {
+    const bool is_held_loop = !has_held_loop && elapsed_ms() >= hold_from_ms;
+    if (is_held_loop && bench.now_ms < next_loop_ms + ON_TIME_LOOP_HELD_MS) {
       return;
     }
-    if (is_held_run) {
-      held_run_at = timestamp();
+    if (is_held_loop) {
+      has_held_loop = true;
+      held_loop_at = timestamp();
     }
     changes += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
-    run_at.push_back(timestamp());
-    if (is_clock_valid && reads_burning()) {
-      last_burning_run_at = timestamp();
+    if (is_clock_valid) {
+      loop_at.push_back(timestamp());
     }
-    next_run_ms = bench.now_ms + ON_TIME_LOOP_INTERVAL_MS;
+    if (is_clock_valid && reads_burning()) {
+      last_burning_loop_at = timestamp();
+    }
+    next_loop_ms = bench.now_ms + ON_TIME_LOOP_INTERVAL_MS;
   }
 
-  // The current on time a refresh would show now.
+  // The current on time at the bench's time (what a refresh shows while the link is up).
   float current_hours() const { return current_on_time_hours(on_time, bench.stove, bench.now_ms, timestamp()); }
 
-  // The hours from the run's start to `end`.
+  // The hours from `on_time.started_at` to `end`.
   float hours_to(uint32_t end) const { return static_cast<float>(end - on_time.started_at) / SECONDS_PER_HOUR; }
 
   void run_until(uint32_t elapsed_end_ms) {
@@ -4486,193 +4485,273 @@ struct OnTimeRun {
     }
   }
 
-  // The latest end a gap that began at `gap_at` allows: the readings block goes stale, then one run.
+  // Runs until one more loop with a valid clock ran.
+  void run_to_the_next_loop() {
+    const size_t loops_before = loop_at.size();
+    while (loop_at.size() == loops_before) {
+      step();
+    }
+  }
+
+  // The latest end a gap that began at `gap_at` allows: the readings block goes stale, then one loop.
   uint32_t latest_end_after(uint32_t gap_at) const {
     return gap_at + (bench.bus.stale_block_ms + ON_TIME_LOOP_INTERVAL_MS) / 1000 + 1;
   }
 };
 
+TEST(the_on_time_at_the_hub_loop_period_records_each_change_once_also_after_a_held_loop) {
+  OnTimeLoopBench loop_bench("poll-round-off.txt");
+  // The stove burns from 2 s; the loop due 1.5 s after the start or later comes ON_TIME_LOOP_HELD_MS late
+  loop_bench.hold_from_ms = 1500;
+  loop_bench.run_until(2000);
+  set_stove_state(loop_bench.bench, stove_profile().state_on);
+  loop_bench.run_until(10000);
+  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK(loop_bench.on_time.is_running());
+  // The held loop is the first to see the stove burn: the run starts at its time
+  CHECK_EQUAL(loop_bench.on_time.started_at, loop_bench.held_loop_at);
+}
+
 TEST(the_on_time_ends_at_the_last_burning_read_after_a_lost_link) {
-  OnTimeRun run("poll-round-on.txt");
-  // Burns, silent from 5 s, off from 6 s, answers again at 60 s
-  run.run_until(5000);
-  const uint32_t silent_at = run.timestamp();
-  run.bench.wire.is_silent = true;
-  run.run_until(6000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  run.run_until(60000);
-  CHECK(!run.bench.bus.is_connected(run.bench.now_ms));
-  const uint32_t answers_at = run.timestamp();
-  run.bench.wire.is_silent = false;
-  run.run_until(75000);
-  CHECK(run.bench.bus.is_connected(run.bench.now_ms));
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at <= run.latest_end_after(silent_at));
-  CHECK(run.on_time.ended_at < answers_at);
+  for (const uint32_t offset_ms : ON_TIME_LOOP_START_OFFSETS_MS) {
+    OnTimeLoopBench loop_bench("poll-round-on.txt", offset_ms);
+    // Burns, silent from 5 s, off from 6 s, answers again at 60 s
+    loop_bench.run_until(5000);
+    const uint32_t silent_at = loop_bench.timestamp();
+    loop_bench.bench.wire.is_silent = true;
+    loop_bench.run_until(6000);
+    set_stove_state(loop_bench.bench, stove_profile().state_off);
+    loop_bench.run_until(60000);
+    CHECK(!loop_bench.bench.bus.is_connected(loop_bench.bench.now_ms));
+    const uint32_t answers_at = loop_bench.timestamp();
+    loop_bench.bench.wire.is_silent = false;
+    loop_bench.run_until(75000);
+    CHECK(loop_bench.bench.bus.is_connected(loop_bench.bench.now_ms));
+    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK(!loop_bench.on_time.is_running());
+    CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+    CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(silent_at));
+    CHECK(loop_bench.on_time.ended_at < answers_at);
+  }
 }
 
 TEST(the_on_time_ends_at_the_last_burning_read_also_after_a_held_loop) {
-  OnTimeRun run("poll-round-on.txt");
-  run.hold_from_ms = 4500;
-  run.run_until(5000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  run.run_until(15000);
-  CHECK(run.held_run_at != 0);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  // The held run is the first to read the stove off: the run ends at the run before it
-  CHECK(run.on_time.ended_at < run.held_run_at);
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
+  for (const uint32_t offset_ms : ON_TIME_LOOP_START_OFFSETS_MS) {
+    OnTimeLoopBench loop_bench("poll-round-on.txt", offset_ms);
+    loop_bench.hold_from_ms = 4500;
+    loop_bench.run_until(5000);
+    set_stove_state(loop_bench.bench, stove_profile().state_off);
+    loop_bench.run_until(15000);
+    CHECK(loop_bench.held_loop_at != 0);
+    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK(!loop_bench.on_time.is_running());
+    // The held loop is the first to read the stove off: the run ends at the loop before it
+    CHECK(loop_bench.on_time.ended_at < loop_bench.held_loop_at);
+    CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+  }
 }
 
 TEST(the_on_time_after_a_restart_ends_once_at_the_first_read_with_no_burning_read) {
-  OnTimeRun run("poll-round-off.txt");
+  OnTimeLoopBench loop_bench("poll-round-off.txt");
   // A run loaded from flash, nothing of it in RAM
-  run.on_time.started_at = BENCH_CLOCK_START - 3600;
-  run.run_until(4500);
-  CHECK_EQUAL(run.run_at.size(), 5u);
-  CHECK_EQUAL(run.changes, 1);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.run_at.front());
+  loop_bench.on_time.started_at = BENCH_CLOCK_START - 3600;
+  loop_bench.run_until(4500);
+  CHECK_EQUAL(loop_bench.loop_at.size(), 5u);
+  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_at.front());
+}
+
+TEST(the_on_time_after_a_restart_ends_at_the_first_read_with_no_burning_read_once_the_clock_is_valid) {
+  OnTimeLoopBench loop_bench("poll-round-on.txt");
+  // A run loaded from flash, nothing of it in RAM; the clock not valid from the start to 10 s, the stove off from 3 s
+  loop_bench.on_time.started_at = BENCH_CLOCK_START - 3600;
+  loop_bench.is_clock_valid = false;
+  loop_bench.run_until(3000);
+  set_stove_state(loop_bench.bench, stove_profile().state_off);
+  loop_bench.run_until(10000);
+  CHECK_EQUAL(loop_bench.changes, 0);
+  CHECK(loop_bench.on_time.is_running());
+  loop_bench.is_clock_valid = true;
+  loop_bench.run_until(15000);
+  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.last_burning_loop_at, 0u);
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_at.front());
 }
 
 TEST(the_on_time_after_a_restart_ends_at_the_last_burning_read_since_it) {
-  OnTimeRun run("poll-round-on.txt");
-  run.on_time.started_at = BENCH_CLOCK_START - 3600;
-  run.run_until(3000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  run.run_until(8000);
-  CHECK_EQUAL(run.changes, 1);
-  CHECK(!run.on_time.is_running());
-  CHECK(run.last_burning_run_at != 0);
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at < run.run_at.back());
+  OnTimeLoopBench loop_bench("poll-round-on.txt");
+  loop_bench.on_time.started_at = BENCH_CLOCK_START - 3600;
+  loop_bench.run_until(3000);
+  set_stove_state(loop_bench.bench, stove_profile().state_off);
+  loop_bench.run_until(8000);
+  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK(loop_bench.last_burning_loop_at != 0);
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+  CHECK(loop_bench.on_time.ended_at < loop_bench.loop_at.back());
+}
+
+TEST(a_run_read_burning_by_one_loop_only_ends_at_its_start) {
+  // Also after a run that ended earlier in the same boot, so an older burning read is known
+  for (const bool has_an_earlier_run : {false, true}) {
+    OnTimeLoopBench loop_bench(has_an_earlier_run ? "poll-round-on.txt" : "poll-round-off.txt");
+    if (has_an_earlier_run) {
+      loop_bench.run_until(3000);
+      set_stove_state(loop_bench.bench, stove_profile().state_off);
+      loop_bench.run_until(8000);
+      CHECK(!loop_bench.on_time.is_running());
+    }
+    const int changes_before = loop_bench.changes;
+    set_stove_state(loop_bench.bench, stove_profile().state_on);
+    while (!loop_bench.reads_burning()) {
+      loop_bench.step();
+    }
+    loop_bench.run_to_the_next_loop();
+    CHECK(loop_bench.on_time.is_running());
+    // Off before the next loop: it comes ON_TIME_LOOP_HELD_MS late, after the off read
+    set_stove_state(loop_bench.bench, stove_profile().state_off);
+    loop_bench.hold_from_ms = loop_bench.elapsed_ms();
+    loop_bench.run_to_the_next_loop();
+    CHECK(!loop_bench.on_time.is_running());
+    CHECK_EQUAL(loop_bench.changes, changes_before + 2);
+    CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.on_time.started_at);
+  }
 }
 
 TEST(the_on_time_ends_at_the_last_burning_read_after_the_readings_block_went_stale) {
-  OnTimeRun run("poll-round-on.txt");
-  // The input block gets no answer from 5 s to 20 s, the stove off from 6 s; the holding polls keep the link up
-  run.run_until(5000);
-  const uint32_t silent_at = run.timestamp();
-  run.bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
-  run.run_until(6000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  bool is_link_always_up = true;
-  while (run.elapsed_ms() < 20000) {
-    run.step();
-    is_link_always_up = is_link_always_up && run.bench.bus.is_connected(run.bench.now_ms);
+  for (const uint32_t offset_ms : ON_TIME_LOOP_START_OFFSETS_MS) {
+    OnTimeLoopBench loop_bench("poll-round-on.txt", offset_ms);
+    // The input block gets no answer from 5 s to 20 s, the stove off from 6 s; the holding polls keep the link up
+    loop_bench.run_until(5000);
+    const uint32_t silent_at = loop_bench.timestamp();
+    loop_bench.bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
+    loop_bench.run_until(6000);
+    set_stove_state(loop_bench.bench, stove_profile().state_off);
+    bool is_link_always_up = true;
+    while (loop_bench.elapsed_ms() < 20000) {
+      loop_bench.step();
+      is_link_always_up = is_link_always_up && loop_bench.bench.bus.is_connected(loop_bench.bench.now_ms);
+    }
+    const uint32_t answers_at = loop_bench.timestamp();
+    loop_bench.bench.wire.silent_function = 0;
+    loop_bench.run_until(30000);
+    CHECK(is_link_always_up);
+    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK(!loop_bench.on_time.is_running());
+    CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+    CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(silent_at));
+    CHECK(loop_bench.on_time.ended_at < answers_at);
   }
-  const uint32_t answers_at = run.timestamp();
-  run.bench.wire.silent_function = 0;
-  run.run_until(30000);
-  CHECK(is_link_always_up);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at <= run.latest_end_after(silent_at));
-  CHECK(run.on_time.ended_at < answers_at);
 }
 
 TEST(the_on_time_ends_at_the_last_burning_read_after_a_state_the_profile_does_not_name) {
-  OnTimeRun run("poll-round-on.txt");
-  run.run_until(5000);
-  const uint32_t unnamed_at = run.timestamp();
-  set_stove_state(run.bench, 9);
-  run.run_until(20000);
-  const uint32_t off_at = run.timestamp();
-  set_stove_state(run.bench, stove_profile().state_off);
-  run.run_until(25000);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at <= unnamed_at + POLL_ROUND_WAIT_MS / 1000 + 1);
-  CHECK(run.on_time.ended_at < off_at);
+  OnTimeLoopBench loop_bench("poll-round-on.txt");
+  loop_bench.run_until(5000);
+  const uint32_t unnamed_at = loop_bench.timestamp();
+  set_stove_state(loop_bench.bench, STATE_THE_PROFILE_DOES_NOT_NAME);
+  loop_bench.run_until(20000);
+  const uint32_t off_at = loop_bench.timestamp();
+  set_stove_state(loop_bench.bench, stove_profile().state_off);
+  loop_bench.run_until(25000);
+  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+  CHECK(loop_bench.on_time.ended_at <= unnamed_at + POLL_ROUND_WAIT_MS / 1000 + 1);
+  CHECK(loop_bench.on_time.ended_at < off_at);
 }
 
 TEST(the_on_time_goes_on_through_a_state_the_profile_does_not_name) {
-  OnTimeRun run("poll-round-on.txt");
+  OnTimeLoopBench loop_bench("poll-round-on.txt");
   // Burns, a state the profile does not name from 5 s to 15 s, then burns again
-  run.run_until(5000);
-  const uint32_t started_at = run.on_time.started_at;
-  set_stove_state(run.bench, 9);
+  loop_bench.run_until(5000);
+  const uint32_t started_at = loop_bench.on_time.started_at;
+  set_stove_state(loop_bench.bench, STATE_THE_PROFILE_DOES_NOT_NAME);
   int unnamed_reads = 0;
-  while (run.elapsed_ms() < 15000) {
-    run.step();
-    if (run.reads_state(9)) {
+  while (loop_bench.elapsed_ms() < 15000) {
+    loop_bench.step();
+    if (loop_bench.reads_state(STATE_THE_PROFILE_DOES_NOT_NAME)) {
       unnamed_reads++;
-      CHECK(std::isnan(run.current_hours()));
+      CHECK(std::isnan(loop_bench.current_hours()));
     }
   }
-  set_stove_state(run.bench, stove_profile().state_on);
-  run.run_until(25000);
+  set_stove_state(loop_bench.bench, stove_profile().state_on);
+  loop_bench.run_until(25000);
   CHECK(unnamed_reads > 0);
-  CHECK_EQUAL(run.changes, 1);
-  CHECK(run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.started_at, started_at);
-  CHECK(run.reads_burning());
-  CHECK_EQUAL(run.current_hours(), run.hours_to(run.timestamp()));
+  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK(loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.on_time.started_at, started_at);
+  CHECK(loop_bench.reads_burning());
+  CHECK_EQUAL(loop_bench.current_hours(), loop_bench.hours_to(loop_bench.timestamp()));
 }
 
 TEST(the_on_time_ends_at_the_last_burning_read_when_the_stove_reads_failure) {
-  OnTimeRun run("poll-round-on.txt");
-  // Failure from 5 s; the run due after 5.5 s comes 3 s late, so the stove reads failure before the end is recorded
-  run.hold_from_ms = 5500;
-  run.run_until(5000);
-  set_stove_state(run.bench, stove_profile().state_failure);
-  int reads_past_the_last_burning_read = 0;
-  while (run.elapsed_ms() < 15000) {
-    run.step();
-    if (run.reads_state(stove_profile().state_failure) && run.on_time.is_running()) {
-      CHECK_EQUAL(run.current_hours(), run.hours_to(run.last_burning_run_at));
-      reads_past_the_last_burning_read += run.timestamp() > run.last_burning_run_at ? 1 : 0;
+  for (const uint32_t offset_ms : ON_TIME_LOOP_START_OFFSETS_MS) {
+    OnTimeLoopBench loop_bench("poll-round-on.txt", offset_ms);
+    // Failure right after the first loop past 5 s; the next loop comes ON_TIME_LOOP_HELD_MS late, so the stove reads
+    // failure before the end is recorded
+    loop_bench.run_until(5000);
+    loop_bench.run_to_the_next_loop();
+    set_stove_state(loop_bench.bench, stove_profile().state_failure);
+    loop_bench.hold_from_ms = loop_bench.elapsed_ms();
+    int reads_past_the_last_burning_read = 0;
+    while (loop_bench.elapsed_ms() < 15000) {
+      loop_bench.step();
+      if (loop_bench.reads_state(stove_profile().state_failure) && loop_bench.on_time.is_running()) {
+        CHECK_EQUAL(loop_bench.current_hours(), loop_bench.hours_to(loop_bench.last_burning_loop_at));
+        reads_past_the_last_burning_read += loop_bench.timestamp() > loop_bench.last_burning_loop_at ? 1 : 0;
+      }
     }
+    CHECK(reads_past_the_last_burning_read > 0);
+    CHECK(loop_bench.held_loop_at != 0);
+    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK(!loop_bench.on_time.is_running());
+    CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+    CHECK(loop_bench.on_time.ended_at < loop_bench.held_loop_at);
+    CHECK_EQUAL(loop_bench.current_hours(), loop_bench.hours_to(loop_bench.on_time.ended_at));
   }
-  CHECK(reads_past_the_last_burning_read > 0);
-  CHECK(run.held_run_at != 0);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at < run.held_run_at);
-  CHECK_EQUAL(run.current_hours(), run.hours_to(run.on_time.ended_at));
 }
 
-TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid) {
-  OnTimeRun run("poll-round-on.txt");
-  // No valid time from 5 s to 20 s, the stove off from 6 s
-  run.run_until(5000);
-  const uint32_t gap_at = run.timestamp();
-  run.is_clock_valid = false;
-  run.run_until(6000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  while (run.elapsed_ms() < 20000) {
-    run.step();
-    CHECK(std::isnan(run.current_hours()));
+TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid_then_keeps_its_hours) {
+  OnTimeLoopBench loop_bench("poll-round-on.txt");
+  // The clock not valid from 5 s to 20 s, the stove off from 6 s
+  loop_bench.run_until(5000);
+  const uint32_t gap_at = loop_bench.timestamp();
+  loop_bench.is_clock_valid = false;
+  loop_bench.run_until(6000);
+  set_stove_state(loop_bench.bench, stove_profile().state_off);
+  while (loop_bench.elapsed_ms() < 20000) {
+    loop_bench.step();
+    CHECK(std::isnan(loop_bench.current_hours()));
   }
-  CHECK(run.on_time.is_running());
-  run.is_clock_valid = true;
-  const uint32_t clock_back_at = run.timestamp();
-  run.run_until(30000);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
-  CHECK_EQUAL(run.on_time.ended_at, run.last_burning_run_at);
-  CHECK(run.on_time.ended_at <= run.latest_end_after(gap_at));
-  CHECK(run.on_time.ended_at < clock_back_at);
-  // The clock not valid again with the stove lit: the ended run's hours stay and no start is recorded
-  run.is_clock_valid = false;
-  set_stove_state(run.bench, stove_profile().state_on);
+  CHECK(loop_bench.on_time.is_running());
+  loop_bench.is_clock_valid = true;
+  const uint32_t clock_back_at = loop_bench.timestamp();
+  loop_bench.run_until(30000);
+  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
+  CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(gap_at));
+  CHECK(loop_bench.on_time.ended_at < clock_back_at);
+  // The clock not valid again with the stove burning: the ended run's hours stay and no start is recorded
+  const float ended_hours = loop_bench.current_hours();
+  const OnTime ended = loop_bench.on_time;
+  loop_bench.is_clock_valid = false;
+  set_stove_state(loop_bench.bench, stove_profile().state_on);
   int burning_reads_with_no_clock = 0;
-  while (run.elapsed_ms() < 40000) {
-    run.step();
-    if (run.reads_burning()) {
+  while (loop_bench.elapsed_ms() < 40000) {
+    loop_bench.step();
+    if (loop_bench.reads_burning()) {
       burning_reads_with_no_clock++;
-      CHECK_EQUAL(run.current_hours(), run.hours_to(run.on_time.ended_at));
+      CHECK_EQUAL(loop_bench.current_hours(), ended_hours);
     }
   }
   CHECK(burning_reads_with_no_clock > 0);
-  CHECK_EQUAL(run.changes, 2);
-  CHECK(!run.on_time.is_running());
+  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK(!loop_bench.on_time.is_running());
+  CHECK_EQUAL(loop_bench.on_time.started_at, ended.started_at);
+  CHECK_EQUAL(loop_bench.on_time.ended_at, ended.ended_at);
 }
 
 TEST(the_current_on_time_counts_only_while_the_stove_reads_burning) {
@@ -4698,7 +4777,7 @@ TEST(the_current_on_time_is_unknown_while_a_run_is_recorded_and_no_burning_read_
   CHECK(update_on_time(on_time, bench.stove, bench.now_ms, 1000));
   CHECK_EQUAL(current_on_time_hours(on_time, bench.stove, bench.now_ms, 1000 + 3600), 1.0f);
   CHECK(std::isnan(current_on_time_hours(on_time, bench.stove, bench.now_ms, 0)));
-  set_stove_state(bench, 9);
+  set_stove_state(bench, STATE_THE_PROFILE_DOES_NOT_NAME);
   bench.run(POLL_ROUND_WAIT_MS);
   CHECK(std::isnan(current_on_time_hours(on_time, bench.stove, bench.now_ms, 1000 + 3600)));
   set_stove_state(bench, stove_profile().state_on);
@@ -4782,37 +4861,37 @@ TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
 }
 
 TEST(the_current_on_time_never_shows_the_outage_at_link_up_also_after_a_held_loop) {
-  OnTimeRun run("poll-round-on.txt");
-  // Burns, silent from 5 s, off from 6 s, answers again at 60 s; the on time run due then comes 3 s late
-  run.run_until(5000);
-  run.bench.wire.is_silent = true;
-  run.run_until(6000);
-  set_stove_state(run.bench, stove_profile().state_off);
-  run.run_until(60000);
-  run.bench.wire.is_silent = false;
-  run.hold_from_ms = run.elapsed_ms();
-  // What a refresh shows: unknown while disconnected, as the sensor
-  std::vector<float> shown;
-  int known_before_the_end = 0;
-  while (run.elapsed_ms() < 75000) {
-    run.step();
-    if (run.elapsed_ms() % REFRESH_LOOP_INTERVAL_MS != 0) {
-      continue;
+  for (const uint32_t offset_ms : ON_TIME_LOOP_START_OFFSETS_MS) {
+    OnTimeLoopBench loop_bench("poll-round-on.txt", offset_ms);
+    // Burns, silent from 5 s, off from 6 s, answers again at 60 s; the loop due then comes ON_TIME_LOOP_HELD_MS late
+    loop_bench.run_until(5000);
+    loop_bench.bench.wire.is_silent = true;
+    loop_bench.run_until(6000);
+    set_stove_state(loop_bench.bench, stove_profile().state_off);
+    loop_bench.run_until(60000);
+    loop_bench.bench.wire.is_silent = false;
+    loop_bench.hold_from_ms = loop_bench.elapsed_ms();
+    // What a refresh shows: unknown while disconnected, as the sensor
+    std::vector<float> shown;
+    int known_before_the_end = 0;
+    while (loop_bench.elapsed_ms() < 75000) {
+      loop_bench.step();
+      if (loop_bench.elapsed_ms() % REFRESH_LOOP_INTERVAL_MS != 0) {
+        continue;
+      }
+      const float hours = loop_bench.bench.bus.is_connected(loop_bench.bench.now_ms) ? loop_bench.current_hours() : NAN;
+      shown.push_back(hours);
+      known_before_the_end += loop_bench.on_time.is_running() && !std::isnan(hours) ? 1 : 0;
     }
-    const float hours = run.bench.bus.is_connected(run.bench.now_ms)
-                            ? current_on_time_hours(run.on_time, run.bench.stove, run.bench.now_ms, run.timestamp())
-                            : NAN;
-    shown.push_back(hours);
-    known_before_the_end += run.on_time.is_running() && !std::isnan(hours) ? 1 : 0;
+    CHECK(loop_bench.held_loop_at != 0);
+    CHECK(!loop_bench.on_time.is_running());
+    const float ended_hours = loop_bench.on_time.hours(loop_bench.timestamp());
+    CHECK(known_before_the_end > 0);
+    for (const float hours : shown) {
+      CHECK(std::isnan(hours) || hours <= ended_hours);
+    }
+    CHECK_EQUAL(shown.back(), ended_hours);
   }
-  CHECK(run.held_run_at != 0);
-  CHECK(!run.on_time.is_running());
-  const float ended_hours = run.on_time.hours(run.timestamp());
-  CHECK(known_before_the_end > 0);
-  for (const float hours : shown) {
-    CHECK(std::isnan(hours) || hours <= ended_hours);
-  }
-  CHECK_EQUAL(shown.back(), ended_hours);
 }
 
 // TABLES AND VALUES THE STOVE CODE DOES NOT NAME
@@ -5251,45 +5330,4 @@ TEST(the_known_states_are_the_five_the_profile_names) {
   }
   CHECK(!is_known_state(0));
   CHECK(!is_known_state(6));
-}
-
-// The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held run comes.
-constexpr uint32_t REFRESH_LOOP_INTERVAL_MS = 20;
-constexpr uint32_t REFRESH_INTERVAL_MS = 1000;
-constexpr uint32_t REFRESH_LOOP_HELD_MS = 700;
-// How often the stand-in values change: every bus round.
-constexpr uint32_t DATA_CHANGE_MS = 50;
-
-TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
-  // Each start offset ESPHome may give the loop: below half its period
-  for (uint32_t offset_ms = 0; offset_ms < REFRESH_LOOP_INTERVAL_MS / 2; offset_ms += 5) {
-    EntityRefresh refresh = {REFRESH_INTERVAL_MS};
-    uint32_t now_ms = 5000 + offset_ms;
-    uint32_t command_result_count = 0;
-    std::vector<uint32_t> refreshed_ms;
-    uint32_t held_run_ms = 0;
-    for (int run = 0; run < 300; run++) {
-      const bool is_held_run = run == 100;
-      now_ms += REFRESH_LOOP_INTERVAL_MS + (is_held_run ? REFRESH_LOOP_HELD_MS : 0);
-      if (is_held_run) {
-        held_run_ms = now_ms;
-        // A command ended while the loop was held
-        command_result_count++;
-      }
-      if (refresh.is_due(now_ms / DATA_CHANGE_MS, command_result_count, now_ms)) {
-        refreshed_ms.push_back(now_ms);
-      }
-    }
-    // The held run refreshes for the command result it finds
-    CHECK(std::find(refreshed_ms.begin(), refreshed_ms.end(), held_run_ms) != refreshed_ms.end());
-    for (size_t index = 1; index < refreshed_ms.size(); index++) {
-      const uint32_t gap_ms = refreshed_ms[index] - refreshed_ms[index - 1];
-      const bool is_command_refresh = refreshed_ms[index] == held_run_ms;
-      const bool spans_the_hold = refreshed_ms[index - 1] < held_run_ms && refreshed_ms[index] >= held_run_ms;
-      // New values alone refresh once per interval, at the first run after it
-      CHECK(is_command_refresh || gap_ms >= REFRESH_INTERVAL_MS);
-      CHECK(spans_the_hold || gap_ms < REFRESH_INTERVAL_MS + REFRESH_LOOP_INTERVAL_MS);
-    }
-    CHECK(refreshed_ms.size() >= 5u);
-  }
 }

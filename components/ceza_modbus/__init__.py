@@ -53,6 +53,8 @@ STOVE_DATA_BITS = 8
 STOVE_PARITY = "NONE"
 STOVE_STOP_BITS = 1
 UART_RX_BUFFER_SIZE_MIN = 1024
+# The update interval of the polled entities
+UPDATE_INTERVAL = "15s"
 
 ceza_modbus_ns = cg.global_ns.namespace("ceza_modbus")
 CezaModbus = ceza_modbus_ns.class_("CezaModbus", cg.Component)
@@ -183,11 +185,8 @@ def with_defaults(defaults):
 
 
 def entity_defaults(row):
-    """The defaults of an entity key's row: its name, and its mode when it has one."""
-    defaults = {CONF_NAME: row["name"]}
-    if "mode" in row:
-        defaults["mode"] = row["mode"]
-    return defaults
+    """The defaults of an entity key's row: its name."""
+    return {CONF_NAME: row["name"]}
 
 
 def schema_options(row, keys):

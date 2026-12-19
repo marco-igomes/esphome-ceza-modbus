@@ -4,14 +4,21 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import text_sensor
 
-from .. import CONF_CEZA_MODBUS_ID, CezaModbus, ceza_modbus_ns, entity_defaults, schema_options, with_defaults
+from .. import (
+    CONF_CEZA_MODBUS_ID,
+    UPDATE_INTERVAL,
+    CezaModbus,
+    ceza_modbus_ns,
+    entity_defaults,
+    schema_options,
+    with_defaults,
+)
 
 DEPENDENCIES = ["ceza_modbus"]
 
 StoveTextSensor = ceza_modbus_ns.class_("StoveTextSensor", text_sensor.TextSensor, cg.PollingComponent)
 TextConversion = ceza_modbus_ns.enum("TextConversion", is_class=True)
 
-UPDATE_INTERVAL = "15s"
 SCHEMA_KEYS = ("icon", "entity_category")
 COMMAND_RESULT_KEY = "stove_last_command_result"
 

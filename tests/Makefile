@@ -4,10 +4,13 @@
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of the component; the tests assert
 #                                          Ph2 values, so another table needs its own fixtures and stand-in values
+#   make SANITIZE=<flags>                  builds the test programs with a sanitizer, such as
+#                                          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 #   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
-#                                          stove_type, the refused switch keys and framework; COMPILE=1 also
-#                                          compiles the build with the test table
+#                                          stove_type, the hub's options and UART, the thermostat's lists, the
+#                                          refused keys and framework; COMPILE=1 also compiles the build with the
+#                                          test table
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
@@ -18,6 +21,7 @@ CXX ?= c++
 PYTHON ?= python3
 ESPHOME ?= esphome
 CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
+SANITIZE ?=
 TABLE ?= ceza-ph2-registers.h
 INCLUDES := -Istubs -I../components/ceza_modbus -DCEZA_TABLE_HEADER='"$(TABLE)"'
 BUILD := build
@@ -30,6 +34,9 @@ LLVM_PROFDATA ?= $(XCRUN)llvm-profdata
 LLVM_COV ?= $(XCRUN)llvm-cov
 COVERAGE := $(BUILD)/coverage
 COVERAGE_PROGRAMS := $(patsubst %.cpp,$(COVERAGE)/%,$(wildcard *-tests.cpp))
+# The headers only the ESPHome build includes, and every table file but the one the tests build against
+COVERAGE_LEFT_OUT := ceza-bus-esphome.h ceza-modbus.h ceza-stove-esphome.h \
+  $(filter-out $(TABLE),$(notdir $(wildcard ../components/ceza_modbus/ceza-*-registers.h)))
 
 .PHONY: test checks config-tests coverage clean
 
@@ -41,7 +48,7 @@ test: $(PROGRAMS)
 # The full path of the source lets a test program find fixtures/ from wherever it runs
 $(BUILD)/%: %.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ $(CURDIR)/$<
+	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(CURDIR)/$<
 
 checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
@@ -50,7 +57,7 @@ checks:
 # Not part of `test`, which needs no ESPHome
 config-tests:
 	rm -rf $(BUILD)/config-tests
-	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) $(if $(COMPILE),--compile)
+	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) --work $(BUILD)/config-tests $(if $(COMPILE),--compile)
 
 # Not part of `test`, which needs no clang; each program's counts are exported as lines (lcov) and branches (JSON)
 coverage: $(COVERAGE_PROGRAMS)
@@ -62,6 +69,7 @@ coverage: $(COVERAGE_PROGRAMS)
 	  $(LLVM_COV) export -format=text -instr-profile $$program.profdata $$program > $$program.json || exit 1; \
 	done
 	$(PYTHON) coverage-report.py --folder ../components/ceza_modbus --exclusions coverage-exclusions.txt \
+	  $(addprefix --left-out ,$(COVERAGE_LEFT_OUT)) \
 	  $(if $(MIN_LINES),--min-lines $(MIN_LINES)) $(if $(MIN_BRANCHES),--min-branches $(MIN_BRANCHES)) \
 	  $(COVERAGE_PROGRAMS:=.lcov) $(COVERAGE_PROGRAMS:=.json)
 

@@ -7,12 +7,15 @@
 #include "ceza-stove-climate.h"
 
 using namespace ceza_modbus;
+using test_support::MODE_MASK;
+using test_support::MODE_REGISTER;
 using test_support::POWER_MASK;
 using test_support::POWER_REGISTER;
+using test_support::STATE_REGISTER;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 
-// `highest_power_level` and `room_fan_automatic_level` of the default kind of stove, `air_pellet_insert`
+// The options the tests use unless they name others
 constexpr int HIGHEST_POWER_LEVEL = 5;
 constexpr int ROOM_FAN_AUTOMATIC_LEVEL = 6;
 
@@ -73,9 +76,7 @@ TEST(the_action_follows_the_stove_state) {
 
 // THERMOSTAT CHANGE
 
-// The holding registers of F001 (bit 0 of 0x0006), E001, E600 and E601
-constexpr uint16_t MODE_REGISTER = 0x0006;
-constexpr uint16_t MODE_MASK = 1;
+// The holding registers of E001, E600 and E601
 constexpr uint16_t TARGET_REGISTER = 0x0008;
 constexpr uint16_t POWER_LEVEL_REGISTER = 0x0430;
 constexpr uint16_t ROOM_FAN_LEVEL_REGISTER = 0x0431;
@@ -86,10 +87,14 @@ static void load(SimulatedBench &bench, const char *round) {
   bench.wire.load("limits.txt");
 }
 
+constexpr uint32_t RUN_AFTER_A_CHANGE_MS = 3000;
+
 // Sends one thermostat change and runs until every command of it ended.
-static void send_change(SimulatedBench &bench, const ClimateChange &change) {
-  send_climate_change(bench.stove, change, HIGHEST_POWER_LEVEL, ROOM_FAN_AUTOMATIC_LEVEL, bench.now_ms, "thermostat");
-  bench.run(3000);
+static void send_change(SimulatedBench &bench, const ClimateChange &change,
+                        int highest_power_level = HIGHEST_POWER_LEVEL,
+                        int room_fan_automatic_level = ROOM_FAN_AUTOMATIC_LEVEL) {
+  send_climate_change(bench.stove, change, highest_power_level, room_fan_automatic_level, bench.now_ms, "thermostat");
+  bench.run(RUN_AFTER_A_CHANGE_MS);
 }
 
 // The index of the first write (function 0x10) to `address`; the number of frames sent when there is none.
@@ -177,8 +182,7 @@ TEST(a_preset_outside_the_stove_limits_sends_no_manual_mode) {
   bench.run_until_ready();
   ClimateChange change;
   change.custom_preset = "PL6";
-  send_climate_change(bench.stove, change, 6, ROOM_FAN_AUTOMATIC_LEVEL, bench.now_ms, "thermostat");
-  bench.run(3000);
+  send_change(bench, change, 6);
   CHECK_TEXT(bench.last_result(), "E600=6 not sent: outside the stove's limits");
   CHECK_EQUAL(first_write_to(bench, MODE_REGISTER), bench.sent.size());
 }
@@ -350,6 +354,20 @@ TEST(a_preset_that_is_no_power_level_sends_nothing) {
   CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
 }
 
+TEST(a_preset_one_past_the_highest_power_level_sends_nothing) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL6";
+  send_change(bench, change);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E600=0 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
+}
+
 TEST(fan_auto_writes_the_room_fan_automatic_level) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");
@@ -417,32 +435,11 @@ TEST(a_fan_mode_at_the_room_fan_automatic_level_sends_nothing) {
   CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 2);
 }
 
-TEST(a_preset_one_past_the_highest_power_level_sends_nothing) {
-  SimulatedBench bench;
-  load(bench, "poll-round-off.txt");
-  bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
-  bench.run_until_ready();
-  ClimateChange change;
-  change.custom_preset = "PL6";
-  send_change(bench, change);
-  CHECK_EQUAL(bench.results.size(), 1u);
-  CHECK_TEXT(bench.result(0), "E600=0 not sent: not a valid value");
-  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
-  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
-}
-
 // THERMOSTAT CHANGE WITH OTHER OPTIONS
 
-// Options unlike the defaults and two levels apart, inside the stand-in stove's limits (E600 1 to 5, E601 1 to 6)
+// Options unlike the defaults, two apart from each other, inside the stand-in stove's limits (E600 1 to 5, E601 1 to 6)
 constexpr int OTHER_HIGHEST_POWER_LEVEL = 3;
 constexpr int OTHER_ROOM_FAN_AUTOMATIC_LEVEL = 5;
-
-// Sends one thermostat change with the other options and runs until every command of it ended.
-static void send_change_with_other_options(SimulatedBench &bench, const ClimateChange &change) {
-  send_climate_change(bench.stove, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL, bench.now_ms,
-                      "thermostat");
-  bench.run(3000);
-}
 
 TEST(fan_auto_writes_the_room_fan_automatic_level_given) {
   SimulatedBench bench;
@@ -451,22 +448,22 @@ TEST(fan_auto_writes_the_room_fan_automatic_level_given) {
   bench.run_until_ready();
   ClimateChange change;
   change.is_fan_auto = true;
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   CHECK_EQUAL(bench.results.size(), 1u);
   CHECK_TEXT(bench.result(0), "E601=5 confirmed");
   CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 5);
 }
 
-TEST(the_fan_modes_from_1_to_below_the_room_fan_automatic_level_given_write_their_level) {
+TEST(the_fan_modes_from_1_to_below_the_room_fan_automatic_level_given_write_their_room_fan_level) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");
   bench.wire.holding[ROOM_FAN_LEVEL_REGISTER] = 2;
   bench.run_until_ready();
   ClimateChange change;
   change.custom_fan_mode = "1";
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   change.custom_fan_mode = "4";
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   CHECK_EQUAL(bench.results.size(), 2u);
   CHECK_TEXT(bench.result(0), "E601=1 confirmed");
   CHECK_TEXT(bench.result(1), "E601=4 confirmed");
@@ -480,14 +477,14 @@ TEST(a_fan_mode_at_the_room_fan_automatic_level_given_sends_nothing) {
   bench.run_until_ready();
   ClimateChange change;
   change.custom_fan_mode = "5";
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   CHECK_EQUAL(bench.results.size(), 1u);
   CHECK_TEXT(bench.result(0), "E601=0 not sent: not a valid value");
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
   CHECK_EQUAL(bench.wire.holding[ROOM_FAN_LEVEL_REGISTER], 2);
 }
 
-TEST(the_lowest_power_preset_writes_level_1_then_manual_mode) {
+TEST(the_lowest_power_preset_given_writes_level_1_then_manual_mode) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");
   bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
@@ -495,7 +492,7 @@ TEST(the_lowest_power_preset_writes_level_1_then_manual_mode) {
   bench.run_until_ready();
   ClimateChange change;
   change.custom_preset = "PL1";
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   CHECK_EQUAL(bench.results.size(), 2u);
   CHECK_TEXT(bench.result(0), "E600=1 confirmed");
   CHECK_TEXT(bench.result(1), "F001=0 confirmed");
@@ -503,7 +500,23 @@ TEST(the_lowest_power_preset_writes_level_1_then_manual_mode) {
   CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, 0);
 }
 
-TEST(a_preset_past_the_highest_power_level_given_sends_nothing) {
+TEST(the_highest_power_preset_given_writes_its_level_then_manual_mode) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
+  bench.wire.holding[POWER_LEVEL_REGISTER] = 2;
+  bench.run_until_ready();
+  ClimateChange change;
+  change.custom_preset = "PL3";
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(0), "E600=3 confirmed");
+  CHECK_TEXT(bench.result(1), "F001=0 confirmed");
+  CHECK_EQUAL(bench.wire.holding[POWER_LEVEL_REGISTER], 3);
+  CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, 0);
+}
+
+TEST(a_preset_one_past_the_highest_power_level_given_sends_nothing) {
   SimulatedBench bench;
   load(bench, "poll-round-off.txt");
   bench.wire.holding[MODE_REGISTER] |= MODE_MASK;
@@ -511,7 +524,7 @@ TEST(a_preset_past_the_highest_power_level_given_sends_nothing) {
   bench.run_until_ready();
   ClimateChange change;
   change.custom_preset = "PL4";
-  send_change_with_other_options(bench, change);
+  send_change(bench, change, OTHER_HIGHEST_POWER_LEVEL, OTHER_ROOM_FAN_AUTOMATIC_LEVEL);
   CHECK_EQUAL(bench.results.size(), 1u);
   CHECK_TEXT(bench.result(0), "E600=0 not sent: not a valid value");
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
@@ -521,9 +534,8 @@ TEST(a_preset_past_the_highest_power_level_given_sends_nothing) {
 
 // WHAT THE THERMOSTAT SHOWS
 
-// The input registers of D508 (scale 2) and D009
+// The input register of D508 (scale 2)
 constexpr uint16_t ROOM_TEMPERATURE_REGISTER = 0x0010;
-constexpr uint16_t STATE_REGISTER = 0x0013;
 // Past the time with no valid answer after which the link is down.
 constexpr uint32_t LINK_LOST_AFTER_MS = 11000;
 

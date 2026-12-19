@@ -3,7 +3,6 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import climate
-from esphome.const import CONF_NAME
 
 from .. import (
     CONF_CEZA_MODBUS_ID,
@@ -11,9 +10,12 @@ from .. import (
     CONF_ROOM_FAN_AUTOMATIC_LEVEL,
     CONF_TARGET_TEMPERATURE_MAX,
     CONF_TARGET_TEMPERATURE_MIN,
+    UPDATE_INTERVAL,
     CezaModbus,
     ceza_modbus_ns,
+    entity_defaults,
     hub_options,
+    schema_options,
     with_defaults,
 )
 
@@ -21,7 +23,7 @@ DEPENDENCIES = ["ceza_modbus"]
 
 StoveClimate = ceza_modbus_ns.class_("StoveClimate", climate.Climate, cg.PollingComponent)
 
-UPDATE_INTERVAL = "15s"
+SCHEMA_KEYS = ("icon",)
 # The power level presets: PL1, PL2 and so on
 POWER_PRESET_PREFIX = "PL"
 
@@ -29,8 +31,8 @@ POWER_PRESET_PREFIX = "PL"
 CLIMATE = {"name": "None", "icon": "mdi:fireplace"}
 
 CONFIG_SCHEMA = cv.All(
-    with_defaults({CONF_NAME: CLIMATE["name"]}),
-    climate.climate_schema(StoveClimate, icon=CLIMATE["icon"])
+    with_defaults(entity_defaults(CLIMATE)),
+    climate.climate_schema(StoveClimate, **schema_options(CLIMATE, SCHEMA_KEYS))
     .extend(cv.polling_component_schema(UPDATE_INTERVAL))
     .extend({cv.GenerateID(CONF_CEZA_MODBUS_ID): cv.use_id(CezaModbus)}),
 )

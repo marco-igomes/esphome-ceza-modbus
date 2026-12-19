@@ -136,6 +136,8 @@ TEST(a_clock_answer_of_another_group_operation_or_checksum_is_no_confirmation) {
   CHECK(!is_set_clock_answer(from_hex("0143130a7d3c"), 1));
   CHECK(!is_set_clock_answer(with_crc("0143140a"), 1));
   CHECK(!is_set_clock_answer(with_crc("01431309"), 1));
+  // The right bytes with one data byte more
+  CHECK(!is_set_clock_answer(with_crc("0143130a00"), 1));
 }
 
 // CHRONO
@@ -207,6 +209,8 @@ TEST(a_chrono_write_answer_of_another_group_operation_or_checksum_is_no_confirma
   CHECK(!is_write_chrono_answer(from_hex("0143130500fed2"), 1, 0));
   CHECK(!is_write_chrono_answer(with_crc("0143140500"), 1, 0));
   CHECK(!is_write_chrono_answer(with_crc("0143130900"), 1, 0));
+  // The right bytes with one data byte more
+  CHECK(!is_write_chrono_answer(with_crc("014313050000"), 1, 0));
 }
 
 TEST(two_programs_that_differ_in_one_field_are_not_the_same) {

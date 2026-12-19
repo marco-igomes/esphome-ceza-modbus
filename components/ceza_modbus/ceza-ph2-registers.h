@@ -606,8 +606,8 @@ constexpr CodeRow ROWS[] = {
     {"Z426", ValueLocation::CHRONO, 5, 6, 6, 0, ValueType::BIT, WriteMethod::CHRONO},
 };
 
-// The firmware codes (D002) this table lists. Writes are refused on any other unless the device allows it
-// (allow_unknown_firmware).
+// The firmware codes (D002) this table lists. Writes are refused on any other unless the device file sets
+// allow_unknown_firmware.
 constexpr const char *FIRMWARE_CODES[] = {"480611_06"};
 
 constexpr CodeTable CODE_TABLE = {

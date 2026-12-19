@@ -136,6 +136,11 @@ constexpr uint16_t LOGIC_STATE_MOTOR_RUN = 10;
 // The F000 register, a holding register, and the mask of its power bit.
 constexpr uint16_t POWER_REGISTER = 0x0007;
 constexpr uint16_t POWER_MASK = 1;
+// The F001 register, a holding register, and the mask of its bit, 1 for automatic.
+constexpr uint16_t MODE_REGISTER = 0x0006;
+constexpr uint16_t MODE_MASK = 1;
+// The D009 register, an input register.
+constexpr uint16_t STATE_REGISTER = 0x0013;
 
 // The first bytes of frames the tests look for, as hex: the input block's poll, a write of the target
 // temperature (E001), and the board info's first write.

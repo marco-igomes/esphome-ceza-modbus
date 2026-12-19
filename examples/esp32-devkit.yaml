@@ -69,6 +69,7 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
+  # An air pellet insert's limits: set your stove's from what "Log stove values" writes to the log
   highest_power_level: 5
   room_fan_automatic_level: 6
   target_temperature_min: 5

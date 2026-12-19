@@ -19,10 +19,11 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - the switch class without its stove start through send_start
   - an entity class with an update() that is not a RefreshedEntity, but the counter sensor
 In the component's Python tables, read as text:
-  - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, or with a
-    default restore mode other than DISABLED
+  - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, with a
+    default restore mode other than DISABLED, or without `block_inverted=True` in its switch schema
   - a switch row of D100 or D104 without `entity_category: config`
-  - climate/__init__.py that names a restore
+  - climate/__init__.py that names a restore, or another POWER_PRESET_PREFIX than ceza-stove-climate.h
+  - the F001 select with its options in another order than manual, automatic: its index 1 sends F001 = 1
   - F000 in a command row other than the stove switch, or D012 in any command row
 """
 
@@ -75,9 +76,13 @@ MOTOR_RUN_CODE = re.compile(r"send_\w+\(\s*(?:\"D10[04]\"|(?:\w+::)*codes::(?:PE
 ENTITY_CATEGORY = re.compile(r"^    entity_category: (\w+)")
 # At any indent under `api:`, also with a comment after `api:`
 API_ACTIONS = re.compile(r"^api:[ \t]*(?:#.*)?$(?:\n(?:[ #].*)?$)*?\n[ \t]+(?:actions|services):", re.MULTILINE)
-WEB_SERVER = re.compile(r"^web_server:", re.MULTILINE)
-MQTT = re.compile(r"^mqtt:", re.MULTILINE)
-ZIGBEE = re.compile(r"^zigbee:", re.MULTILINE)
+# Each way in that sends commands: its pattern, the key it names, and who can then send
+WAYS_IN = (
+    (API_ACTIONS, "api: actions:", "a client"),
+    (re.compile(r"^web_server:", re.MULTILINE), "web_server:", "a browser"),
+    (re.compile(r"^mqtt:", re.MULTILINE), "mqtt:", "a broker client"),
+    (re.compile(r"^zigbee:", re.MULTILINE), "zigbee:", "a Zigbee network"),
+)
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -100,6 +105,12 @@ STOVE_POWER_CODE = "F000"
 ALARM_CODE = "D012"
 SWITCH_FILE = "switch/__init__.py"
 CLIMATE_FILE = "climate/__init__.py"
+SELECT_FILE = "select/__init__.py"
+CLIMATE_HEADER = "ceza-stove-climate.h"
+HEADER_PRESET_PREFIX = re.compile(r'\bPOWER_PRESET_PREFIX = "([^"]*)"')
+# The mode's select: its options by the code's values 0 and 1, as the select class sends them
+MODE_CODE = "F001"
+MODE_OPTIONS = ["manual", "automatic"]
 # The one command row that may send F000: the stove switch, whose "on" is a stove start
 STOVE_POWER_ROW = (SWITCH_FILE, "stove")
 # The keys of ESPHome's switch schema that set a state at boot, by the names the switch file uses
@@ -190,14 +201,9 @@ def example_problems(relative: Path, text: str) -> list[str]:
     found += motor_run_category_problems(relative, text)
     found += command_problems(relative, text, "#")
     found += setup_call_problems(relative, text, set())
-    if API_ACTIONS.search(text):
-        found.append(f"{relative}: api: actions: lets a client send commands")
-    if WEB_SERVER.search(text):
-        found.append(f"{relative}: web_server: lets a browser send commands")
-    if MQTT.search(text):
-        found.append(f"{relative}: mqtt: lets a broker client send commands")
-    if ZIGBEE.search(text):
-        found.append(f"{relative}: zigbee: lets a Zigbee network send commands")
+    for pattern, key, who in WAYS_IN:
+        if pattern.search(text):
+            found.append(f"{relative}: {key} lets {who} send commands")
     return found
 
 
@@ -286,6 +292,14 @@ def config_schema_names(tree: ast.Module) -> set[str]:
     return set()
 
 
+def blocks_inverted(tree: ast.Module) -> bool:
+    """True when every call of switch_schema passes block_inverted=True."""
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and getattr(node.func, "attr", getattr(node.func, "id", None)) == "switch_schema"]
+    return bool(calls) and all(any(keyword.arg == "block_inverted" and isinstance(keyword.value, ast.Constant)
+                                   and keyword.value.value is True for keyword in call.keywords) for call in calls)
+
+
 def row_codes(row: dict) -> list[str]:
     """The codes a command row reads or sends."""
     return [row.get("code"), *row.get("write_codes", [])]
@@ -307,6 +321,8 @@ def python_problems(folder: Path) -> list[str]:
         found.append(f"{switch_relative}: not refused on a switch: {keys}")
     if module_tables(switch_tree).get("DEFAULT_RESTORE_MODE") != DEFAULT_RESTORE_MODE:
         found.append(f"{switch_relative}: the default restore mode is not {DEFAULT_RESTORE_MODE}")
+    if not blocks_inverted(switch_tree):
+        found.append(f"{switch_relative}: inverted is not refused on a switch: pass block_inverted=True")
     for file_name, table_name in COMMAND_TABLES.items():
         relative = COMPONENT / file_name
         table = module_tables(trees[file_name]).get(table_name)
@@ -323,10 +339,16 @@ def python_problems(folder: Path) -> list[str]:
             if file_name == SWITCH_FILE and row.get("code") in MOTOR_RUN_CODES and \
                     row.get("entity_category") != "config":
                 found.append(f"{relative}: {key} runs a motor without entity_category: config")
+            if file_name == SELECT_FILE and row.get("code") == MODE_CODE and row.get("options") != MODE_OPTIONS:
+                found.append(f"{relative}: {key} does not list {', '.join(MODE_OPTIONS)} in that order: its index 1 "
+                             f"sends {MODE_CODE} = 1")
     climate_text = (folder / COMPONENT / CLIMATE_FILE).read_text(encoding="utf-8-sig")
     climate_code = "\n".join(line for line in climate_text.splitlines() if not line.lstrip().startswith("#"))
     if RESTORE_WORD.search(climate_code):
         found.append(f"{COMPONENT / CLIMATE_FILE}: the thermostat names a restore")
+    header_prefix = HEADER_PRESET_PREFIX.search((folder / COMPONENT / CLIMATE_HEADER).read_text(encoding="utf-8-sig"))
+    if header_prefix is None or module_tables(trees[CLIMATE_FILE]).get("POWER_PRESET_PREFIX") != header_prefix.group(1):
+        found.append(f"{COMPONENT / CLIMATE_FILE}: POWER_PRESET_PREFIX is not the one of {CLIMATE_HEADER}")
     return found
 
 

@@ -6,17 +6,18 @@ line is run when any program ran it, and a branch side is taken when any program
 
   - a branch is one condition (an `if`, each side of `&&` and `||`, a `?:`, a loop test, each `case` of a
     switch); it has two sides, true and false, and each side counts on its own
-  - a line with no code (blank, or only a comment) is left out
+  - a line with no code (blank, or only a `//` comment) is left out
   - each line of the exclusions file, <header>:<line> `<condition>` <reason>, leaves the two sides of a
     condition that is never false out of the totals; they are printed apart. `#` starts a comment line. The report
-    fails when the line no longer holds the condition's text once, when no branch starts there, when both its sides
-    were taken, or when its true side was never taken
-  - a header of the folder that no program includes is named at the end and not counted
+    fails when the line no longer holds the condition's text once, when no branch or more than one starts there,
+    when both its sides were taken, or when its true side was never taken
+  - a header of the folder that no program includes is named at the end and not counted; the report fails unless
+    it is named with --left-out
 
-Usage: coverage-report.py --folder <component folder> [--exclusions <file>] [--min-lines <percent>]
-       [--min-branches <percent>] <export file>...
-Exit: 0 at or above both minimums with every exclusion in place, 1 below one of them or an exclusion out of
-place, 2 could not run.
+Usage: coverage-report.py --folder <component folder> [--exclusions <file>] [--left-out <header>]...
+       [--min-lines <percent>] [--min-branches <percent>] <export file>...
+Exit: 0 at or above both minimums with every exclusion in place, 1 below one of them, an exclusion out of place
+or a header left out that --left-out does not name, 2 could not run.
 """
 
 # Keeps the type hints as text, so `str | None` also runs on Python 3.9
@@ -29,7 +30,7 @@ from pathlib import Path
 
 # The kind number llvm-cov gives a branch region in its JSON export
 BRANCH_REGION_KIND = 4
-COMMENT_STARTS = ("//", "/*", "*")
+COMMENT_STARTS = ("//",)
 
 
 class CannotRun(Exception):
@@ -92,8 +93,8 @@ def read_exclusions(path: Path | None, headers: dict[str, Path]) -> dict[tuple[s
 def place_exclusions(exclusions: dict[tuple[str, int, str], str], source: dict[str, list[str]],
                      branches: dict[tuple, list[bool]]) -> tuple[dict[tuple[str, int, int], str], list[str]]:
     """Each exclusion's branch as {(header name, line, column): its line for the report}, and a line for each
-    exclusion out of place: its text not once on its line, no branch where it starts, both sides taken, or its true
-    side never taken."""
+    exclusion out of place: its text not once on its line, no branch or more than one where it starts, both sides
+    taken, or its true side never taken."""
     placed, problems = {}, []
     for (header, line, condition), reason in sorted(exclusions.items()):
         lines = source[header]
@@ -105,6 +106,10 @@ def place_exclusions(exclusions: dict[tuple[str, int, str], str], source: dict[s
         sides = [taken for key, taken in branches.items() if key[:3] == (header, line, column)]
         if not sides:
             problems.append(f"EXCLUSION MOVED: {header}:{line}:{column} `{condition}` is not a branch")
+            continue
+        if len(sides) > 1:
+            problems.append(f"EXCLUSION MOVED: {header}:{line}:{column} `{condition}`: {len(sides)} branches start "
+                            "there")
             continue
         true_taken, false_taken = sides[0]
         if true_taken and false_taken:
@@ -123,8 +128,9 @@ def percent(part: int, whole: int) -> str:
 
 
 def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_lines: float | None,
-           min_branches: float | None) -> tuple[list[str], bool]:
-    """The report's lines, and whether both totals are at or above their minimums."""
+           min_branches: float | None, left_out_on_purpose: list[str] | None = None) -> tuple[list[str], bool]:
+    """The report's lines, and whether both totals are at or above their minimums with no header left out but
+    `left_out_on_purpose`."""
     headers = {path.name: path.resolve() for path in sorted(folder.glob("*.h"))}
     if not headers:
         raise CannotRun(f"no header in {folder}")
@@ -174,6 +180,8 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
     rows += ["", f"Excluded: {len(excluded)}", *[excluded[key] for key in sorted(excluded)]]
     left_out = [name for name in headers if name not in included]
     rows += ["", "Headers no test program includes, not counted: " + (", ".join(left_out) or "none")]
+    problems += [f"HEADER NOT COUNTED: {name}: no test program includes it and --left-out does not name it"
+                 for name in left_out if name not in (left_out_on_purpose or [])]
 
     rows += problems
     passed = not problems
@@ -189,13 +197,14 @@ def main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--exclusions", type=Path)
+    parser.add_argument("--left-out", action="append", default=[])
     parser.add_argument("--min-lines", type=float)
     parser.add_argument("--min-branches", type=float)
     parser.add_argument("exports", type=Path, nargs="+")
     options = parser.parse_args(arguments)
     try:
         rows, passed = report(options.folder, options.exports, options.exclusions, options.min_lines,
-                              options.min_branches)
+                              options.min_branches, options.left_out)
     except (CannotRun, OSError, ValueError, KeyError, IndexError) as problem:
         print(f"coverage report cannot run: {problem}", file=sys.stderr)
         return 2

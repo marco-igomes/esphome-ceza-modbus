@@ -14,15 +14,20 @@ namespace ceza_modbus {
 // Prefix of the climate custom presets for the power levels: "PL1", "PL2", ...
 constexpr const char *POWER_PRESET_PREFIX = "PL";
 
+// Whether a level is one the thermostat's options list: a whole number from 1 to `highest_listed_level`.
+inline bool is_listed_level(float level, int highest_listed_level) {
+  return level >= 1.0f && level <= static_cast<float>(highest_listed_level) && level == std::floor(level);
+}
+
 // The climate custom fan mode of a fixed room fan level: 3 -> "3".
 inline std::string room_fan_level_to_custom_fan_mode(int level) { return std::to_string(level); }
 
-// The room fan level of a climate custom fan mode, "3" -> 3. 0 for anything but one digit from 1 to below
-// `room_fan_automatic_level`: levels 1 to 9.
+// The room fan level of a climate custom fan mode, "3" -> 3. 0 unless it is one digit from 1 to 9 and below
+// `room_fan_automatic_level`.
 inline int custom_fan_mode_to_room_fan_level(const std::string &fan_mode, int room_fan_automatic_level) {
   const bool is_one_digit = fan_mode.size() == 1 && fan_mode[0] >= '1' && fan_mode[0] <= '9';
   const int level = is_one_digit ? fan_mode[0] - '0' : 0;
-  return level < room_fan_automatic_level ? level : 0;
+  return is_listed_level(static_cast<float>(level), room_fan_automatic_level - 1) ? level : 0;
 }
 
 // Converts a value of codes::STATE to a climate action: igniting and on are HEATING, extinguishing is COOLING.
@@ -40,14 +45,14 @@ inline esphome::climate::ClimateAction to_climate_action(int state) {
 // The climate custom preset of a power level: 3 -> "PL3".
 inline std::string power_level_to_preset(int power_level) { return POWER_PRESET_PREFIX + std::to_string(power_level); }
 
-// Converts a climate custom preset to a power level, "PL3" -> 3. 0 for a preset outside 1 to
-// `highest_power_level`, or with more than one digit: levels 1 to 9.
+// Converts a climate custom preset to a power level, "PL3" -> 3. 0 unless it is one digit from 1 to 9 and at most
+// `highest_power_level`.
 inline int preset_to_power_level(const std::string &preset, int highest_power_level) {
   const std::string prefix = POWER_PRESET_PREFIX;
   const bool has_one_digit = preset.size() == prefix.size() + 1 && preset.compare(0, prefix.size(), prefix) == 0 &&
                              preset.back() >= '1' && preset.back() <= '9';
   const int power_level = has_one_digit ? preset.back() - '0' : 0;
-  return power_level <= highest_power_level ? power_level : 0;
+  return is_listed_level(static_cast<float>(power_level), highest_power_level) ? power_level : 0;
 }
 
 // One thermostat change as a client sent it: what the climate call sets, nothing for what it leaves.
@@ -103,11 +108,6 @@ inline void send_climate_change(Stove &stove, const ClimateChange &change, int h
       stove.send_command(codes::MODE, 0.0f, now_ms, source);
     }
   }
-}
-
-// Whether a level is one the thermostat's options list: a whole number from 1 to `highest_level`.
-inline bool is_listed_level(float level, int highest_level) {
-  return level >= 1.0f && level <= static_cast<float>(highest_level) && level == std::floor(level);
 }
 
 // What the thermostat shows, from the values read from the stove: empty while the codes of a property are unread.
