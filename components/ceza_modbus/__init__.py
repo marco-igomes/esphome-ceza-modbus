@@ -53,7 +53,8 @@ STOVE_DATA_BITS = 8
 STOVE_PARITY = "NONE"
 STOVE_STOP_BITS = 1
 UART_RX_BUFFER_SIZE_MIN = 1024
-# The update interval of the polled entities
+
+# The default update interval of the entities that also update at a refresh
 UPDATE_INTERVAL = "15s"
 
 ceza_modbus_ns = cg.global_ns.namespace("ceza_modbus")

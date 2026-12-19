@@ -221,7 +221,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     run.check("1 no controller_family or stove_type key",
               options is not None and "controller_family" not in options and "stove_type" not in options)
 
-    # 2. The shipped component refuses both keys (row X12)
+    # 2. The shipped component refuses both keys
     run.check_refused("2 shipped refuses controller_family",
                       device_file(shipped, "case-2a", "controller_family: ph2"), invalid_option("controller_family"))
     run.check_refused("2 shipped refuses stove_type",
@@ -245,7 +245,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                                 "example-without-limits.yaml"),
                     {**MADE_UP_LIMITS, "highest_power_level": 7})
 
-    # 7. A wrong value: one message (rows X15, X16)
+    # 7. A wrong value: one message
     families = sorted(path.name.removeprefix("ceza-").removesuffix("-registers.h")
                       for path in (extended.parent / "components" / "ceza_modbus").glob("ceza-*-registers.h"))
     run.check_refused("7 wrong controller_family", device_file(extended, "case-7a", f"controller_family: {WRONG_VALUE}"),
@@ -311,7 +311,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                     {**shipped_limits, "read_only": "true", "allow_unknown_firmware": "false",
                      "send_board_info": "false"})
 
-    # An option outside its range, or a min not below its max (row X1)
+    # An option outside its range, or a min not below its max
     for index, (hub_keys, text) in enumerate((
             ("highest_power_level: 0", "value must be at least 1"),
             ("highest_power_level: 10", "value must be at most 9"),
@@ -321,36 +321,41 @@ def run_cases(run: Run, compile_too: bool, work: Path):
             ("service_interval_max_hours: -1", "value must be at least 0"),
             ("target_temperature_min: 40", "target_temperature_min must be below target_temperature_max"),
             ("steps_min: 10", "steps_min must be below steps_max"))):
-        run.check_refused(f"X1 refuses {hub_keys}", device_file(shipped, f"case-x1-{index}", hub_keys), text)
+        run.check_refused(f"refuses {hub_keys}", device_file(shipped, f"case-range-{index}", hub_keys), text)
 
-    # The hub's UART (row X3)
+    # The hub's UART
     for index, (key, value, text) in enumerate((
             ("rx_buffer_size", 512, "ceza_modbus needs rx_buffer_size of at least 1024 on its uart"),
             ("baud_rate", 9600, "Component ceza_modbus requires baud rate 19200 for the uart referenced by uart_id"))):
         uart = f"uart:\n  - id: !extend {UART_ID}\n    {key}: {value}\n"
-        run.check_refused(f"X3 refuses {key}: {value}", device_file(shipped, f"case-x3-{index}", extra=uart), text)
+        run.check_refused(f"refuses {key}: {value}", device_file(shipped, f"case-uart-{index}", extra=uart), text)
 
-    # The thermostat's fan modes and presets follow the two levels (row X7)
-    run.check_climate_lists("X7 the example's levels", device_file(shipped, "case-x7-0"),
+    # The thermostat's fan modes and presets follow the two levels
+    run.check_climate_lists("thermostat lists for the example's levels", device_file(shipped, "case-climate-lists-0"),
                             ["1", "2", "3", "4", "5"], ["PL1", "PL2", "PL3", "PL4", "PL5"])
-    run.check_climate_lists("X7 other levels",
-                            device_file(shipped, "case-x7-1", "highest_power_level: 3\nroom_fan_automatic_level: 3"),
+    run.check_climate_lists("thermostat lists for other levels",
+                            device_file(shipped, "case-climate-lists-1",
+                                        "highest_power_level: 3\nroom_fan_automatic_level: 3"),
                             ["1", "2"], ["PL1", "PL2", "PL3"])
 
-    # A number refuses its own range keys (row X10)
+    # A number refuses its own range keys
     for key in ("min_value", "max_value", "step"):
         number = (f"number:\n  - platform: ceza_modbus\n    target_temperature:\n      name: Case number\n"
                   f"      {key}: 10\n")
-        run.check_refused(f"X10 number refuses {key}", device_file(shipped, f"case-x10-{key.replace('_', '-')}",
-                                                                   extra=number),
+        run.check_refused(f"number refuses {key}", device_file(shipped, f"case-number-{key.replace('_', '-')}",
+                                                               extra=number),
                           f"[{key}] is an invalid option for [target_temperature].")
 
-    # The thermostat with no name and no friendly_name (row X17); no Wi-Fi (row X19)
-    run.check_refused("X17 no friendly_name refused",
-                      device_file(shipped, "case-x17", extra="esphome:\n  friendly_name: !remove\n"),
+    # The thermostat with no name and no friendly_name
+    run.check_refused("no friendly_name refused",
+                      device_file(shipped, "case-no-friendly-name", extra="esphome:\n  friendly_name: !remove\n"),
                       "Name cannot be None when esphome->friendly_name is not set!")
-    run.check_refused("X19 no wifi refused", device_file(shipped, "case-x19", extra="wifi: !remove\n"),
-                      "requires component")
+
+    # A board on Ethernet only: the hub needs Wi-Fi
+    no_wifi = ("wifi: !remove\nethernet:\n  type: LAN8720\n  mdc_pin: GPIO23\n  mdio_pin: GPIO18\n"
+               "  clk:\n    mode: CLK_EXT_IN\n    pin: GPIO0\n")
+    run.check_refused("no wifi refused", device_file(shipped, "case-no-wifi", extra=no_wifi),
+                      "Component ceza_modbus requires component wifi")
 
     # 9. The build with the test table compiles: the hub and every entity class against another table
     if compile_too:
