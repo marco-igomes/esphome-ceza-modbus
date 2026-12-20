@@ -23,7 +23,7 @@ external_components:
       path: ../components
     components: [ceza_modbus]
 
-# https://esphome.io/components/esp32.html
+# https://esphome.io/components/esp32/
 esp32:
   board: m5stack-atom
   framework:
@@ -64,7 +64,7 @@ time:
   #   id: device_time
 
 # The stove's wires go to the Grove port. Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity,
-# 1 stop bit. https://esphome.io/components/uart.html
+# 1 stop bit. https://esphome.io/components/uart/
 uart:
   - id: device_uart_stove
     tx_pin: GPIO26
@@ -158,7 +158,7 @@ climate:
     name: None  # the device's main entity: Home Assistant shows it under the device's own name
 
 # The RGB LED: blinks blue with no Wi-Fi, blue for 30 s once connected, blinks yellow while the stove does not answer
-# https://esphome.io/components/light/esp32_rmt_led_strip.html
+# https://esphome.io/components/light/esp32_rmt_led_strip/
 light:
   - platform: esp32_rmt_led_strip
     id: device_status_led
@@ -193,8 +193,8 @@ light:
 
 # https://esphome.io/components/script.html
 script:
-  # Wi-Fi first, then the stove link (is_connected(): true while the stove answers); a call that changes nothing
-  # does not restart a blink
+  # Wi-Fi first, then the stove link (ceza_modbus::is_connected(): true while the stove answers); a call that changes
+  # nothing does not restart a blink
   - id: device_script_show_status
     then:
       - lambda: |-

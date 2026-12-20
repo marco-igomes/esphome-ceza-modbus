@@ -20,7 +20,7 @@ external_components:
       path: ../components
     components: [ceza_modbus]
 
-# https://esphome.io/components/esp32.html
+# https://esphome.io/components/esp32/
 esp32:
   board: esp32dev
   framework:
@@ -54,7 +54,7 @@ time:
   #   id: device_time
 
 # The stove's wires go to the second UART's default pins. Modbus RTU as the stove speaks it: 19200 baud, 8 data
-# bits, no parity, 1 stop bit. https://esphome.io/components/uart.html
+# bits, no parity, 1 stop bit. https://esphome.io/components/uart/
 uart:
   - id: device_uart_stove
     tx_pin: GPIO17
