@@ -37,13 +37,14 @@ your ESPHome config folder
 ## Where the code comes from
 
 The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
-Name a commit in the `ref`, so a push to the repository changes nothing until you change the `ref`.
+Name a release in the `ref`, so a push to the repository changes nothing until you change the `ref`. A released
+tag never changes: a fix gets a new version. The releases are listed in the [Changelog](../CHANGELOG.md).
 
 For a public repository, use the short form:
 
 ```yaml
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@<commit>
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
     components: [ceza_modbus]
 ```
 
@@ -54,7 +55,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/marco-igomes/esphome-ceza-modbus
-      ref: <commit>
+      ref: v0.1.0
       username: <your GitHub user name>
       password: !secret github_read_token
     components: [ceza_modbus]

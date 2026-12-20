@@ -92,7 +92,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@<commit>
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
     components: [ceza_modbus]
 
 logger:
@@ -178,6 +178,7 @@ you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 | [What is tested](docs/tested.md) | How each fact is known: what ran on a real stove, and the sources |
 | [How it works](docs/how-it-works.md) | The layers of the component, and how to add an entity, a kind of stove, a controller family or a board |
 | [Examples](examples/README.md) | The two example device files and their secrets file |
+| [Changelog](CHANGELOG.md) | What changed in each release |
 
 ## Help and contributing
 
