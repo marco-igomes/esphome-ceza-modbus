@@ -4,7 +4,7 @@ hub's options and UART, the thermostat's lists, and the keys and the framework r
 Run with `make config-tests ESPHOME=<esphome>`; `COMPILE=1` also compiles the build with the second table. It
 copies the component and examples/esp32-devkit.yaml into <BUILD>/config-tests/ (`--work`), then does in a copy
 what a contributor does: adds the test table of fixtures/ and one more kind of stove. The device files set keys over
-the example with `packages:`. The component of the repo is never changed.
+the example with `packages:`. The component of the repository is never changed.
 Exit: 0 every case passed, 1 a case failed, 2 could not run.
 """
 
@@ -22,9 +22,9 @@ import sys
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-REPO = TESTS.parent
-COMPONENT = REPO / "components" / "ceza_modbus"
-EXAMPLE = REPO / "examples" / "esp32-devkit.yaml"
+REPOSITORY = TESTS.parent
+COMPONENT = REPOSITORY / "components" / "ceza_modbus"
+EXAMPLE = REPOSITORY / "examples" / "esp32-devkit.yaml"
 TEST_TABLE = TESTS / "fixtures" / "ceza-made-up-registers.h"
 SWITCH_FILE = COMPONENT / "switch" / "__init__.py"
 DEFAULT_WORK = TESTS / "build" / "config-tests"

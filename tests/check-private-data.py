@@ -94,17 +94,17 @@ def password_registers() -> list[tuple[int, int]]:
 def published_files(folder: Path) -> list[Path] | None:
     """The files git would publish from `folder`: tracked, or new and not ignored; None when git cannot list them."""
     try:
-        # A hook or an alias of git sets variables that name its own repo, which may not be the folder's
-        repo_variables = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, check=True,
-                                        text=True).stdout.split()
-        environment = {name: value for name, value in os.environ.items() if name not in repo_variables}
+        # Git starts a hook or an alias with variables that name its own repository, which may not be the folder's
+        repository_variables = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, check=True,
+                                              text=True).stdout.split()
+        environment = {name: value for name, value in os.environ.items() if name not in repository_variables}
         top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
                              capture_output=True, check=True, env=environment)
         listed = subprocess.run(["git", "-C", str(folder), "ls-files", "-z", "--cached", "--others",
                                  "--exclude-standard"], capture_output=True, check=True, env=environment)
     except (OSError, subprocess.CalledProcessError):
         return None
-    # A folder inside another repo would get that repo's ignore rules
+    # A folder inside another repository would get that repository's ignore rules
     if Path(os.fsdecode(top.stdout.rstrip(b"\n"))).resolve() != folder.resolve():
         return None
     paths = {folder / os.fsdecode(name) for name in listed.stdout.split(b"\0") if name}
