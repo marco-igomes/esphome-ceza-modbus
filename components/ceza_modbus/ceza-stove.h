@@ -662,8 +662,8 @@ class Stove {
     }
   }
 
-  // To call first in the command's handler: the bus ended it. Notes when a stove start (F000 = 1) or a motor-run
-  // start that may have gone out ended.
+  // To call first in the command's handler: the bus ended it. Forgets when a start that ended "already set" was
+  // taken; notes when a stove start (F000 = 1) or a motor-run start that may have gone out ended.
   void end_on_bus(const Command &command, WriteResult result) {
     StartRecord *start = find_start(command);
     if (start == nullptr) {
@@ -671,6 +671,10 @@ class Stove {
     }
     if (start->on_bus_count > 0) {
       start->on_bus_count -= 1;
+    }
+    // A bit already set wrote nothing: the start does not count toward the rate limit
+    if (result == WriteResult::ALREADY_SET && start->taken_ms == command.at_ms) {
+      start->taken_ms.reset();
     }
     // The stove may act on a start that went out, whatever it answered
     if (!is_frame_sent(result)) {
@@ -1039,7 +1043,8 @@ class Stove {
     return command.code + "=" + format_number(command.value, is_whole ? 0 : 2);
   }
 
-  // Ends a command with `result`: keeps it as the last result, counts it and calls on_command_result.
+  // Ends a command with `result`: keeps it as the last result, counts it and calls on_command_result last, so a
+  // command asked for from inside the call finds this one ended.
   void finish(const Command &command, CommandResult result, const std::string &detail = std::string()) {
     std::string text = value_text(command) + " " + command_result_to_string(result);
     if (result == CommandResult::REFUSED) {
@@ -1049,11 +1054,6 @@ class Stove {
     command_result_count += 1;
     if (on_command_result) {
       on_command_result(text, command.source, detail);
-    }
-    // A bit already set wrote nothing: the start does not count toward the rate limit
-    StartRecord *start = find_start(command);
-    if (result == CommandResult::ALREADY_SET && start != nullptr && start->taken_ms == command.at_ms) {
-      start->taken_ms.reset();
     }
   }
 
@@ -1158,9 +1158,9 @@ inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms,
   return on_time.update(is_burning, recorded_at);
 }
 
-// The hours of the current on time at `timestamp`. While a run is recorded: up to `timestamp` while the stove reads
-// burning, up to `last_seen_burning_at`, when known, while it reads off or failure; NAN otherwise. Else the last run's
-// hours.
+// The hours of the current on time at `timestamp`. While a run goes on (`is_running()`): up to `timestamp` while the
+// stove reads burning, up to `last_seen_burning_at`, when known, while it reads off or failure; NAN otherwise. Else
+// the last run's hours.
 inline float current_on_time_hours(const OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
   if (!on_time.is_running()) {
     return on_time.hours(timestamp);
