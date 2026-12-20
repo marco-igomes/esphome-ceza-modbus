@@ -43,7 +43,7 @@ TEXT_SENSORS = {
     "stove_alarm_message": {
         "name": "Stove alarm message", "code": "D012", "conversion": "ALARM", "icon": "mdi:alert-circle-outline",
     },
-    # Writes are refused unless the table lists it
+    # Writes are refused unless the table lists it or allow_unknown_firmware is set
     "stove_firmware_code": {
         "name": "Stove firmware code", "code": "D002", "conversion": "NONE", "icon": "mdi:chip",
         "entity_category": "diagnostic",
