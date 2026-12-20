@@ -35,7 +35,7 @@ The files are in `components/ceza_modbus/`:
 | Stove | `ceza-register-table.h`, `ceza-stove.h` | Ceza codes, commands and their checks, results, states and alarms: the same for every stove | a register address, a value of one stove |
 | ESPHome side of the bus | `ceza-bus-esphome.h` | the board's one `bus()`, its loop and log lines; `setup_bus`, which the hub calls once at boot with the UART and the options | a check that decides whether a command may go |
 | ESPHome side of the stove | `ceza-stove-esphome.h` | the board's one `stove()`, its loop and log lines, the on time kept in NVS, and the `get_` and `send_` helpers an entity class calls; `setup_stove`, which the hub calls once at boot | a check that decides whether a command may go: every command goes through `Stove` |
-| Thermostat | `ceza-stove-climate.h` | the climate entity's presets, fan modes and action, what the thermostat shows (`read_climate_state`) and which commands one thermostat change sends | a check that decides whether a command may go |
+| Thermostat | `ceza-stove-climate.h` | the climate entity's presets, fan modes and action, what the thermostat shows (`read_climate_state`) and which commands one thermostat change sends, and the refusal of a target outside the range, a fan mode or a preset the options do not list | any other check that decides whether a command may go |
 | Table | `ceza-<family>-registers.h`; the name makes the family | code → register, type, scale, bit, and the values of one controller family, the controller board and its program, as its firmware code `D002` names them. Data only | logic, a value of one stove, the name of another table file |
 | Kinds of stove | `stove_types.py` | Python data: for each kind, a whole number for each of the seven limits | a check that decides whether a command may go, a register address, a Ceza code, an entity key, an import of ESPHome |
 | The hub | `__init__.py`, `ceza-modbus.h`, `ceza-modbus.cpp` | the options and their ranges, the checks of the `uart:` entry, the list of table files and the pick, the four loops, the board info read from Wi-Fi and the time | a value of one controller family (it stays in its table file) or of one kind of stove (it stays in `stove_types.py`), a check that decides whether a command may go, an entity id |
@@ -313,7 +313,9 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
 - Each test program and each check script says what it covers in its first lines.
 - Run `check-private-data.py` before you publish a fork. Its first lines say what it finds. It does not find
   names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in this folder out of
-  git.
+  git. The check reads the files on disk, not the copies git holds. Before you publish, run it once more with
+  nothing left to commit: only then are the files it reads the ones you publish. A value removed in a later commit
+  stays in the history.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds were replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the

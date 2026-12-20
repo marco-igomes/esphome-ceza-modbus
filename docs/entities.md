@@ -110,7 +110,8 @@ a `friendly_name:` under `esphome:`, or a `name:` for the thermostat.
 
 The thermostat's range, fan modes and presets come from the [options](options.md#the-hub-options):
 
-- Range: `target_temperature_min` to `target_temperature_max`.
+- Range: `target_temperature_min` to `target_temperature_max`. A target outside it is not sent: the result is
+  `E001=<value> not sent: not a valid value`. The rest of the change still goes.
 - Fan modes: `1` up to the level below `room_fan_automatic_level`, and auto.
 - Presets: none, which follows the target temperature. Also `PL1` up to `highest_power_level`. A `PL` preset means
   manual mode at that power level.

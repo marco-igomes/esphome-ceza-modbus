@@ -33,7 +33,7 @@ A device file has one `ceza_modbus:`, because one board serves one stove.
 | `time_id` | the file's `time:` entry | a `time:` entry | The board's clock. Set it when the file has two `time:` entries. See [Setup](setup.md#the-boards-time). |
 | `highest_power_level` | `5` | whole number, 1 to 9 | `E600`: the highest power level. |
 | `room_fan_automatic_level` | `6` | whole number, 2 to 10 | `E601`: the room fan level that means automatic. |
-| `target_temperature_min`, `target_temperature_max` | `5`, `40` | whole numbers, min below max | `E001`: the limits of the target temperature, in °C. |
+| `target_temperature_min`, `target_temperature_max` | `5`, `40` | whole numbers, min below max | `E001`: the limits of the target temperature, in °C. They are the range of the number and of the thermostat. The thermostat does not send a target outside them. |
 | `steps_min`, `steps_max` | `-10`, `10` | whole numbers, min below max | `E615` to `E618`: the limits of the combustion air offset and of the pellet recipe, in steps. |
 | `service_interval_max_hours` | `50000` | whole number, 0 or more | `C101`: the upper limit of the service interval, in hours. |
 
