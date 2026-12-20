@@ -604,6 +604,29 @@ TEST(a_motor_run_the_stove_does_not_show_is_not_confirmed_and_not_sent_again) {
   CHECK_EQUAL(bench.stove.commands_taken_count, 2u);
 }
 
+TEST(a_stop_asked_for_from_the_result_of_a_motor_run_start_the_stove_does_not_show_ends_already_set) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  bench.wire.ignores_motor_runs = true;
+  const auto record_result = bench.stove.on_command_result;
+  bool has_asked = false;
+  bench.stove.on_command_result = [&](const std::string &result, const std::string &source,
+                                      const std::string &detail) {
+    record_result(result, source, detail);
+    if (!has_asked) {
+      has_asked = true;
+      bench.stove.send_command(codes::BURNER_CLEANING, 0.0f, bench.now_ms, "test");
+    }
+  };
+  const size_t results_before = bench.results.size();
+  bench.stove.send_command(codes::BURNER_CLEANING, 1.0f, bench.now_ms, "test");
+  run_until_result(bench, results_before);
+  CHECK_EQUAL(bench.results.size(), results_before + 2);
+  CHECK_TEXT(bench.result(results_before), "D104=1 not confirmed by the stove");
+  CHECK_TEXT(bench.result(results_before + 1), "D104=0 confirmed: already set");
+  CHECK_EQUAL(bench.stove.commands_taken_count, 1u);
+}
+
 TEST(burner_cleaning_is_not_started_during_pellet_loading_and_pellet_loading_still_stops) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
@@ -1606,7 +1629,7 @@ TEST(a_start_is_refused_until_the_rate_limit_has_passed_to_the_millisecond) {
   }
   CHECK(!bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
   CHECK_TEXT(bench.last_result(), "F000=1 not sent: repeated too soon");
-  // No Stove::loop in this step: the check of the command alone decides, not the loop that ends the limit
+  // No stove loop in this step: the check of the command alone decides, not the loop that ends the limit
   bench.runs_stove_loop = false;
   bench.step();
   CHECK_EQUAL(bench.now_ms - start_taken_ms, bench.stove.start_rate_limit_ms);
@@ -1704,6 +1727,50 @@ TEST(a_start_already_set_does_not_count_toward_the_rate_limit) {
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed: already set");
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
+TEST(a_start_asked_for_again_from_the_result_of_one_already_set_also_ends_already_set) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  const auto record_result = bench.stove.on_command_result;
+  bool has_asked_again = false;
+  bench.stove.on_command_result = [&](const std::string &result, const std::string &source,
+                                      const std::string &detail) {
+    record_result(result, source, detail);
+    if (!has_asked_again) {
+      has_asked_again = true;
+      bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test");
+    }
+  };
+  const size_t results_before = bench.results.size();
+  bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test");
+  run_until_result(bench, results_before);
+  run_until_result(bench, results_before + 1);
+  CHECK_EQUAL(bench.results.size(), results_before + 2);
+  CHECK_TEXT(bench.result(results_before), "F000=1 confirmed: already set");
+  CHECK_TEXT(bench.result(results_before + 1), "F000=1 confirmed: already set");
+  CHECK_EQUAL(bench.stove.commands_taken_count, 2u);
+}
+
+TEST(a_start_already_set_leaves_the_rate_limit_of_a_later_start_of_its_code) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  const uint32_t start_rate_limit_ms = bench.stove.start_rate_limit_ms;
+  const size_t results_before = bench.results.size();
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
+  // No limit while the second start is asked for: both are on the bus at once
+  bench.stove.start_rate_limit_ms = 0;
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms + 1, "test"));
+  bench.stove.start_rate_limit_ms = start_rate_limit_ms;
+  run_until_result(bench, results_before);
+  CHECK_EQUAL(bench.results.size(), results_before + 1);
+  CHECK_TEXT(bench.result(results_before), "F000=1 confirmed: already set");
+  CHECK(!bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent: repeated too soon");
+  run_until_result(bench, results_before + 2);
+  CHECK_EQUAL(bench.results.size(), results_before + 3);
+  CHECK_TEXT(bench.last_result(), "F000=1 confirmed: already set");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed: already set");
 }
 
 TEST(the_rate_limit_holds_across_the_millisecond_wrap) {
@@ -3233,6 +3300,59 @@ TEST(a_stove_start_dropped_before_it_was_sent_holds_no_motor_run) {
   CHECK_TEXT(send(bench, codes::PELLET_LOADING, 1.0f), "D100=1 confirmed");
 }
 
+TEST(a_stove_start_whose_read_was_answered_is_not_written_once_it_is_older_than_its_age_limit) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t results_before = bench.results.size();
+  const size_t sent_before = bench.sent.size();
+  const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
+  const uint32_t start_asked_ms = bench.now_ms;
+  CHECK(bench.stove.send_start(start_asked_ms, "switch Stove"));
+  for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && !bench.has_sent(POWER_READ_HEX, sent_before); steps++) {
+    bench.step();
+  }
+  CHECK(bench.has_sent(POWER_READ_HEX, sent_before));
+  // The loop that takes the read's answer queues the write of F000
+  bench.step();
+  CHECK(bench.is_answered.back());
+  CHECK_EQUAL(bench.results.size(), results_before);
+  const uint32_t since_asked_ms = bench.now_ms - start_asked_ms;
+  CHECK(since_asked_ms < bench.bus.command_max_age_ms);
+  // One late loop lands just past command_max_age_ms counted from the request
+  bench.step(bench.bus.command_max_age_ms + 1 - since_asked_ms);
+  run_until_result(bench, results_before);
+  CHECK_EQUAL(bench.results.size(), results_before + 1);
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent in time");
+  bench.run(1500);
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
+  CHECK(!bench.stove.is_on(codes::STOVE_POWER));
+}
+
+TEST(a_stove_start_the_bus_did_not_take_holds_no_motor_run_asked_for_from_its_result) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+    bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
+  }
+  const auto record_result = bench.stove.on_command_result;
+  bool has_asked = false;
+  bench.stove.on_command_result = [&](const std::string &result, const std::string &source,
+                                      const std::string &detail) {
+    record_result(result, source, detail);
+    if (!has_asked) {
+      has_asked = true;
+      bench.stove.send_command(codes::PELLET_LOADING, 1.0f, bench.now_ms, "test");
+    }
+  };
+  const size_t results_before = bench.results.size();
+  CHECK(!bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
+  CHECK_EQUAL(bench.results.size(), results_before + 2);
+  CHECK_TEXT(bench.result(results_before), "F000=1 not sent: too many commands waiting");
+  CHECK_TEXT(bench.result(results_before + 1), "D100=1 not sent: too many commands waiting");
+  bench.run(3000);
+}
+
 TEST(a_stove_start_already_set_holds_no_motor_run_once_the_stove_is_turned_off) {
   SimulatedBench bench;
   start_turned_on_with_the_state_off(bench);
@@ -4421,9 +4541,9 @@ struct OnTimeLoopBench {
   // The time of the held loop; 0 before it, or when the clock was not valid then.
   uint32_t held_loop_at = 0;
   // The time of every loop with a valid clock, and of the last one that found the stove burning (0 before one).
-  std::vector<uint32_t> loop_at;
+  std::vector<uint32_t> loop_times;
   uint32_t last_burning_loop_at = 0;
-  int changes = 0;
+  int change_count = 0;
   bool is_clock_valid = true;
 
   explicit OnTimeLoopBench(const char *round, uint32_t start_offset_ms = 0) {
@@ -4445,8 +4565,8 @@ struct OnTimeLoopBench {
 
   // True while the stove answers and its state reads burning, read from the stove itself.
   bool reads_burning() const {
-    return bench.stove.has_value_if_connected(codes::STATE, bench.now_ms) &&
-           is_burning_state(static_cast<int>(bench.stove.get_number(codes::STATE)));
+    int state = 0;
+    return read_known_state(bench.stove, bench.now_ms, state) && is_burning_state(state);
   }
 
   // One bus loop, then the on time loop when it is due.
@@ -4463,9 +4583,9 @@ struct OnTimeLoopBench {
       has_held_loop = true;
       held_loop_at = timestamp();
     }
-    changes += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
+    change_count += update_on_time(on_time, bench.stove, bench.now_ms, timestamp()) ? 1 : 0;
     if (is_clock_valid) {
-      loop_at.push_back(timestamp());
+      loop_times.push_back(timestamp());
     }
     if (is_clock_valid && reads_burning()) {
       last_burning_loop_at = timestamp();
@@ -4487,8 +4607,8 @@ struct OnTimeLoopBench {
 
   // Runs until one more loop with a valid clock ran.
   void run_to_the_next_loop() {
-    const size_t loops_before = loop_at.size();
-    while (loop_at.size() == loops_before) {
+    const size_t loops_before = loop_times.size();
+    while (loop_times.size() == loops_before) {
       step();
     }
   }
@@ -4506,7 +4626,7 @@ TEST(the_on_time_at_the_hub_loop_period_records_each_change_once_also_after_a_he
   loop_bench.run_until(2000);
   set_stove_state(loop_bench.bench, stove_profile().state_on);
   loop_bench.run_until(10000);
-  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK_EQUAL(loop_bench.change_count, 1);
   CHECK(loop_bench.on_time.is_running());
   // The held loop is the first to see the stove burn: the run starts at its time
   CHECK_EQUAL(loop_bench.on_time.started_at, loop_bench.held_loop_at);
@@ -4527,7 +4647,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_a_lost_link) {
     loop_bench.bench.wire.is_silent = false;
     loop_bench.run_until(75000);
     CHECK(loop_bench.bench.bus.is_connected(loop_bench.bench.now_ms));
-    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK_EQUAL(loop_bench.change_count, 2);
     CHECK(!loop_bench.on_time.is_running());
     CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
     CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(silent_at));
@@ -4543,7 +4663,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_also_after_a_held_loop) {
     set_stove_state(loop_bench.bench, stove_profile().state_off);
     loop_bench.run_until(15000);
     CHECK(loop_bench.held_loop_at != 0);
-    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK_EQUAL(loop_bench.change_count, 2);
     CHECK(!loop_bench.on_time.is_running());
     // The held loop is the first to read the stove off: the run ends at the loop before it
     CHECK(loop_bench.on_time.ended_at < loop_bench.held_loop_at);
@@ -4556,10 +4676,10 @@ TEST(the_on_time_after_a_restart_ends_once_at_the_first_read_with_no_burning_rea
   // A run loaded from flash, nothing of it in RAM
   loop_bench.on_time.started_at = BENCH_CLOCK_START - 3600;
   loop_bench.run_until(4500);
-  CHECK_EQUAL(loop_bench.loop_at.size(), 5u);
-  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK_EQUAL(loop_bench.loop_times.size(), 5u);
+  CHECK_EQUAL(loop_bench.change_count, 1);
   CHECK(!loop_bench.on_time.is_running());
-  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_at.front());
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_times.front());
 }
 
 TEST(the_on_time_after_a_restart_ends_at_the_first_read_with_no_burning_read_once_the_clock_is_valid) {
@@ -4570,14 +4690,14 @@ TEST(the_on_time_after_a_restart_ends_at_the_first_read_with_no_burning_read_onc
   loop_bench.run_until(3000);
   set_stove_state(loop_bench.bench, stove_profile().state_off);
   loop_bench.run_until(10000);
-  CHECK_EQUAL(loop_bench.changes, 0);
+  CHECK_EQUAL(loop_bench.change_count, 0);
   CHECK(loop_bench.on_time.is_running());
   loop_bench.is_clock_valid = true;
   loop_bench.run_until(15000);
-  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK_EQUAL(loop_bench.change_count, 1);
   CHECK(!loop_bench.on_time.is_running());
   CHECK_EQUAL(loop_bench.last_burning_loop_at, 0u);
-  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_at.front());
+  CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.loop_times.front());
 }
 
 TEST(the_on_time_after_a_restart_ends_at_the_last_burning_read_since_it) {
@@ -4586,11 +4706,11 @@ TEST(the_on_time_after_a_restart_ends_at_the_last_burning_read_since_it) {
   loop_bench.run_until(3000);
   set_stove_state(loop_bench.bench, stove_profile().state_off);
   loop_bench.run_until(8000);
-  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK_EQUAL(loop_bench.change_count, 1);
   CHECK(!loop_bench.on_time.is_running());
   CHECK(loop_bench.last_burning_loop_at != 0);
   CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
-  CHECK(loop_bench.on_time.ended_at < loop_bench.loop_at.back());
+  CHECK(loop_bench.on_time.ended_at < loop_bench.loop_times.back());
 }
 
 TEST(a_run_read_burning_by_one_loop_only_ends_at_its_start) {
@@ -4603,7 +4723,7 @@ TEST(a_run_read_burning_by_one_loop_only_ends_at_its_start) {
       loop_bench.run_until(8000);
       CHECK(!loop_bench.on_time.is_running());
     }
-    const int changes_before = loop_bench.changes;
+    const int change_count_before = loop_bench.change_count;
     set_stove_state(loop_bench.bench, stove_profile().state_on);
     while (!loop_bench.reads_burning()) {
       loop_bench.step();
@@ -4615,7 +4735,7 @@ TEST(a_run_read_burning_by_one_loop_only_ends_at_its_start) {
     loop_bench.hold_from_ms = loop_bench.elapsed_ms();
     loop_bench.run_to_the_next_loop();
     CHECK(!loop_bench.on_time.is_running());
-    CHECK_EQUAL(loop_bench.changes, changes_before + 2);
+    CHECK_EQUAL(loop_bench.change_count, change_count_before + 2);
     CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.on_time.started_at);
   }
 }
@@ -4638,7 +4758,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_the_readings_block_went_sta
     loop_bench.bench.wire.silent_function = 0;
     loop_bench.run_until(30000);
     CHECK(is_link_always_up);
-    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK_EQUAL(loop_bench.change_count, 2);
     CHECK(!loop_bench.on_time.is_running());
     CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
     CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(silent_at));
@@ -4655,7 +4775,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_a_state_the_profile_does_no
   const uint32_t off_at = loop_bench.timestamp();
   set_stove_state(loop_bench.bench, stove_profile().state_off);
   loop_bench.run_until(25000);
-  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK_EQUAL(loop_bench.change_count, 2);
   CHECK(!loop_bench.on_time.is_running());
   CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
   CHECK(loop_bench.on_time.ended_at <= unnamed_at + POLL_ROUND_WAIT_MS / 1000 + 1);
@@ -4679,7 +4799,7 @@ TEST(the_on_time_goes_on_through_a_state_the_profile_does_not_name) {
   set_stove_state(loop_bench.bench, stove_profile().state_on);
   loop_bench.run_until(25000);
   CHECK(unnamed_reads > 0);
-  CHECK_EQUAL(loop_bench.changes, 1);
+  CHECK_EQUAL(loop_bench.change_count, 1);
   CHECK(loop_bench.on_time.is_running());
   CHECK_EQUAL(loop_bench.on_time.started_at, started_at);
   CHECK(loop_bench.reads_burning());
@@ -4705,7 +4825,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_when_the_stove_reads_failure) {
     }
     CHECK(reads_past_the_last_burning_read > 0);
     CHECK(loop_bench.held_loop_at != 0);
-    CHECK_EQUAL(loop_bench.changes, 2);
+    CHECK_EQUAL(loop_bench.change_count, 2);
     CHECK(!loop_bench.on_time.is_running());
     CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
     CHECK(loop_bench.on_time.ended_at < loop_bench.held_loop_at);
@@ -4729,7 +4849,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid_the
   loop_bench.is_clock_valid = true;
   const uint32_t clock_back_at = loop_bench.timestamp();
   loop_bench.run_until(30000);
-  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK_EQUAL(loop_bench.change_count, 2);
   CHECK(!loop_bench.on_time.is_running());
   CHECK_EQUAL(loop_bench.on_time.ended_at, loop_bench.last_burning_loop_at);
   CHECK(loop_bench.on_time.ended_at <= loop_bench.latest_end_after(gap_at));
@@ -4748,7 +4868,7 @@ TEST(the_on_time_ends_at_the_last_burning_read_after_the_clock_was_not_valid_the
     }
   }
   CHECK(burning_reads_with_no_clock > 0);
-  CHECK_EQUAL(loop_bench.changes, 2);
+  CHECK_EQUAL(loop_bench.change_count, 2);
   CHECK(!loop_bench.on_time.is_running());
   CHECK_EQUAL(loop_bench.on_time.started_at, ended.started_at);
   CHECK_EQUAL(loop_bench.on_time.ended_at, ended.ended_at);
@@ -4819,7 +4939,7 @@ TEST(the_entities_refresh_for_new_values_at_most_once_per_interval) {
   CHECK(!refresh.is_due(2, 0, 9000));
 }
 
-// The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held run comes.
+// The hub's refresh loop period, the interval it hands EntityRefresh, and how late its one held loop comes.
 constexpr uint32_t REFRESH_LOOP_INTERVAL_MS = 20;
 constexpr uint32_t REFRESH_INTERVAL_MS = 1000;
 constexpr uint32_t REFRESH_LOOP_HELD_MS = 700;
@@ -4833,12 +4953,12 @@ TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
     uint32_t now_ms = 5000 + offset_ms;
     uint32_t command_result_count = 0;
     std::vector<uint32_t> refreshed_ms;
-    uint32_t held_run_ms = 0;
-    for (int run = 0; run < 300; run++) {
-      const bool is_held_run = run == 100;
-      now_ms += REFRESH_LOOP_INTERVAL_MS + (is_held_run ? REFRESH_LOOP_HELD_MS : 0);
-      if (is_held_run) {
-        held_run_ms = now_ms;
+    uint32_t held_loop_ms = 0;
+    for (int loop = 0; loop < 300; loop++) {
+      const bool is_held_loop = loop == 100;
+      now_ms += REFRESH_LOOP_INTERVAL_MS + (is_held_loop ? REFRESH_LOOP_HELD_MS : 0);
+      if (is_held_loop) {
+        held_loop_ms = now_ms;
         // A command ended while the loop was held
         command_result_count++;
       }
@@ -4846,13 +4966,13 @@ TEST(the_entities_refresh_at_the_hub_loop_period_also_with_one_loop_held_late) {
         refreshed_ms.push_back(now_ms);
       }
     }
-    // The held run refreshes for the command result it finds
-    CHECK(std::find(refreshed_ms.begin(), refreshed_ms.end(), held_run_ms) != refreshed_ms.end());
+    // The held loop refreshes for the command result it finds
+    CHECK(std::find(refreshed_ms.begin(), refreshed_ms.end(), held_loop_ms) != refreshed_ms.end());
     for (size_t index = 1; index < refreshed_ms.size(); index++) {
       const uint32_t gap_ms = refreshed_ms[index] - refreshed_ms[index - 1];
-      const bool is_command_refresh = refreshed_ms[index] == held_run_ms;
-      const bool spans_the_hold = refreshed_ms[index - 1] < held_run_ms && refreshed_ms[index] >= held_run_ms;
-      // New values alone refresh once per interval, at the first run after it
+      const bool is_command_refresh = refreshed_ms[index] == held_loop_ms;
+      const bool spans_the_hold = refreshed_ms[index - 1] < held_loop_ms && refreshed_ms[index] >= held_loop_ms;
+      // New values alone refresh once per interval, at the first loop after it
       CHECK(is_command_refresh || gap_ms >= REFRESH_INTERVAL_MS);
       CHECK(spans_the_hold || gap_ms < REFRESH_INTERVAL_MS + REFRESH_LOOP_INTERVAL_MS);
     }
