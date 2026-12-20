@@ -96,7 +96,8 @@ void StoveClimate::control(const esphome::climate::ClimateCall &call) {
     change.custom_preset = std::string(call.get_custom_preset().c_str(), call.get_custom_preset().size());
   }
   send_climate_change(stove(), change, this->hub_->get_highest_power_level(),
-                      this->hub_->get_room_fan_automatic_level(), esphome::millis(), CLIMATE_SOURCE);
+                      this->hub_->get_room_fan_automatic_level(), this->target_temperature_min_,
+                      this->target_temperature_max_, esphome::millis(), CLIMATE_SOURCE);
 }
 
 }  // namespace ceza_modbus

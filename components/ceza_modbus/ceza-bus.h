@@ -591,8 +591,9 @@ class Bus {
 
   // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
   void drop_expired_writes(uint32_t now_ms) {
+    // A write asked for after now_ms, by a handler this loop called, has not waited
     while (!urgent_.empty() && urgent_.front().is_command &&
-           now_ms - urgent_.front().command_ms > command_max_age_ms) {
+           static_cast<int32_t>(now_ms - urgent_.front().command_ms) > static_cast<int32_t>(command_max_age_ms)) {
       Request expired = std::move(urgent_.front());
       urgent_.pop_front();
       if (expired.on_dropped) {

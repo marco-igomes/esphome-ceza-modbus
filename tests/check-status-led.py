@@ -9,7 +9,7 @@
   - device_script_show_when_connected turns the LED off, only while Wi-Fi is up, the 30 s of blue are over and the
     stove answers
   - the 30 s of blue restart on each connect and end at their delay
-  - "Stove connected" is the example's stove_connected entry, with the id the scripts read
+  - "Stove connected" is the example's stove_connected entry, with its id; the scripts call ceza_modbus::is_connected()
   - every effect the file starts is "none" or an effect of the LED: ESPHome only logs a name it does not find
   - each rule's lines are their whole block, under their top-level key, and no other line but the LED's id names
     the LED or a script of the rules

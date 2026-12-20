@@ -67,14 +67,22 @@ struct ClimateChange {
 };
 
 // Sends the commands of one thermostat change in this order: off, target, heat, fan, preset. The target goes
-// before the start, so the stove starts at the new target.
+// before the start, so the stove starts at the new target. A target outside the given range is not sent.
 inline void send_climate_change(Stove &stove, const ClimateChange &change, int highest_power_level,
-                                int room_fan_automatic_level, uint32_t now_ms, const std::string &source) {
+                                int room_fan_automatic_level, float target_temperature_min,
+                                float target_temperature_max, uint32_t now_ms, const std::string &source) {
   if (change.is_off) {
     stove.send_command(codes::STOVE_POWER, 0.0f, now_ms, source);
   }
   if (change.target_temperature.has_value()) {
-    stove.send_command(codes::TARGET_TEMPERATURE, *change.target_temperature, now_ms, source);
+    const float target_temperature = *change.target_temperature;
+    const bool is_in_range =
+        target_temperature >= target_temperature_min && target_temperature <= target_temperature_max;
+    if (is_in_range) {
+      stove.send_command(codes::TARGET_TEMPERATURE, target_temperature, now_ms, source);
+    } else {
+      stove.report_not_sent(codes::TARGET_TEMPERATURE, target_temperature, CommandResult::INVALID_VALUE, source);
+    }
   }
   if (change.is_heat) {
     stove.send_start(now_ms, source);

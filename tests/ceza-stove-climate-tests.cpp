@@ -18,6 +18,8 @@ using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 // The options the tests use unless they name others
 constexpr int HIGHEST_POWER_LEVEL = 5;
 constexpr int ROOM_FAN_AUTOMATIC_LEVEL = 6;
+constexpr float TARGET_TEMPERATURE_MIN = 5.0f;
+constexpr float TARGET_TEMPERATURE_MAX = 40.0f;
 
 TEST(a_power_preset_reads_its_level) {
   CHECK_EQUAL(preset_to_power_level("PL1", HIGHEST_POWER_LEVEL), 1);
@@ -92,8 +94,11 @@ constexpr uint32_t RUN_AFTER_A_CHANGE_MS = 3000;
 // Sends one thermostat change and runs until every command of it ended.
 static void send_change(SimulatedBench &bench, const ClimateChange &change,
                         int highest_power_level = HIGHEST_POWER_LEVEL,
-                        int room_fan_automatic_level = ROOM_FAN_AUTOMATIC_LEVEL) {
-  send_climate_change(bench.stove, change, highest_power_level, room_fan_automatic_level, bench.now_ms, "thermostat");
+                        int room_fan_automatic_level = ROOM_FAN_AUTOMATIC_LEVEL,
+                        float target_temperature_min = TARGET_TEMPERATURE_MIN,
+                        float target_temperature_max = TARGET_TEMPERATURE_MAX) {
+  send_climate_change(bench.stove, change, highest_power_level, room_fan_automatic_level, target_temperature_min,
+                      target_temperature_max, bench.now_ms, "thermostat");
   bench.run(RUN_AFTER_A_CHANGE_MS);
 }
 
@@ -182,7 +187,9 @@ TEST(a_preset_outside_the_stove_limits_sends_no_manual_mode) {
   bench.run_until_ready();
   ClimateChange change;
   change.custom_preset = "PL6";
-  send_change(bench, change, 6);
+  // A thermostat that lists one power level above the stove's highest
+  const int highest_power_level = HIGHEST_POWER_LEVEL + 1;
+  send_change(bench, change, highest_power_level);
   CHECK_TEXT(bench.last_result(), "E600=6 not sent: outside the stove's limits");
   CHECK_EQUAL(first_write_to(bench, MODE_REGISTER), bench.sent.size());
 }
@@ -532,6 +539,56 @@ TEST(a_preset_one_past_the_highest_power_level_given_sends_nothing) {
   CHECK_EQUAL(bench.wire.holding[MODE_REGISTER] & MODE_MASK, MODE_MASK);
 }
 
+// A target range unlike the defaults, inside the stand-in stove's limits (E001 5 to 40)
+constexpr float OTHER_TARGET_TEMPERATURE_MIN = 10.0f;
+constexpr float OTHER_TARGET_TEMPERATURE_MAX = 30.0f;
+
+// Sends a target with the other target range and runs until every command of it ended.
+static void send_target_in_other_range(SimulatedBench &bench, float target_temperature) {
+  ClimateChange change;
+  change.target_temperature = target_temperature;
+  send_change(bench, change, HIGHEST_POWER_LEVEL, ROOM_FAN_AUTOMATIC_LEVEL, OTHER_TARGET_TEMPERATURE_MIN,
+              OTHER_TARGET_TEMPERATURE_MAX);
+}
+
+TEST(a_target_below_the_target_temperature_min_given_sends_nothing) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.run_until_ready();
+  const uint16_t target_before = bench.wire.holding[TARGET_REGISTER];
+  send_target_in_other_range(bench, OTHER_TARGET_TEMPERATURE_MIN - 1.0f);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E001=9 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
+  CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], target_before);
+}
+
+TEST(a_target_above_the_target_temperature_max_given_sends_nothing) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.run_until_ready();
+  const uint16_t target_before = bench.wire.holding[TARGET_REGISTER];
+  send_target_in_other_range(bench, OTHER_TARGET_TEMPERATURE_MAX + 1.0f);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E001=31 not sent: not a valid value");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
+  CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], target_before);
+}
+
+TEST(a_target_at_the_target_temperature_min_or_max_given_is_written) {
+  SimulatedBench bench;
+  load(bench, "poll-round-off.txt");
+  bench.run_until_ready();
+  send_target_in_other_range(bench, OTHER_TARGET_TEMPERATURE_MIN);
+  CHECK_EQUAL(bench.results.size(), 1u);
+  CHECK_TEXT(bench.result(0), "E001=10 confirmed");
+  CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], 10);
+  send_target_in_other_range(bench, OTHER_TARGET_TEMPERATURE_MAX);
+  CHECK_EQUAL(bench.results.size(), 2u);
+  CHECK_TEXT(bench.result(1), "E001=30 confirmed");
+  CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], 30);
+}
+
 // WHAT THE THERMOSTAT SHOWS
 
 // The input register of D508 (scale 2)
@@ -817,8 +874,8 @@ TEST(a_start_asked_where_the_alarm_read_is_oldest_after_one_thermostat_change_is
           change.target_temperature = 25.0f;
           change.custom_fan_mode = "3";
           change.custom_preset = "PL3";
-          send_climate_change(bench.stove, change, HIGHEST_POWER_LEVEL, ROOM_FAN_AUTOMATIC_LEVEL, bench.now_ms,
-                              "thermostat");
+          send_climate_change(bench.stove, change, HIGHEST_POWER_LEVEL, ROOM_FAN_AUTOMATIC_LEVEL,
+                              TARGET_TEMPERATURE_MIN, TARGET_TEMPERATURE_MAX, bench.now_ms, "thermostat");
           CHECK_EQUAL(bench.taken_lines.size(), 4u);
         }));
   }
