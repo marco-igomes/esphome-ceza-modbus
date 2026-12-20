@@ -5,7 +5,7 @@
 [![ESPHome 2026.11.3 or newer](https://img.shields.io/badge/ESPHome-2026.11.3%2B-000000?logo=esphome)](https://esphome.io/)
 [![ESP32, ESP-IDF](https://img.shields.io/badge/board-ESP32%2C%20ESP--IDF-3a72b0)](docs/wiring.md)
 [![Local only, no cloud](https://img.shields.io/badge/cloud-none-3a72b0)](docs/safety.md)
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-lightgrey)](LICENSE)
 
 This is ESPHome firmware for pellet appliances that have a Ceza controller. That means pellet stoves, fireplace
 inserts and hydro (water) stoves. In this project, "stove" stands for any of them.
@@ -192,10 +192,12 @@ you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 
 ## Licence
 
-This project uses the [CC BY-NC-SA 4.0](LICENSE) licence. You may use it, change it and share it. You must give
-credit, and you must share it under the same licence. You may not use it for commercial purposes.
+This whole repository, the code, the register table, the documentation and the images, is under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). You may use it, change it and share it, but not for commercial
+purposes.
 
-- **Credit.** Give the name in `LICENSE` and a link to this repository.
+- **Credit.** Whoever shares it, changed or not, must pass on the licence terms and the `Required Notice:` line at
+  the top of `LICENSE`.
 - **Commercial use.** This means use in a product or a service, free or paid. It includes the register table. It
   needs written permission, so ask first.
 - **Contributions.** They are welcome. When you contribute, your contribution falls under this licence. The
