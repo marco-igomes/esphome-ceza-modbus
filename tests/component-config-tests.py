@@ -1,5 +1,7 @@
 """Tests of the component's config with ESPHome itself: the two choices controller_family and stove_type, the
 hub's options and UART, the thermostat's lists, and the keys and the framework refused at validate.
+Also: a kind with a limit missing, a missing default table, a build with sensors only, the bare hub's defaults,
+the entities' update intervals, the thermostat with no name, and a board with no Wi-Fi.
 
 Run with `make config-tests ESPHOME=<esphome>`; `COMPILE=1` also compiles the build with the second table. It
 copies the component and examples/esp32-devkit.yaml into <BUILD>/config-tests/ (`--work`), then does in a copy
@@ -27,7 +29,7 @@ COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 EXAMPLE = REPOSITORY / "examples" / "esp32-devkit.yaml"
 TEST_TABLE = TESTS / "fixtures" / "ceza-made-up-registers.h"
 SWITCH_FILE = COMPONENT / "switch" / "__init__.py"
-DEFAULT_WORK = TESTS / "build" / "config-tests"
+DEFAULT_WORK_FOLDER = TESTS / "build" / "config-tests"
 
 SHIPPED_TABLE = "ceza-ph2-registers.h"
 MADE_UP_FAMILY = "made-up"
@@ -40,9 +42,11 @@ MADE_UP_LIMITS = {"highest_power_level": 3, "room_fan_automatic_level": 4, "targ
 WRONG_VALUE = "nope"
 CASE_SWITCH_NAME = "Case switch"
 # The id of the example's stove UART
-UART_ID = "device_uart_stove"
+STOVE_UART_ID = "device_uart_stove"
 # The names of the thermostat's fan mode and preset lists in the generated code
 CLIMATE_LISTS = ("climate_custom_fan_modes", "climate_custom_presets")
+# An update interval the generated code sets on one of the component's entities: its class and the ms
+ENTITY_UPDATE_INTERVAL = re.compile(r"\bceza_modbus_(\w+?)_id\w*->set_update_interval\((\d+)\);")
 
 
 class CannotRun(Exception):
@@ -86,6 +90,12 @@ def setup_copy(work: Path, name: str, add_test_table: bool, stove_types: dict[st
     if without_limits.count("\n") != text.count("\n") - len(LIMITS):
         raise CannotRun(f"{EXAMPLE.name} does not write each of the seven limits once")
     (examples / "example-without-limits.yaml").write_text(without_limits, encoding="utf-8")
+    climate_start = "\nclimate:\n  - platform: ceza_modbus\n"
+    if text.count(climate_start + "    name: None") != 1:
+        raise CannotRun(f"{EXAMPLE.name} does not write the thermostat's name: None once")
+    name_start = text.find(climate_start) + len(climate_start)
+    unnamed_climate = text[:name_start] + text[text.find("\n", name_start) + 1:]
+    (examples / "example-unnamed-climate.yaml").write_text(unnamed_climate, encoding="utf-8")
     sensors_end = text.find("\nbinary_sensor:\n")
     sensors_only = text[:sensors_end + 1]
     if sensors_end < 0 or "\ntext_sensor:\n" in sensors_only or "\nclimate:\n" in sensors_only:
@@ -165,12 +175,17 @@ class Run:
             is_refused = is_refused and output.count(text) == 1 and "is a required option" not in output
         self.check(case, is_refused, f"exit {code}; {[line for line in output.splitlines() if 'ERROR' in line][:2]}")
 
+    def generate(self, path: Path) -> tuple[int, Path]:
+        """Runs `compile --only-generate` on `path`: its exit code and the generated src folder."""
+        code, _ = self.esphome_run("compile", "--only-generate", str(path))
+        return code, path.parent / ".esphome" / "build" / path.stem / "src"
+
     def check_generated(self, case: str, path: Path, table_file: str):
         """The generated build holds `table_file` and no other table file, and its defines.h names it."""
-        code, output = self.esphome_run("compile", "--only-generate", str(path))
-        source = path.parent / ".esphome" / "build" / path.stem / "src" / "esphome"
-        tables = sorted(file.name for file in (source / "components" / "ceza_modbus").glob("ceza-*-registers.h"))
-        defines = (source / "core" / "defines.h")
+        code, source = self.generate(path)
+        tables = sorted(file.name for file in (source / "esphome" / "components" / "ceza_modbus")
+                        .glob("ceza-*-registers.h"))
+        defines = (source / "esphome" / "core" / "defines.h")
         define_line = f'#define CEZA_TABLE_HEADER "{table_file}"'
         has_define = defines.exists() and define_line in defines.read_text(encoding="utf-8")
         self.check(case, code == 0 and tables == [table_file] and has_define,
@@ -178,16 +193,29 @@ class Run:
 
     def check_builds_the_included_components(self, case: str, path: Path):
         """The generated build holds every ESPHome component the folder's own files include."""
-        code, output = self.esphome_run("compile", "--only-generate", str(path))
-        source = path.parent / ".esphome" / "build" / path.stem / "src" / "esphome" / "components"
-        missing = [name for name in included_components() if not (source / name).is_dir()]
+        code, source = self.generate(path)
+        missing = [name for name in included_components() if not (source / "esphome" / "components" / name).is_dir()]
         self.check(case, code == 0 and not missing, f"exit {code}; missing {missing}")
+
+    def generated_main(self, path: Path) -> tuple[int, str]:
+        """Runs `compile --only-generate` on `path`: its exit code and the text of main.cpp, empty when missing."""
+        code, source = self.generate(path)
+        main = source / "main.cpp"
+        return code, main.read_text(encoding="utf-8") if main.exists() else ""
+
+    def check_update_intervals(self, case: str, path: Path, intervals_ms: dict[str, int]):
+        """Each of the component's entity classes in the generated build updates at its interval of
+        `intervals_ms`."""
+        code, text = self.generated_main(path)
+        got = {}
+        for entity_class, interval_ms in ENTITY_UPDATE_INTERVAL.findall(text):
+            got.setdefault(entity_class, set()).add(int(interval_ms))
+        expected = {entity_class: {interval_ms} for entity_class, interval_ms in intervals_ms.items()}
+        self.check(case, code == 0 and got == expected, f"exit {code}; got {got}")
 
     def check_climate_lists(self, case: str, path: Path, fan_modes: list[str], presets: list[str]):
         """The generated thermostat offers exactly `fan_modes` and `presets`, in that order."""
-        code, output = self.esphome_run("compile", "--only-generate", str(path))
-        main = path.parent / ".esphome" / "build" / path.stem / "src" / "main.cpp"
-        text = main.read_text(encoding="utf-8") if main.exists() else ""
+        code, text = self.generated_main(path)
         lists = {name: re.search(rf"\b{name}\[\] PROGMEM = \{{([^}}]*)\}};", text) for name in CLIMATE_LISTS}
         got = {name: re.findall(r'"([^"]*)"', found.group(1)) if found else None for name, found in lists.items()}
         expected = dict(zip(CLIMATE_LISTS, (fan_modes, presets)))
@@ -320,15 +348,29 @@ def run_cases(run: Run, compile_too: bool, work: Path):
             ("room_fan_automatic_level: 11", "value must be at most 10"),
             ("service_interval_max_hours: -1", "value must be at least 0"),
             ("target_temperature_min: 40", "target_temperature_min must be below target_temperature_max"),
-            ("steps_min: 10", "steps_min must be below steps_max"))):
-        run.check_refused(f"refuses {hub_keys}", device_file(shipped, f"case-range-{index}", hub_keys), text)
+            ("target_temperature_min: 41", "target_temperature_min must be below target_temperature_max"),
+            ("steps_min: 10", "steps_min must be below steps_max"),
+            ("steps_min: 11", "steps_min must be below steps_max"))):
+        run.check_refused(f"hub refuses {hub_keys}", device_file(shipped, f"case-range-{index}", hub_keys), text)
 
     # The hub's UART
-    for index, (key, value, text) in enumerate((
+    for key, value, text in (
             ("rx_buffer_size", 512, "ceza_modbus needs rx_buffer_size of at least 1024 on its uart"),
-            ("baud_rate", 9600, "Component ceza_modbus requires baud rate 19200 for the uart referenced by uart_id"))):
-        uart = f"uart:\n  - id: !extend {UART_ID}\n    {key}: {value}\n"
-        run.check_refused(f"refuses {key}: {value}", device_file(shipped, f"case-uart-{index}", extra=uart), text)
+            ("baud_rate", 9600, "Component ceza_modbus requires baud rate 19200 for the uart referenced by uart_id"),
+            ("data_bits", 7, "Component ceza_modbus requires 8 data bits for the uart referenced by uart_id"),
+            ("parity", "EVEN", "Component ceza_modbus requires parity NONE for the uart referenced by uart_id"),
+            ("stop_bits", 2, "Component ceza_modbus requires 1 stop bits for the uart referenced by uart_id"),
+            ("tx_pin", "!remove", "Component ceza_modbus requires uart referenced by uart_id to declare a tx_pin"),
+            ("rx_pin", "!remove", "Component ceza_modbus requires uart referenced by uart_id to declare a rx_pin")):
+        uart = f"uart:\n  - id: !extend {STOVE_UART_ID}\n    {key}: {value}\n"
+        run.check_refused(f"hub refuses {key}: {value}",
+                          device_file(shipped, f"case-uart-{key.replace('_', '-')}", extra=uart), text)
+
+    # The entities' update intervals: the refreshed entities' and the counters'
+    refreshed_entity_classes = ("stoveclimate", "stovenumber", "stoveselect", "stovesensor", "stovetextsensor")
+    run.check_update_intervals("entities update every 15 s, counters every 60 s",
+                               device_file(shipped, "case-intervals"),
+                               {**dict.fromkeys(refreshed_entity_classes, 15000), "stovecountersensor": 60000})
 
     # The thermostat's fan modes and presets follow the two levels
     run.check_climate_lists("thermostat lists for the example's levels", device_file(shipped, "case-climate-lists-0"),
@@ -342,14 +384,21 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     for key in ("min_value", "max_value", "step"):
         number = (f"number:\n  - platform: ceza_modbus\n    target_temperature:\n      name: Case number\n"
                   f"      {key}: 10\n")
-        run.check_refused(f"number refuses {key}", device_file(shipped, f"case-number-{key.replace('_', '-')}",
-                                                               extra=number),
+        run.check_refused(f"number refuses {key}",
+                          device_file(shipped, f"case-number-{key.replace('_', '-')}", extra=number),
                           f"[{key}] is an invalid option for [target_temperature].")
 
-    # The thermostat with no name and no friendly_name
+    # The thermostat with no name: written as name: None, or left to the component's default
+    no_friendly_name = "esphome:\n  friendly_name: !remove\n"
     run.check_refused("no friendly_name refused",
-                      device_file(shipped, "case-no-friendly-name", extra="esphome:\n  friendly_name: !remove\n"),
+                      device_file(shipped, "case-no-friendly-name", extra=no_friendly_name),
                       "Name cannot be None when esphome->friendly_name is not set!")
+    run.check_refused("thermostat with no name line and no friendly_name refused",
+                      device_file(shipped, "case-unnamed-no-friendly-name", base="example-unnamed-climate.yaml",
+                                  extra=no_friendly_name),
+                      "Name cannot be None when esphome->friendly_name is not set!")
+    run.check_valid("thermostat with no name line valid with friendly_name",
+                    device_file(shipped, "case-unnamed-climate", base="example-unnamed-climate.yaml"), shipped_limits)
 
     # A board on Ethernet only: the hub needs Wi-Fi
     no_wifi = ("wifi: !remove\nethernet:\n  type: LAN8720\n  mdc_pin: GPIO23\n  mdio_pin: GPIO18\n"
@@ -367,7 +416,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--esphome", default="esphome")
     parser.add_argument("--compile", action="store_true")
-    parser.add_argument("--work", type=Path, default=DEFAULT_WORK)
+    parser.add_argument("--work", type=Path, default=DEFAULT_WORK_FOLDER)
     arguments = parser.parse_args()
     work = arguments.work.resolve()
     if work.exists():

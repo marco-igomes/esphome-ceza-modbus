@@ -99,13 +99,13 @@ SWITCH_CLASS_FILE = COMPONENT / "switch" / "stove-switch.cpp"
 STOVE_START = re.compile(r"\bsend_start\s*\(")
 STOVE_POWER_NAME = re.compile(r"\bcodes::STOVE_POWER\b")
 
+SWITCH_FILE = "switch/__init__.py"
+SELECT_FILE = "select/__init__.py"
 # The Python tables of the component's command entities, by file
-COMMAND_TABLES = {"number/__init__.py": "NUMBERS", "select/__init__.py": "SELECTS", "switch/__init__.py": "SWITCHES"}
+COMMAND_TABLES = {"number/__init__.py": "NUMBERS", SELECT_FILE: "SELECTS", SWITCH_FILE: "SWITCHES"}
 STOVE_POWER_CODE = "F000"
 ALARM_CODE = "D012"
-SWITCH_FILE = "switch/__init__.py"
 CLIMATE_FILE = "climate/__init__.py"
-SELECT_FILE = "select/__init__.py"
 CLIMATE_HEADER = "ceza-stove-climate.h"
 HEADER_PRESET_PREFIX = re.compile(r'\bPOWER_PRESET_PREFIX = "([^"]*)"')
 # The mode's select: its options by the code's values 0 and 1, as the select class sends them

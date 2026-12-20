@@ -35,24 +35,6 @@ STOVE_SAFETY = load_check("check-stove-safety")
 WORKFLOWS = load_check("check-workflows")
 PRIVATE_DATA = load_check("check-private-data")
 
-CHECKOUT_LINE = "      - uses: actions/checkout@0000000000000000000000000000000000000000  # v1\n"
-# Planted workflows of the workflow check: each holds one checkout that keeps the token
-PLANTED_WORKFLOW_BREAKS = {
-    "no_with": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - run: make\n",
-    "persist_credentials_true": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
-                                "          persist-credentials: true\n",
-    "in_the_next_step": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - uses: other@1\n        with:\n"
-                        "          persist-credentials: false\n",
-    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n",
-}
-# Planted workflows the workflow check must pass
-PLANTED_WORKFLOW_PASSES = {
-    "with_a_comment": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
-                      "          persist-credentials: false  # no token left behind\n",
-    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n        with:\n"
-                  "          fetch-depth: 0\n          persist-credentials: false\n",
-}
-
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
 PLANTED_PRIVATE_VALUES = {
@@ -81,7 +63,7 @@ FINDER_FILE = b"\x00\x00\x00\x01Bud1\x00\xff"
 PLANTED_MAC_ADDRESS = "board_mac: " + ":".join(["02"] * 6) + "\n"
 CHECK_STAND_IN = PRIVATE_DATA.THIS_CHECK.as_posix()
 # The sets of variables that make git work on another repository than the folder it runs in
-GIT_VARIABLE_SETS = (("GIT_DIR",), ("GIT_DIR", "GIT_WORK_TREE"), ("GIT_INDEX_FILE",))
+GIT_VARIABLE_SETS = (("GIT_DIR",), ("GIT_DIR", "GIT_WORK_TREE"), ("GIT_INDEX_FILE",), ("GIT_COMMON_DIR",))
 # A fixture line the private data check cannot read as a request and an answer
 PLANTED_FIXTURE_NOT_HEX = "request answer\n"
 # The planted table file of the private data check, then the registers the check must read from it
@@ -90,7 +72,18 @@ PLANTED_TABLE_FILE = ("constexpr BusProfile BUS_PROFILE = {\n    .board_info = {
                       "        .ssid_register_count = 10,\n    },\n"
                       "    .password_registers = {RegisterKind::INPUT_REGISTER, 0x0C3E, 3},\n};\n")
 PLANTED_BOARD_INFO_REGISTERS = (0x1A04, 0x1B20, 10)
+PLANTED_STOVE_ADDRESS = 1
 PLANTED_PASSWORD_REGISTERS = [(0x04, 0x0C3E), (0x04, 0x0C3F), (0x04, 0x0C40)]
+# Changes of the planted table file: each leaves a table file the private data check must stop at
+PLANTED_TABLE_FILE_STOPS = {
+    "ssid_register_count_in_hex": ("= 10,", "= 0x0A,"),
+    "ssid_register_count_in_binary": ("= 10,", "= 0b1010,"),
+    "ssid_register_count_as_a_sum": ("= 10,", "= 9 + 1,"),
+    "ssid_register_as_a_sum": ("= 0x1B20,", "= 0x1B20 + 1,"),
+    "ip_address_register_as_a_sum": ("= 0x1A04,", "= 0x1A04 + 1,"),
+    "no_ssid_register": ("        .ssid_register = 0x1B20,\n", ""),
+    "no_password_registers": ("    .password_registers = {RegisterKind::INPUT_REGISTER, 0x0C3E, 3},\n", ""),
+}
 
 # Planted files of the stove safety check: each breaks one rule once
 PLANTED_BREAKS = {
@@ -229,6 +222,24 @@ PLANTED_COMPONENT_PASSES = {
     "own_setter_of_a_check_option": added_at_end("ceza-modbus.cpp", "void x() { this->read_only_ = true; }\n"),
 }
 
+CHECKOUT_LINE = "      - uses: actions/checkout@0000000000000000000000000000000000000000  # v1\n"
+# Planted workflows of the workflow check: each holds one checkout that keeps the token
+PLANTED_WORKFLOW_BREAKS = {
+    "no_with": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - run: make\n",
+    "persist_credentials_true": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
+                                "          persist-credentials: true\n",
+    "in_the_next_step": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - uses: other@1\n        with:\n"
+                        "          persist-credentials: false\n",
+    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n",
+}
+# Planted workflows the workflow check must pass
+PLANTED_WORKFLOW_PASSES = {
+    "with_a_comment": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
+                      "          persist-credentials: false  # no token left behind\n",
+    "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n        with:\n"
+                  "          fetch-depth: 0\n          persist-credentials: false\n",
+}
+
 # The example with the status LED
 STATUS_LED_EXAMPLE = TESTS.parent / "examples" / "m5stack-atom-lite.yaml"
 # The example's last line: scripts and intervals added after it go at the end of the file
@@ -348,7 +359,7 @@ def new_git_repository(folder: Path) -> Path:
     return folder
 
 
-def git_folder(folder: Path, files: dict[str, str]) -> Path:
+def planted_git_repository(folder: Path, files: dict[str, str]) -> Path:
     """A new git repository with the planted ignore rules, a filled examples/secrets.yaml, a Finder file, a stand-in
     for the private data check and `files`; nothing added to git."""
     files_folder(new_git_repository(folder), {".gitignore": PLANTED_GITIGNORE, "examples/secrets.yaml": PLANTED_SECRETS,
@@ -363,10 +374,13 @@ def private_data_files(folder: Path) -> list[str]:
 
 
 def other_repository_variables(folder: Path) -> dict[str, str]:
-    """The git variables that name a second planted repository in `folder`, which holds the stand-in."""
-    git(git_folder(folder, {}), "add", CHECK_STAND_IN)
+    """The git variables that name a second planted repository in `folder`, which holds the stand-in and ignores
+    .gitignore."""
+    git(planted_git_repository(folder, {}), "add", CHECK_STAND_IN)
+    (folder / ".git" / "info").mkdir(exist_ok=True)
+    (folder / ".git" / "info" / "exclude").write_text(".gitignore\n", encoding="utf-8")
     return {"GIT_DIR": str(folder / ".git"), "GIT_WORK_TREE": str(folder),
-            "GIT_INDEX_FILE": str(folder / ".git" / "index")}
+            "GIT_INDEX_FILE": str(folder / ".git" / "index"), "GIT_COMMON_DIR": str(folder / ".git")}
 
 
 def run_private_data_check(folder: Path) -> tuple[int, list[str]]:
@@ -381,9 +395,13 @@ def run_private_data_check(folder: Path) -> tuple[int, list[str]]:
 def planted_exchange(function: int, first: int, data: bytes) -> tuple[bytes, bytes]:
     """A request of `function` for the registers of `data` from register `first`, and its answer, each with its
     checksum."""
-    head = bytes([1, function, first >> 8, first & 0xFF, 0, len(data) // 2])
-    request, answer = (head + bytes([len(data)]) + data, head) if function == 0x10 else (
-        head, bytes([1, function, len(data)]) + data)
+    head = bytes([PLANTED_STOVE_ADDRESS, function, first >> 8, first & 0xFF, 0, len(data) // 2])
+    if function == 0x10:
+        request = head + bytes([len(data)]) + data
+        answer = head
+    else:
+        request = head
+        answer = bytes([PLANTED_STOVE_ADDRESS, function, len(data)]) + data
     return request + PRIVATE_DATA.crc(request), answer + PRIVATE_DATA.crc(answer)
 
 
@@ -391,7 +409,7 @@ def fixture_line(exchange: tuple[bytes, bytes]) -> str:
     return " ".join(frame.hex() for frame in exchange) + "\n"
 
 
-def read_order(numbers: tuple[int, int, int, int]) -> bytes:
+def in_read_byte_order(numbers: tuple[int, int, int, int]) -> bytes:
     """The four numbers of an IP address as a read gives them: each register low byte first."""
     return bytes([numbers[1], numbers[0], numbers[3], numbers[2]])
 
@@ -413,71 +431,71 @@ def planted_fixtures() -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
         "wrong_checksum_of_the_request": (fixture_line((request[:-1] + bytes([request[-1] ^ 0xFF]), answer)),
                                           "a frame with an invalid checksum"),
         "ip_address_outside_the_documentation_ranges": (
-            fixture_line(planted_exchange(0x03, ip_address_register, read_order((10, 0, 0, 5)))),
+            fixture_line(planted_exchange(0x03, ip_address_register, in_read_byte_order((10, 0, 0, 5)))),
             "the board's IP address is not a documentation address"),
-        "another_wifi_name": (fixture_line(planted_exchange(0x03, ssid_register, planted_ssid)),
-                              "the Wi-Fi name is not the placeholder"),
-        "another_wifi_name_in_a_write": (fixture_line(planted_exchange(0x10, ssid_register, planted_ssid)),
-                                         "the Wi-Fi name is not the placeholder"),
-        "byte_after_the_placeholder_wifi_name": (
+        "another_ssid": (fixture_line(planted_exchange(0x03, ssid_register, planted_ssid)),
+                         "the Wi-Fi name is not the placeholder"),
+        "another_ssid_in_a_write": (fixture_line(planted_exchange(0x10, ssid_register, planted_ssid)),
+                                    "the Wi-Fi name is not the placeholder"),
+        "byte_after_the_placeholder_ssid": (
             fixture_line(planted_exchange(0x03, ssid_register, placeholder_ssid[:-1] + b"P")),
             "the Wi-Fi name is not the placeholder"),
         "password_not_zero": (fixture_line(planted_exchange(password_function, password_register, bytes([0, 1]))),
                               "the technical menu's password is not zero"),
         "not_hex": (PLANTED_FIXTURE_NOT_HEX, "not a request and an answer in hex"),
         "write_in_the_byte_order_of_a_read": (
-            fixture_line(planted_exchange(0x10, ip_address_register, read_order((192, 0, 2, 10)))),
+            fixture_line(planted_exchange(0x10, ip_address_register, in_read_byte_order((192, 0, 2, 10)))),
             "the board's IP address is not a documentation address"),
     }
     # Each exchange that holds part of the Wi-Fi name: its function, its first register and its count of registers
     parts_of_the_ssid = {
-        "part_of_the_wifi_name": (0x03, ssid_register, ssid_register_count - 1),
-        "part_of_the_wifi_name_in_a_write": (0x10, ssid_register, ssid_register_count - 1),
-        "last_register_of_the_wifi_name": (0x03, register_after_ssid - 1, 1),
-        "from_inside_the_wifi_name_past_its_end": (0x03, ssid_register + 1, ssid_register_count),
-        "from_before_the_wifi_name_into_it": (0x03, ssid_register - 1, 2),
-        "inside_the_wifi_name": (0x03, ssid_register + 1, 2),
+        "part_of_the_ssid": (0x03, ssid_register, ssid_register_count - 1),
+        "part_of_the_ssid_in_a_write": (0x10, ssid_register, ssid_register_count - 1),
+        "last_register_of_the_ssid": (0x03, register_after_ssid - 1, 1),
+        "from_inside_the_ssid_past_its_end": (0x03, ssid_register + 1, ssid_register_count),
+        "from_before_the_ssid_into_it": (0x03, ssid_register - 1, 2),
+        "inside_the_ssid": (0x03, ssid_register + 1, 2),
     }
     for name, (function, first, count) in parts_of_the_ssid.items():
         breaks[name] = (fixture_line(planted_exchange(function, first, bytes(2 * count))),
                         "part of the Wi-Fi name's registers: cannot be checked")
     for index in range(len(password_registers)):
-        registers = bytearray(2 * len(password_registers))
-        registers[2 * index + 1] = 1
+        data = bytearray(2 * len(password_registers))
+        data[2 * index + 1] = 1
         breaks[f"only_password_register_{index}_not_zero"] = (
-            fixture_line(planted_exchange(password_function, password_register, bytes(registers))),
+            fixture_line(planted_exchange(password_function, password_register, bytes(data))),
             "the technical menu's password is not zero")
     near_misses = {
         "zero_ip_address": fixture_line((request, answer)),
         "zero_password": fixture_line(planted_exchange(password_function, password_register,
                                                        bytes(2 * len(password_registers)))),
         "documentation_address_in_a_read": fixture_line(planted_exchange(0x03, ip_address_register,
-                                                                         read_order((192, 0, 2, 10)))),
+                                                                         in_read_byte_order((192, 0, 2, 10)))),
         "documentation_address_in_a_write": fixture_line(planted_exchange(0x10, ip_address_register,
                                                                           bytes((192, 0, 2, 10)))),
-        "placeholder_wifi_name": fixture_line(planted_exchange(0x03, ssid_register, placeholder_ssid)),
-        "placeholder_wifi_name_in_a_write": fixture_line(planted_exchange(0x10, ssid_register, placeholder_ssid)),
-        "empty_wifi_name": fixture_line(planted_exchange(0x03, ssid_register, bytes(ssid_bytes))),
-        "read_just_before_the_wifi_name": fixture_line(planted_exchange(0x03, ssid_register - 1, bytes([0, 1]))),
-        "read_just_after_the_wifi_name": fixture_line(planted_exchange(0x03, register_after_ssid, bytes([0, 1]))),
+        "placeholder_ssid": fixture_line(planted_exchange(0x03, ssid_register, placeholder_ssid)),
+        "placeholder_ssid_in_a_write": fixture_line(planted_exchange(0x10, ssid_register, placeholder_ssid)),
+        "empty_ssid": fixture_line(planted_exchange(0x03, ssid_register, bytes(ssid_bytes))),
+        "read_just_before_the_ssid": fixture_line(planted_exchange(0x03, ssid_register - 1, bytes([0, 1]))),
+        "read_just_after_the_ssid": fixture_line(planted_exchange(0x03, register_after_ssid, bytes([0, 1]))),
         "input_registers_at_the_ip_address": fixture_line(planted_exchange(0x04, ip_address_register,
-                                                                           read_order((10, 0, 0, 5)))),
+                                                                           in_read_byte_order((10, 0, 0, 5)))),
         "holding_register_at_the_password": fixture_line(planted_exchange(0x03, password_register, bytes([0, 1]))),
         "blank_line": "\n" + fixture_line((request, answer)),
     }
     return breaks, near_misses
 
 
-def private_data_check_with_planted_table(folder: Path):
-    """A new copy of the private data check that reads `folder`, with the planted table file as its only table file."""
+def private_data_check_with_planted_table(folder: Path, table: str = PLANTED_TABLE_FILE):
+    """A new copy of the private data check that reads `folder`, with `table` as its only table file."""
     check = load_check("check-private-data")
-    check.FOLDER = check.TABLES = files_folder(folder, {"ceza-planted-registers.h": PLANTED_TABLE_FILE})
+    check.FOLDER = check.TABLES = files_folder(folder, {"ceza-planted-registers.h": table})
     return check
 
 
-def planted_fixture_problems(folder: Path, text: str) -> list[str]:
-    """What the private data check finds in a fixture of `text` in `folder`, read with the planted table file."""
-    check = private_data_check_with_planted_table(folder)
+def planted_fixture_problems(folder: Path, text: str, table: str = PLANTED_TABLE_FILE) -> list[str]:
+    """What the private data check finds in a fixture of `text` in `folder`, read with `table` as its table file."""
+    check = private_data_check_with_planted_table(folder, table)
     return check.fixture_problems(files_folder(folder, {"poll-round.txt": text}) / "poll-round.txt")
 
 
@@ -520,12 +538,17 @@ class CheckTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        # Git gets no GIT_ variable of the caller and reads neither the user's nor the system's config
-        kept = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        environment = mock.patch.dict(os.environ, {**kept, "GIT_CONFIG_GLOBAL": os.devnull,
-                                                   "GIT_CONFIG_NOSYSTEM": "1"}, clear=True)
+        # Git gets no GIT_ variable of the caller, reads neither the user's nor the system's config, and finds no
+        # repository above the temporary folder
+        variables_without_git = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        environment = mock.patch.dict(os.environ, {**variables_without_git, **self.git_variables()}, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
+
+    def git_variables(self) -> dict[str, str]:
+        """The GIT_ variables each test starts with."""
+        return {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CEILING_DIRECTORIES": str(Path(self.temporary.name).parent)}
 
     def folder(self, name: str) -> Path:
         """A new empty folder for one planted case."""
@@ -541,7 +564,7 @@ class PrivateDataCheckTest(CheckTest):
                 folder = self.folder(file_name.replace(".", "_"))
                 planted = folder / file_name
                 planted.write_text(text, encoding="utf-8")
-                self.assertEqual(len(load_check("check-private-data").text_problems(planted, folder)),
+                self.assertEqual(len(PRIVATE_DATA.text_problems(planted, folder)),
                                  PLANTED_PRIVATE_VALUE_COUNTS.get(file_name, 1))
 
     def test_passes_each_planted_near_miss(self):
@@ -550,7 +573,7 @@ class PrivateDataCheckTest(CheckTest):
                 folder = self.folder(file_name.replace(".", "_"))
                 planted = folder / file_name
                 planted.write_text(text, encoding="utf-8")
-                self.assertEqual(load_check("check-private-data").text_problems(planted, folder), [])
+                self.assertEqual(PRIVATE_DATA.text_problems(planted, folder), [])
 
     def test_reads_a_fixture_saved_with_a_byte_order_mark(self):
         text = "\N{BYTE ORDER MARK}# A planted fixture with no exchange\n"
@@ -560,6 +583,20 @@ class PrivateDataCheckTest(CheckTest):
         check = private_data_check_with_planted_table(self.folder("table"))
         self.assertEqual(check.board_info_registers(), [PLANTED_BOARD_INFO_REGISTERS])
         self.assertEqual(check.password_registers(), PLANTED_PASSWORD_REGISTERS)
+
+    def test_stops_at_a_table_file_it_cannot_read(self):
+        breaks, _ = planted_fixtures()
+        for name, change in PLANTED_TABLE_FILE_STOPS.items():
+            with self.subTest(name):
+                table = changed_once(PLANTED_TABLE_FILE, change, "the planted table file")
+                with self.assertRaisesRegex(SystemExit, "the check cannot run"):
+                    planted_fixture_problems(self.folder(name), breaks["another_ssid"][0], table)
+
+    def test_stops_without_a_table_file(self):
+        check = load_check("check-private-data")
+        check.FOLDER = check.TABLES = self.folder("no_table")
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
+            check.board_info_registers()
 
     def test_finds_each_planted_fixture_break(self):
         breaks, _ = planted_fixtures()
@@ -573,45 +610,56 @@ class PrivateDataCheckTest(CheckTest):
             with self.subTest(name):
                 self.assertEqual(planted_fixture_problems(self.folder(name), line), [])
 
+    def test_reads_every_line_of_a_fixture(self):
+        breaks, near_misses = planted_fixtures()
+        text = ("# A planted fixture\n\n" + near_misses["zero_ip_address"] + breaks["another_ssid"][0]
+                + breaks["not_hex"][0] + breaks["password_not_zero"][0])
+        self.assertEqual(planted_fixture_problems(self.folder("lines"), text),
+                         [f"poll-round.txt:4: {breaks['another_ssid'][1]}", f"poll-round.txt:5: {breaks['not_hex'][1]}",
+                          f"poll-round.txt:6: {breaks['password_not_zero'][1]}"])
+
 
 @unittest.skipIf(shutil.which("git") is None, "no git: the private data check reads every file")
-class PrivateDataGitListTest(CheckTest):
+class PrivateDataPublishedFilesCheckTest(CheckTest):
     def test_leaves_out_the_files_git_ignores(self):
-        folder = git_folder(self.folder("ignored"), {"examples/device.yaml": "password: !secret wifi_password\n"})
+        folder = planted_git_repository(self.folder("ignored"), {"examples/device.yaml": "password: !secret wifi_password\n"})
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/device.yaml", CHECK_STAND_IN])
 
     def test_passes_a_folder_with_no_private_value(self):
-        folder = git_folder(self.folder("clean"), {"examples/device.yaml": "password: !secret wifi_password\n"})
+        folder = planted_git_repository(self.folder("clean"), {"examples/device.yaml": "password: !secret wifi_password\n"})
         self.assertEqual(run_private_data_check(folder), (0, ["3 files checked: no private-looking value"]))
 
     def test_finds_a_value_in_a_file_git_does_not_hold_yet(self):
-        folder = git_folder(self.folder("not_added"), {"examples/device.yaml": PLANTED_MAC_ADDRESS})
+        folder = planted_git_repository(self.folder("not_added"), {"examples/device.yaml": PLANTED_MAC_ADDRESS})
         self.assertEqual(run_private_data_check(folder),
                          (1, ["examples/device.yaml:1: a MAC address", "3 files checked: 1 to fix"]))
 
     def test_finds_a_value_in_an_ignored_file_added_to_git(self):
-        folder = git_folder(self.folder("added_anyway"), {})
+        folder = planted_git_repository(self.folder("added_anyway"), {})
         git(folder, "add", "--force", "examples/secrets.yaml")
         self.assertEqual(run_private_data_check(folder),
                          (1, ["examples/secrets.yaml:1: wifi_password is written out, not a !secret",
                               "3 files checked: 1 to fix"]))
 
     def test_finds_a_fixture_line_that_is_not_hex(self):
-        folder = git_folder(self.folder("fixture"), {"tests/fixtures/planted.txt": PLANTED_FIXTURE_NOT_HEX})
+        folder = planted_git_repository(self.folder("fixture"), {"tests/fixtures/planted.txt": PLANTED_FIXTURE_NOT_HEX})
         self.assertEqual(run_private_data_check(folder),
                          (1, ["tests/fixtures/planted.txt:1: not a request and an answer in hex",
                               "3 files checked: 1 to fix"]))
 
     def test_leaves_out_a_file_git_holds_that_is_gone_from_the_folder(self):
-        folder = git_folder(self.folder("moved"), {"examples/old.yaml": "esphome:\n"})
+        folder = planted_git_repository(self.folder("moved"), {"examples/old.yaml": "esphome:\n"})
         git(folder, "add", "examples/old.yaml")
         (folder / "examples" / "old.yaml").rename(folder / "examples" / "new.yaml")
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/new.yaml", CHECK_STAND_IN])
 
     def test_reads_the_list_through_a_link_to_the_folder(self):
-        folder = git_folder(self.folder("linked"), {})
+        folder = planted_git_repository(self.folder("linked"), {})
         link = Path(self.temporary.name) / "link"
-        link.symlink_to(folder)
+        try:
+            link.symlink_to(folder)
+        except OSError as error:
+            self.skipTest(f"cannot make a link here: {error}")
         self.assertEqual(private_data_files(link), [".gitignore", CHECK_STAND_IN])
 
     def test_reads_every_file_of_a_folder_inside_another_repository(self):
@@ -622,7 +670,7 @@ class PrivateDataGitListTest(CheckTest):
                               "2 files checked: 1 to fix"]))
 
     def test_reads_every_file_when_git_ignores_this_check(self):
-        folder = git_folder(self.folder("check_ignored"), {})
+        folder = planted_git_repository(self.folder("check_ignored"), {})
         (folder / ".git" / "info").mkdir(exist_ok=True)
         (folder / ".git" / "info" / "exclude").write_text("tests/\n", encoding="utf-8")
         self.assertEqual(private_data_files(folder),
@@ -630,7 +678,7 @@ class PrivateDataGitListTest(CheckTest):
 
     def test_lists_the_folders_own_repository_when_git_variables_name_another(self):
         variables = other_repository_variables(self.folder("other_repository"))
-        folder = git_folder(self.folder("own_repository"), {})
+        folder = planted_git_repository(self.folder("own_repository"), {})
         git(folder, "add", "--force", "examples/secrets.yaml")
         for names in GIT_VARIABLE_SETS:
             with self.subTest(names), mock.patch.dict(os.environ, {name: variables[name] for name in names}):
@@ -645,16 +693,36 @@ class PrivateDataGitListTest(CheckTest):
             self.assertEqual(private_data_files(folder), [".gitignore", "examples/secrets.yaml", CHECK_STAND_IN])
 
     def test_keeps_the_git_config_a_variable_names(self):
-        folder = git_folder(self.folder("user_config"), {"examples/device.yaml": "esphome:\n"})
+        folder = planted_git_repository(self.folder("user_config"), {"examples/device.yaml": "esphome:\n"})
         git(folder, "config", "--unset", "core.excludesFile")
         user = files_folder(self.folder("user"), {"ignore": "device.yaml\n"})
         git(user, "config", "--file", "config", "core.excludesFile", str(user / "ignore"))
         with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(user / "config")}):
             self.assertEqual(private_data_files(folder), [".gitignore", CHECK_STAND_IN])
 
-    def test_starts_with_no_git_variable_of_the_caller(self):
-        self.assertEqual({name: value for name, value in os.environ.items() if name.startswith("GIT_")},
-                         {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+    def test_lists_a_conflicted_file_once(self):
+        folder = planted_git_repository(self.folder("conflicted"), {"examples/device.yaml": "esphome:\n"})
+        blob = subprocess.run(["git", "-C", str(folder), "hash-object", "-w", "examples/device.yaml"],
+                              capture_output=True, check=True, text=True).stdout.strip()
+        stages = "".join(f"100644 {blob} {stage}\texamples/device.yaml\n" for stage in (1, 2, 3))
+        subprocess.run(["git", "-C", str(folder), "update-index", "--index-info"], input=stages,
+                       capture_output=True, check=True, text=True)
+        self.assertEqual(private_data_files(folder), [".gitignore", "examples/device.yaml", CHECK_STAND_IN])
+
+    def test_leaves_out_a_new_repository_inside_the_folder(self):
+        folder = planted_git_repository(self.folder("inner_repository"), {})
+        (folder / "vendor").mkdir()
+        files_folder(new_git_repository(folder / "vendor"), {"device.yaml": "esphome:\n"})
+        self.assertEqual(private_data_files(folder), [".gitignore", CHECK_STAND_IN])
+
+    def test_lists_without_the_config_the_callers_git_variables_set(self):
+        folder = planted_git_repository(self.folder("config_variables"), {})
+        ignore = files_folder(self.folder("caller_ignore"), {"ignore": ".gitignore\n"}) / "ignore"
+        for variables in ({"GIT_CONFIG_PARAMETERS": f"'core.excludesfile'='{ignore}'"},
+                          {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.excludesFile",
+                           "GIT_CONFIG_VALUE_0": str(ignore)}):
+            with self.subTest(sorted(variables)), mock.patch.dict(os.environ, variables):
+                self.assertEqual(private_data_files(folder), [".gitignore", CHECK_STAND_IN])
 
     def test_leaves_the_repository_the_callers_git_variables_name_as_it_is(self):
         callers_repository = files_folder(self.folder("callers_repository"), {"README.md": "planted\n"})
@@ -666,17 +734,23 @@ class PrivateDataGitListTest(CheckTest):
                                                  "GIT_INDEX_FILE": str(index)})
         inherited.start()
         self.addCleanup(inherited.stop)
+        # As when git starts the tests with these variables
         self.setUp()
-        folder = git_folder(self.folder("started_by_git"), {})
+        folder = planted_git_repository(self.folder("started_by_git"), {})
         git(folder, "add", "--force", "examples/secrets.yaml")
         self.assertEqual((config.read_bytes(), index.read_bytes()), before)
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/secrets.yaml", CHECK_STAND_IN])
 
 
-class PrivateDataWalkTest(CheckTest):
+class PrivateDataEveryFileCheckTest(CheckTest):
+    def test_starts_with_no_git_variable_of_the_caller(self):
+        self.assertEqual({name: value for name, value in os.environ.items() if name.startswith("GIT_")},
+                         self.git_variables())
+
     def test_reads_every_file_of_a_folder_outside_git(self):
         folder = files_folder(self.folder("outside_git"), {"examples/secrets.yaml": PLANTED_SECRETS,
-                                                           "build/device.yaml": PLANTED_SECRETS})
+                                                           "build/device.yaml": PLANTED_SECRETS,
+                                                           "__pycache__/check.cpython-39.pyc": PLANTED_SECRETS})
         (folder / ".DS_Store").write_bytes(FINDER_FILE)
         self.assertEqual(private_data_files(folder), [".DS_Store", "examples/secrets.yaml"])
 
@@ -684,6 +758,14 @@ class PrivateDataWalkTest(CheckTest):
         folder = files_folder(self.folder("no_git"), {"examples/secrets.yaml": PLANTED_SECRETS})
         with mock.patch.dict(os.environ, {"PATH": str(self.folder("empty_path"))}):
             self.assertEqual(private_data_files(folder), ["examples/secrets.yaml"])
+
+    def test_runs_without_git(self):
+        folder = files_folder(self.folder("run_no_git"), {"examples/device.yaml": "password: planted\n",
+                                                          CHECK_STAND_IN: ""})
+        with mock.patch.dict(os.environ, {"PATH": str(self.folder("run_empty_path"))}):
+            self.assertEqual(run_private_data_check(folder),
+                             (1, ["examples/device.yaml:1: password is written out, not a !secret",
+                                  "2 files checked: 1 to fix"]))
 
 
 class StoveSafetyCheckTest(CheckTest):
@@ -721,12 +803,12 @@ class StoveSafetyCheckTest(CheckTest):
 
     def test_stops_without_an_example(self):
         folder = planted_folder(self.folder("no_example"), has_example=False)
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             STOVE_SAFETY.problems(folder)
 
     def test_stops_without_the_component(self):
         folder = files_folder(self.folder("no_component"), {"examples/clean.yaml": CLEAN_EXAMPLE})
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             STOVE_SAFETY.problems(folder)
 
 
@@ -747,7 +829,7 @@ class WorkflowCheckTest(CheckTest):
                 self.assertEqual(WORKFLOWS.problems(folder), [])
 
     def test_stops_without_a_workflow(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             WORKFLOWS.problems(self.folder("empty"))
 
 
@@ -773,12 +855,12 @@ class StatusLedCheckTest(CheckTest):
         self.assertEqual(load_check("check-status-led").problems(folder), [])
 
     def test_stops_without_the_example(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             load_check("check-status-led").problems(self.folder("no_example"))
 
     def test_stops_when_the_example_has_no_status_led(self):
         folder = status_led_folder(self.folder("no_led"), (LED_ID_LINE, LED_ID_LINE.replace("status_led", "led")))
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             load_check("check-status-led").problems(folder)
 
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 # The kind number llvm-cov gives a branch region in its JSON export
 BRANCH_REGION_KIND = 4
-COMMENT_STARTS = ("//",)
+COMMENT_START = "//"
 
 
 class CannotRun(Exception):
@@ -39,7 +39,7 @@ class CannotRun(Exception):
 
 def is_code(text: str) -> bool:
     stripped = text.strip()
-    return bool(stripped) and not stripped.startswith(COMMENT_STARTS)
+    return bool(stripped) and not stripped.startswith(COMMENT_START)
 
 
 def read_lines(export: Path, headers: dict[str, Path], lines: dict[tuple[str, int], int]) -> None:
@@ -178,10 +178,10 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
     rows += ["", f"Lines never run: {len(not_run)}", *not_run]
     rows += ["", f"Branch sides never taken: {len(not_taken)}", *not_taken]
     rows += ["", f"Excluded: {len(excluded)}", *[excluded[key] for key in sorted(excluded)]]
-    left_out = [name for name in headers if name not in included]
-    rows += ["", "Headers no test program includes, not counted: " + (", ".join(left_out) or "none")]
+    not_included = [name for name in headers if name not in included]
+    rows += ["", "Headers no test program includes, not counted: " + (", ".join(not_included) or "none")]
     problems += [f"HEADER NOT COUNTED: {name}: no test program includes it and --left-out does not name it"
-                 for name in left_out if name not in (left_out_on_purpose or [])]
+                 for name in not_included if name not in (left_out_on_purpose or [])]
 
     rows += problems
     passed = not problems

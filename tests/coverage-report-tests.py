@@ -164,7 +164,7 @@ class CoverageReportTest(unittest.TestCase):
         (self.root / "star.lcov").write_text(f"SF:{self.folder / 'star.h'}\nDA:1,0\nend_of_record\n")
         code, output = self.run_report([self.root / "star.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
         self.assertEqual(code, 0, output)
-        self.assertIn(f"Lines never run: 1\n  star.h:1\n", output)
+        self.assertIn("Lines never run: 1\n  star.h:1\n", output)
 
     def test_counts_only_branch_regions(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))

@@ -4,15 +4,12 @@ Run with `python3 check-workflows.py`. Every `uses: actions/checkout@` step of .
 `persist-credentials: false` under its `with:`.
 """
 
-# Keeps the type hints as text, so `list[str] | None` also runs on Python 3.9
-from __future__ import annotations
-
 import re
 import sys
 from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
-WORKFLOWS = Path(".github") / "workflows"
+WORKFLOW_FOLDER = Path(".github") / "workflows"
 CHECKOUT = re.compile(r"^\s*(?:- )?uses: actions/checkout@")
 PERSIST_CREDENTIALS_OFF = re.compile(r"^\s*persist-credentials: false\s*(?:#.*)?$")
 
@@ -33,9 +30,9 @@ def step_lines(lines: list[str], index: int) -> list[str]:
 
 
 def problems(folder: Path = FOLDER) -> list[str]:
-    workflows = sorted((folder / WORKFLOWS).glob("*.yml"))
+    workflows = sorted((folder / WORKFLOW_FOLDER).glob("*.yml"))
     if not workflows:
-        sys.exit(f"no workflow found in {WORKFLOWS}/: the check cannot run")
+        sys.exit(f"no workflow found in {WORKFLOW_FOLDER}/: the check cannot run")
     found = []
     for path in workflows:
         lines = path.read_text(encoding="utf-8-sig").splitlines()

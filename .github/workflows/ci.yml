@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
       - name: Build and run the tests, then the checks
         run: make -C tests CXX=${{ matrix.cxx }}
-      - name: The tests again, under AddressSanitizer and UndefinedBehaviorSanitizer
+      - name: The tests and the checks again, the tests under AddressSanitizer and UndefinedBehaviorSanitizer
         if: matrix.cxx == 'clang++'
         run: >-
           make -C tests CXX=clang++ BUILD=build/sanitize

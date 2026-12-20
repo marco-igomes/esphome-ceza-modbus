@@ -1,7 +1,7 @@
 """Fails when a file of this folder holds a value that looks private.
 
-Run before publishing: `python3 check-private-data.py`. It reads every file git would publish from the folder, or
-every file of the folder when git cannot list them, and checks:
+Run before publishing: `python3 check-private-data.py`. It reads, as they are on disk now, the files a commit can
+hold (tracked, or new and not ignored), or every file of the folder when git gives no list it can trust, and checks:
   - an IP address (IPv4 or IPv6) outside the ranges kept for documentation (192.0.2.x, 198.51.100.x,
     203.0.113.x, 2001:db8::/32)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
@@ -48,9 +48,9 @@ SECRET_KEY = re.compile(r"(?:^\s*(?:-\s+)?|[{,]\s*)[\"']?(\w*(?:ssid|password|ke
 # How every value of secrets.example.yaml starts
 EXAMPLE_PLACEHOLDERS = ("your ", "replace with")
 # The private registers of a table file's BUS_PROFILE, by field name
-IP_ADDRESS_REGISTER = re.compile(r"\.ip_address_register\s*=\s*(0x[0-9A-Fa-f]+)")
-SSID_REGISTER = re.compile(r"\.ssid_register\s*=\s*(0x[0-9A-Fa-f]+)")
-SSID_REGISTER_COUNT = re.compile(r"\.ssid_register_count\s*=\s*(\d+)")
+IP_ADDRESS_REGISTER = re.compile(r"\.ip_address_register\s*=\s*(0x[0-9A-Fa-f]+)\s*[,}]")
+SSID_REGISTER = re.compile(r"\.ssid_register\s*=\s*(0x[0-9A-Fa-f]+)\s*[,}]")
+SSID_REGISTER_COUNT = re.compile(r"\.ssid_register_count\s*=\s*(\d+)\s*[,}]")
 PASSWORD_REGISTERS = re.compile(
     r"\.password_registers\s*=\s*\{RegisterKind::(HOLDING_REGISTER|INPUT_REGISTER),\s*(0x[0-9A-Fa-f]+),\s*(\d+)\}")
 # The read function of each register kind
@@ -92,7 +92,8 @@ def password_registers() -> list[tuple[int, int]]:
 
 
 def published_files(folder: Path) -> list[Path] | None:
-    """The files git would publish from `folder`: tracked, or new and not ignored; None when git cannot list them."""
+    """The files a commit can hold from `folder`, as they are on disk now: tracked, or new and not ignored; None when
+    git gives no list it can trust."""
     try:
         # Git starts a hook or an alias with variables that name its own repository, which may not be the folder's
         repository_variables = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, check=True,
@@ -104,8 +105,9 @@ def published_files(folder: Path) -> list[Path] | None:
                                  "--exclude-standard"], capture_output=True, check=True, env=environment)
     except (OSError, subprocess.CalledProcessError):
         return None
+    top_level = Path(os.fsdecode(top.stdout.rstrip(b"\n"))).resolve()
     # A folder inside another repository would get that repository's ignore rules
-    if Path(os.fsdecode(top.stdout.rstrip(b"\n"))).resolve() != folder.resolve():
+    if top_level != folder.resolve():
         return None
     paths = {folder / os.fsdecode(name) for name in listed.stdout.split(b"\0") if name}
     # An ignore rule from outside the folder can leave out this check too
@@ -116,7 +118,7 @@ def published_files(folder: Path) -> list[Path] | None:
 
 
 def folder_files(folder: Path = FOLDER) -> list[Path]:
-    """The files git would publish; every file outside SKIPPED_FOLDERS when git cannot list them."""
+    """The files a commit can hold; every file outside SKIPPED_FOLDERS when git gives no list it can trust."""
     published = published_files(folder)
     if published is not None:
         return published
