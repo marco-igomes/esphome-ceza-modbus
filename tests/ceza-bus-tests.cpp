@@ -1265,6 +1265,61 @@ TEST(a_write_that_waited_the_default_age_is_sent_and_one_a_millisecond_older_is_
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before + 1);
 }
 
+TEST(a_write_that_waited_the_default_age_across_the_millisecond_wrap_is_sent_and_one_a_millisecond_older_is_not) {
+  SimulatedBench bench(UINT32_MAX - 20000);
+  load_stove_off(bench);
+  bench.run_until_ready();
+  CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
+  bench.run(UINT32_MAX - bench.now_ms - 500);
+  // No new poll round: the line is free at every bus loop, and no answer is on its way at the wrap
+  bench.bus.poll_interval_ms = 60000;
+  bench.run(600);
+  Results results;
+  const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
+  // Asked for before the wrap so that it has waited 2001 ms at the next bus loop, after the wrap
+  const uint32_t older_asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms - 1;
+  CHECK(older_asked_ms > bench.now_ms);
+  bench.bus.write_registers(0x0009, {2}, older_asked_ms, results.handler());
+  bench.step();
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
+  // 2000 ms at the next bus loop
+  const uint32_t asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms;
+  CHECK(asked_ms > bench.now_ms);
+  bench.bus.write_registers(0x0008, {2}, asked_ms, results.handler());
+  bench.step();
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before + 1);
+  bench.run(1000);
+  CHECK(results.ended.size() == 2u && results.ended[1] == WriteResult::CONFIRMED);
+}
+
+TEST(a_write_asked_for_again_from_the_handler_of_an_expired_one_is_sent) {
+  constexpr size_t ASKS_AGAIN_MAX = 3;
+  for (const uint32_t stove_delay_ms : test_support::STOVE_ANSWER_DELAYS_MS) {
+    SimulatedBench bench;
+    start_at_the_wire_speed(bench, stove_delay_ms);
+    run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+    Results results;
+    size_t asks_again = 0;
+    WriteHandler ask_again_when_expired = [&](WriteResult result) {
+      results.ended.push_back(result);
+      if (result == WriteResult::EXPIRED && asks_again < ASKS_AGAIN_MAX) {
+        asks_again += 1;
+        // A clock read in the handler is past the now_ms the bus loop was given
+        bench.bus.write_registers(0x0008, {3}, bench.now_ms + 1, ask_again_when_expired);
+      }
+    };
+    bench.bus.write_registers(0x0008, {3}, bench.now_ms, ask_again_when_expired);
+    bench.step(test_support::BOARD_BUS_LOOP_INTERVAL_MS + HELD_BUS_LOOP_MS);
+    for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && results.ended.empty(); steps++) {
+      bench.step();
+    }
+    CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
+    bench.run(test_support::POLL_ROUND_WAIT_MS);
+    CHECK(results.ended.size() == 2u && results.ended[1] == WriteResult::CONFIRMED);
+  }
+}
+
 TEST(a_write_past_the_most_waiting_ends_busy) {
   SimulatedBench bench;
   load_stove_off(bench);
