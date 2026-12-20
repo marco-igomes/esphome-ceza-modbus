@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from example_source import with_local_source
+
 TESTS = Path(__file__).resolve().parent
 REPOSITORY = TESTS.parent
 COMPONENT = REPOSITORY / "components" / "ceza_modbus"
@@ -83,7 +85,7 @@ def setup_copy(work: Path, name: str, add_test_table: bool, stove_types: dict[st
             handle.write(f"STOVE_TYPES[{stove_type!r}] = {limits!r}\n")
     examples = root / "examples"
     examples.mkdir()
-    text = EXAMPLE.read_text(encoding="utf-8")
+    text = with_local_source(EXAMPLE.read_text(encoding="utf-8"), root / "components", examples)
     (examples / "example.yaml").write_text(text, encoding="utf-8")
     without_limits = "".join(line for line in text.splitlines(keepends=True)
                              if not any(line.startswith(f"  {limit}:") for limit in LIMITS))

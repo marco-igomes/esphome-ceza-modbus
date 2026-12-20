@@ -9,12 +9,10 @@
 The examples start with `read_only: true`, so the board only reads. See [Setup](../docs/setup.md) for how to
 install one and when to turn writes on.
 
-- Each example names the component with `type: local` and `path: ../components`. That works inside a clone of this
-  repository. In your own device file, use one of the forms in
-  [Setup, Where the code comes from](../docs/setup.md#where-the-code-comes-from).
+- Each example names the component's latest release on GitHub. Copy it into your own device file as it is. For
+  the other forms, see [Setup, Where the code comes from](../docs/setup.md#where-the-code-comes-from).
 - Each example lists every entity key. Delete the ones you do not want. See
   [Entities](../docs/entities.md#entity-keys).
 - For another board, see [Setup, Install](../docs/setup.md#install) and
   [Wiring, The pins of each board](../docs/wiring.md#the-pins-of-each-board).
-- To check an example with ESPHome, copy `secrets.example.yaml` to `secrets.yaml` here and fill it in. Then run
-  `esphome config examples/m5stack-atom-lite.yaml` from the root of the clone.
+- To check the examples against the code of a clone, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).

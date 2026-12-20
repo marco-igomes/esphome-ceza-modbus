@@ -69,8 +69,8 @@ Deleting the token from `secrets.yaml` does not remove the cached copies. Once y
 token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
 too, so the next build is slow.
 
-A clone of this repository can use its own `components` folder. The examples do, with a path from the example's own
-folder:
+A clone of this repository can use its own `components` folder, with a path from the device file's own folder. For
+a device file in the clone's `examples/` folder:
 
 ```yaml
 external_components:

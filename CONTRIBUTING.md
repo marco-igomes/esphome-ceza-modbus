@@ -21,9 +21,12 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    in first:
 
    ```bash
-   esphome config examples/m5stack-atom-lite.yaml
-   esphome config examples/esp32-devkit.yaml
+   make -C tests examples ESPHOME=<esphome>
    ```
+
+   The examples name the latest release. This writes copies that build the code of your clone instead, in
+   `tests/build/examples/`, and runs `esphome config` on each. To build one, run
+   `esphome compile tests/build/examples/esp32-devkit.yaml`.
 
    A change to the component's options or entity keys also runs the config tests:
    `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what

@@ -7,6 +7,8 @@
 #   make SANITIZE=<flags>                  builds the test programs with a sanitizer, such as
 #                                          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 #   make checks PYTHON=<python>            runs only the checks, with another Python
+#   make examples ESPHOME=<esphome>        copies of the examples that build this clone's component, in
+#                                          build/examples/; runs esphome config on each (needs examples/secrets.yaml)
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
 #                                          stove_type, the hub's options and UART, the thermostat's lists, the
 #                                          refused keys and framework; COMPILE=1 also compiles the build with the
@@ -38,7 +40,7 @@ COVERAGE_PROGRAMS := $(patsubst %.cpp,$(COVERAGE)/%,$(wildcard *-tests.cpp))
 COVERAGE_LEFT_OUT := ceza-bus-esphome.h ceza-modbus.h ceza-stove-esphome.h \
   $(filter-out $(TABLE),$(notdir $(wildcard ../components/ceza_modbus/ceza-*-registers.h)))
 
-.PHONY: test checks config-tests coverage clean
+.PHONY: test checks examples config-tests coverage clean
 
 # The checks run last: a check that fails then hides no test result
 test: $(PROGRAMS)
@@ -55,6 +57,12 @@ checks:
 	$(PYTHON) checks-tests.py
 
 # Not part of `test`, which needs no ESPHome
+examples:
+	$(PYTHON) example_source.py --out $(BUILD)/examples
+	for example in $(BUILD)/examples/*.yaml; do \
+	  case "$$example" in */secrets.yaml) ;; *) $(ESPHOME) config "$$example" > /dev/null || exit 1 ;; esac; \
+	done
+
 config-tests:
 	rm -rf $(BUILD)/config-tests
 	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) --work $(BUILD)/config-tests $(if $(COMPILE),--compile)

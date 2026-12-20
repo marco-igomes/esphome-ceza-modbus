@@ -15,12 +15,7 @@ esphome:
 
 # https://esphome.io/components/external_components/
 external_components:
-  # In your own device file, outside this repository:
-  # - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
-  #   components: [ceza_modbus]
-  - source:
-      type: local
-      path: ../components
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
     components: [ceza_modbus]
 
 # https://esphome.io/components/esp32/

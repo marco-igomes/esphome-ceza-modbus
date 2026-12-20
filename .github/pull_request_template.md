@@ -3,7 +3,7 @@
 ## Tested
 
 - [ ] `make -C tests` passes
-- [ ] `esphome config` is valid for both files of `examples/`
+- [ ] `make -C tests examples` passes
 - [ ] On a real stove (firmware code: ): what was tested
 
 ## Checks
