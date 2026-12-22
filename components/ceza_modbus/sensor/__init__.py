@@ -50,7 +50,7 @@ SENSORS = {
         "name": "Pellet consumption", "reading": "CODE", "code": "D520", "icon": "mdi:grain",
         "unit_of_measurement": "kg/h", "state_class": "measurement", "accuracy_decimals": 2,
     },
-    # The hours the stove has been on over its whole life
+    # The hours the stove has been switched on (F000) over its whole life, burning or not
     "operating_hours": {
         "name": "Operating hours", "reading": "CODE", "code": "D004", "unit_of_measurement": "h",
         "device_class": "duration", "state_class": "total_increasing", "accuracy_decimals": 0,

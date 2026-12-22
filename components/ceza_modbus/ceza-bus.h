@@ -110,6 +110,7 @@ enum class WriteResult {
   EXPIRED,        // not sent: it waited longer than command_max_age_ms
   BUSY,           // not sent: max_waiting_writes writes already wait
   BLOCKED,        // not sent: is_write_allowed said no, or is not set
+  DROPPED,        // not sent: drop_unsent_bit_writes ended it before its write frame went out
 };
 
 using WriteHandler = std::function<void(WriteResult)>;
@@ -274,6 +275,13 @@ class Bus {
     return false;
   }
 
+  // True while a write someone asked for, or its read-back, waits or is on the wire.
+  bool has_unfinished_write() const {
+    const auto is_of_asked_write = [](const Request &request) { return request.is_command || request.is_read_back; };
+    return (is_in_flight_ && is_of_asked_write(in_flight_)) ||
+           std::any_of(urgent_.begin(), urgent_.end(), is_of_asked_write);
+  }
+
   // WRITES
   // Each returns true when it took the write, and calls `on_done` once: at once when the write is not taken,
   // else when it ends. `now_ms` is when the write was asked for: it ages from then.
@@ -284,7 +292,7 @@ class Bus {
     if (!accepts_write(now_ms, on_done)) {
       return false;
     }
-    queue_register_write(first_register, values, std::move(on_done), now_ms, false);
+    queue_register_write(first_register, values, std::move(on_done), now_ms, false, 0, 0);
     return true;
   }
 
@@ -301,6 +309,8 @@ class Bus {
     request.written_first = address;
     request.written_count = 1;
     request.skips_poll_after_no_answer = skips_poll_after_no_answer;
+    request.bit_mask = mask;
+    request.bits = static_cast<uint16_t>(bits & mask);
     const uint32_t link_losses_before = link_loss_count_;
     request.on_done = [this, address, mask, bits, now_ms, on_done, link_losses_before](AnswerStatus status,
                                                                                       const Frame &answer) {
@@ -320,10 +330,31 @@ class Bus {
         on_done(WriteResult::ALREADY_SET);
         return;
       }
-      queue_register_write(address, {wanted}, on_done, now_ms, true);
+      queue_register_write(address, {wanted}, on_done, now_ms, true, mask, static_cast<uint16_t>(bits & mask));
     };
     urgent_.push_back(std::move(request));
     return true;
+  }
+
+  // Ends with DROPPED every bit write of `mask` to `bits` in this holding register whose write frame has not gone
+  // out: at once while it waits, and when its answer is in while its first read is on the wire.
+  void drop_unsent_bit_writes(uint16_t address, uint16_t mask, uint16_t bits) {
+    const auto is_unsent_bit_write = [address, mask, bits](const Request &request) {
+      return mask != 0 && request.bit_mask == mask && request.bits == (bits & mask) &&
+             request.written_first == address;
+    };
+    if (is_in_flight_ && !in_flight_.is_write && is_unsent_bit_write(in_flight_)) {
+      in_flight_.is_dropped = true;
+    }
+    std::deque<Request> kept;
+    std::deque<Request> dropped;
+    for (Request &request : urgent_) {
+      (is_unsent_bit_write(request) ? dropped : kept).push_back(std::move(request));
+    }
+    urgent_.swap(kept);
+    for (Request &request : dropped) {
+      request.on_dropped(WriteResult::DROPPED);
+    }
   }
 
   // Clears the stove's alarm. CONFIRMED when the stove echoes the request.
@@ -377,6 +408,7 @@ class Bus {
         return;
       }
       Request read_back = chrono_read_request();
+      read_back.is_read_back = true;
       read_back.on_dropped = [on_done](WriteResult) { on_done(WriteResult::NOT_READ_BACK); };
       read_back.on_done = [this, program, on_done](AnswerStatus read_status, const Frame &read_answer) {
         if (!store_chrono(read_status, read_answer)) {
@@ -470,9 +502,16 @@ class Bus {
     uint16_t written_count = 0;
     // The next step of a write whose last request was answered: nothing goes between them.
     bool continues_command = false;
+    // The read-back of a write someone asked for.
+    bool is_read_back = false;
     // A write that goes before the input block's poll due after a request with no valid answer.
     bool skips_poll_after_no_answer = false;
     bool is_input_poll = false;
+    // The bits a bit write sets in written_first, on its first read and its write; mask 0 for any other request.
+    uint16_t bit_mask = 0;
+    uint16_t bits = 0;
+    // Set by drop_unsent_bit_writes while it was on the wire: it ends with on_dropped once its answer is in.
+    bool is_dropped = false;
     std::function<void(AnswerStatus, const Frame &)> on_done;
     // Called instead of on_done when the request ends unsent.
     WriteHandler on_dropped;
@@ -591,9 +630,12 @@ class Bus {
 
   // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
   void drop_expired_writes(uint32_t now_ms) {
-    // A write asked for after now_ms, by a handler this loop called, has not waited
-    while (!urgent_.empty() && urgent_.front().is_command &&
-           static_cast<int32_t>(now_ms - urgent_.front().command_ms) > static_cast<int32_t>(command_max_age_ms)) {
+    while (!urgent_.empty() && urgent_.front().is_command) {
+      // Signed across the wrap: a write asked for after now_ms, by a handler this loop called, has not waited
+      const int32_t waited_ms = static_cast<int32_t>(now_ms - urgent_.front().command_ms);
+      if (waited_ms <= static_cast<int32_t>(command_max_age_ms)) {
+        return;
+      }
       Request expired = std::move(urgent_.front());
       urgent_.pop_front();
       if (expired.on_dropped) {
@@ -687,7 +729,9 @@ class Bus {
     if (on_exchange) {
       on_exchange(finished.frame, status, answer);
     }
-    if (finished.on_done) {
+    if (finished.is_dropped) {
+      finished.on_dropped(WriteResult::DROPPED);
+    } else if (finished.on_done) {
       finished.on_done(status, answer);
     }
   }
@@ -861,9 +905,9 @@ class Bus {
   // REGISTER WRITES
 
   // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting, as the next step
-  // of a bit write.
+  // of a bit write; `bit_mask` and `bits` are that bit write's, 0 for a write of whole registers.
   void queue_register_write(uint16_t first_register, const std::vector<uint16_t> &values, WriteHandler on_done,
-                            uint32_t command_ms, bool is_next) {
+                            uint32_t command_ms, bool is_next, uint16_t bit_mask, uint16_t bits) {
     const uint16_t count = static_cast<uint16_t>(values.size());
     Request request = command_request(command_ms, on_done);
     request.frame = build_write_request(profile_.address, first_register, values);
@@ -871,6 +915,8 @@ class Bus {
     request.written_first = first_register;
     request.written_count = count;
     request.continues_command = is_next;
+    request.bit_mask = bit_mask;
+    request.bits = bits;
     request.on_done = [this, first_register, values, count, on_done](AnswerStatus status, const Frame &answer) {
       if (status != AnswerStatus::ANSWERED || !is_write_answer(answer, profile_.address, first_register, count)) {
         on_done(to_write_result(status));
@@ -881,6 +927,7 @@ class Bus {
       read_back.written_first = first_register;
       read_back.written_count = count;
       read_back.continues_command = true;
+      read_back.is_read_back = true;
       read_back.on_dropped = [on_done](WriteResult) { on_done(WriteResult::NOT_READ_BACK); };
       read_back.on_done = [this, first_register, values, count, on_done](AnswerStatus read_status,
                                                                          const Frame &read_answer) {

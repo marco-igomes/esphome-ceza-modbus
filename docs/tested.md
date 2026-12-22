@@ -12,8 +12,8 @@ This page is for a maintainer. It says how each fact is known. Everything here w
 | The master's pacing, its waiting writes and late answers | unit tests |
 | The table's shape, and the value of every code of the table | unit tests; replay of the recorded poll rounds of the stove (fire on, alarm, off) |
 | Every kind of command with its safety rules, and the thermostat's commands | unit tests |
-| The firmware compiles | Each example device file compiled on one build of this folder. The oldest ESPHome it compiled with is 2026.11.3. The Atom Lite example also validated (test 1: valid, compiled). Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
-| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: some of the component's refusals (the first lines of `tests/component-config-tests.py` list them), the defaults of a kind of stove, and a build with a made-up table file |
+| The firmware compiles | Each example device file compiled on one build of this folder. The oldest ESPHome it compiled with is 2026.12.1. CI also builds the examples on 2026.11.3. The Atom Lite example also validated (test 1: valid, compiled). Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
+| The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: some of the component's refusals (the first lines of `tests/component-config-tests.py` list them), the seven limit keys of v0.1.0 refused, no thermostat list in the build, and a build with a made-up table file |
 | What the thermostat shows, and a second table file | unit tests: the thermostat's mode, target, fan, preset and action from the values read; the master and the stove on a made-up table |
 
 See [How it works](how-it-works.md#tests) for what each test program covers and what the tests of the board's loop
@@ -37,6 +37,7 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | "confirmed" |
 | Eco stop off (`F004` = 0) after that eco stop, "Stove" on throughout | "confirmed"; no start command from the board |
 | Stop (`F000` = 0) at logic state 12, igniting | "confirmed" |
+| Stop (`F000` = 0) from the thermostat's off, alarm 2, state failure | "confirmed"; the thermostat and "Stove" off; the alarm and the failure state stayed |
 | Room thermostat off (`F003` = 0), stove off | "confirmed" |
 | Pellet loading on, then off (`D100` = 1, `D100` = 0), stove off | "confirmed" both ways |
 | Board restart, stove burning | no command at boot |
@@ -62,6 +63,11 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Burner cleaning on 0.22 s after pellet loading on, stove off | "D104=1 not sent: pellet loading or burner cleaning is on", then "D100=1 confirmed" |
 | The other run's off during a run, stove off | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
 | The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | "Burner cleaning" stayed off |
+| "Operating hours" through a day in failure, "Stove" on (Home Assistant's history) | one more hour each hour |
+| "Operating hours" in failure after "Stove" off (Home Assistant's history) | unchanged until "Stove" on |
+| "Service due" in failure (Home Assistant's history) | on while "Stove" was on; off 1 s after "Stove" off; on 2 s after "Stove" on |
+| "Clear alarm" in failure, "Stove" on (Home Assistant's history) | "Stove state" off, then igniting 3 s after the press; "Stove" stayed on |
+| "Clear alarm" in failure, "Stove" off (Home Assistant's history) | "Stove state" off; igniting only after "Stove" on |
 
 ## Table rows not proven
 
@@ -98,6 +104,9 @@ The docs and comments use these names for their sources. They are "Ceza's tables
 - The time platforms other than the example's: ESPHome's source, 2026.11.3.
 - The native API's 5 connections and 60 s login timeout, and the time taken from any client that logged in:
   ESPHome's source, 2026.11.3.
+- Home Assistant removes an entity the board hides at boot from the device, and puts it back with its id and
+  settings: Home Assistant's source. Not seen live.
+- The first boot after a flash over the air follows a restart by software: ESPHome's source.
 - The ESPHome Device Builder's login: ESPHome's add-on `DOCS.md` and `config.yaml` (add-on 2026.12.0), and the
   Device Builder's `README.md` and `docs/THREAT_MODEL.md`.
 

@@ -18,7 +18,7 @@ entity). Logs help; remove your Wi-Fi name and IP addresses first.
 
 ## What is covered
 
-Only the latest commit of `main`. There are no release branches.
+Only the latest release tag and the latest commit of `main`. There are no release branches.
 
 ## Not covered here
 

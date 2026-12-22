@@ -76,6 +76,10 @@ struct ClockLog {
 // The most steps a test waits for a frame to go out: 10 s of the bench's clock.
 constexpr int FRAME_WAIT_STEPS_MAX = 2000;
 
+// The first poll of a round: the holding registers from 0x0006.
+static const std::string FIRST_POLL_HEX =
+    to_hex(build_read_request(1, functions::READ_HOLDING_REGISTERS, 0x0006, 114));
+
 // Runs until a frame starting with these bytes has just gone out.
 static void run_until_sent(SimulatedBench &bench, const std::string &prefix_hex) {
   const size_t sent_before = bench.sent.size();
@@ -90,11 +94,22 @@ static void run_until_sent(SimulatedBench &bench, const std::string &prefix_hex)
 // The local time of example_board_info(), as the clock lines show it.
 static const std::string EXAMPLE_LOCAL_TIME = "2026-12-13 02:00:02";
 
+static bool is_chrono_request(const Frame &request, uint8_t operation) {
+  return request[1] == functions::COMMAND && request[2] == command_groups::CLOCK_AND_CHRONO && request[3] == operation;
+}
+
+// A request that only reads: registers, limits, the chrono programs or the chrono state.
+static bool is_read_request(const Frame &request) {
+  const bool is_register_read = request[1] == functions::READ_HOLDING_REGISTERS ||
+                                request[1] == functions::READ_INPUT_REGISTERS || request[1] == functions::LIMITS;
+  return is_register_read || is_chrono_request(request, chrono_operations::READ_PROGRAMS) ||
+         is_chrono_request(request, chrono_operations::READ_STATE);
+}
+
 static size_t clock_write_count(const SimulatedBench &bench) {
   size_t count = 0;
   for (const Frame &request : bench.sent) {
-    const bool is_clock = request[1] == 0x43 && request[2] == 0x13 && request[3] == 0x0A;
-    count += is_clock ? 1 : 0;
+    count += is_chrono_request(request, chrono_operations::SET_CLOCK) ? 1 : 0;
   }
   return count;
 }
@@ -507,10 +522,9 @@ TEST(a_new_poll_round_starts_every_poll_interval) {
   load_stove_off(bench);
   bench.bus.read_only = true;
   bench.run(3100);
-  const std::string first_poll = to_hex(build_read_request(1, functions::READ_HOLDING_REGISTERS, 0x0006, 114));
   std::vector<uint32_t> started_at_ms;
   for (size_t index = 0; index < bench.sent.size(); index++) {
-    if (to_hex(bench.sent[index]) == first_poll) {
+    if (to_hex(bench.sent[index]) == FIRST_POLL_HEX) {
       started_at_ms.push_back(bench.sent_at_ms[index]);
     }
   }
@@ -941,9 +955,12 @@ TEST(one_missing_limits_block_is_asked_for_a_round_in_turn) {
   // The stove never gives its limits
   bench.wire.silent_function = functions::LIMITS;
   const size_t limit_block_count = bus_profile().limit_block_count;
-  while (bench.wire.requests_with_function(functions::LIMITS).size() < limit_block_count) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX &&
+                      bench.wire.requests_with_function(functions::LIMITS).size() < limit_block_count;
+       steps++) {
     bench.step();
   }
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::LIMITS).size(), limit_block_count);
   const size_t sent_before = bench.sent.size();
   bench.run(2 * limit_block_count * bench.bus.poll_interval_ms);
   CHECK(bench.bus.is_connected(bench.now_ms));
@@ -952,7 +969,7 @@ TEST(one_missing_limits_block_is_asked_for_a_round_in_turn) {
   std::vector<uint16_t> asked;
   for (size_t index = sent_before; index < bench.sent.size(); index++) {
     const Frame &request = bench.sent[index];
-    round_count += to_hex(request).starts_with("010300060072") ? 1 : 0;
+    round_count += to_hex(request) == FIRST_POLL_HEX ? 1 : 0;
     if (request[1] == functions::LIMITS) {
       asked.push_back(static_cast<uint16_t>(request[2] << 8 | request[3]));
     }
@@ -964,17 +981,18 @@ TEST(one_missing_limits_block_is_asked_for_a_round_in_turn) {
   }
 }
 
-// REGISTER IMAGE
-
 TEST(the_limits_are_asked_for_again_each_round_until_the_stove_gives_them) {
   SimulatedBench bench;
   load_stove_off(bench);
   // The limits requests sent when the link comes up get no answer
   bench.wire.silent_function = functions::LIMITS;
   const size_t limit_block_count = bus_profile().limit_block_count;
-  while (bench.wire.requests_with_function(functions::LIMITS).size() < limit_block_count) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX &&
+                      bench.wire.requests_with_function(functions::LIMITS).size() < limit_block_count;
+       steps++) {
     bench.step();
   }
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::LIMITS).size(), limit_block_count);
   bench.run(bench.bus.answer_timeout_ms + bench.bus.late_answer_wait_ms);
   CHECK(bench.bus.is_connected(bench.now_ms));
   RegisterLimits limits;
@@ -988,6 +1006,8 @@ TEST(the_limits_are_asked_for_again_each_round_until_the_stove_gives_them) {
   bench.run(3 * bench.bus.poll_interval_ms);
   CHECK_EQUAL(bench.wire.requests_with_function(functions::LIMITS).size(), limits_requests);
 }
+
+// REGISTER IMAGE
 
 TEST(a_polled_register_reads_the_value_the_stove_holds) {
   SimulatedBench bench;
@@ -1074,6 +1094,26 @@ TEST(the_data_version_changes_only_when_a_value_changes) {
   CHECK(bench.bus.data_version() != version);
 }
 
+TEST(the_private_registers_are_the_ip_address_the_wifi_name_and_the_password) {
+  const BusProfile &profile = bus_profile();
+  const BoardInfoRegisters &board_info = profile.board_info;
+  const RegisterKind holding = RegisterKind::HOLDING_REGISTER;
+  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register, 1));
+  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register + 1, 1));
+  CHECK(overlaps_private_registers(profile, holding, board_info.ssid_register + board_info.ssid_register_count - 1, 1));
+  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register - 1, 2));
+  CHECK(!overlaps_private_registers(profile, holding, board_info.ip_address_register + 2, 1));
+  CHECK(!overlaps_private_registers(profile, holding, board_info.ssid_register + board_info.ssid_register_count, 1));
+  CHECK(!overlaps_private_registers(profile, holding, board_info.signal_register, 1));
+  const RegisterBlock &password = profile.password_registers;
+  CHECK(overlaps_private_registers(profile, password.kind, password.first_register, 1));
+  CHECK(overlaps_private_registers(profile, password.kind, password.first_register + password.count - 1, 1));
+  CHECK(!overlaps_private_registers(profile, password.kind, password.first_register + password.count, 1));
+  // The same address of the other kind holds nothing private
+  const RegisterKind other = password.kind == holding ? RegisterKind::INPUT_REGISTER : holding;
+  CHECK(!overlaps_private_registers(profile, other, password.first_register, password.count));
+}
+
 // WRITES
 
 TEST(a_write_is_followed_by_a_read_back_and_confirmed) {
@@ -1098,10 +1138,10 @@ TEST(a_write_goes_out_before_the_rest_of_the_poll_round) {
   load_stove_off(bench);
   bench.run_until_ready();
   // Runs to the start of a round, so polls are waiting
-  const std::string first_poll = to_hex(build_read_request(1, functions::READ_HOLDING_REGISTERS, 0x0006, 114));
-  while (to_hex(bench.sent.back()) != first_poll) {
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && to_hex(bench.sent.back()) != FIRST_POLL_HEX; steps++) {
     bench.step();
   }
+  CHECK_TEXT(to_hex(bench.sent.back()), FIRST_POLL_HEX);
   const size_t sent_before = bench.sent.size();
   Results results;
   bench.bus.write_registers(0x0430, {3}, bench.now_ms, results.handler());
@@ -1202,9 +1242,7 @@ TEST(a_write_with_an_empty_handler_is_refused_at_once_and_nothing_is_sent) {
   bench.run(test_support::POLL_ROUND_WAIT_MS);
   for (size_t index = sent_before; index < bench.sent.size(); index++) {
     const Frame &request = bench.sent[index];
-    const bool is_register_read = request[1] == 0x03 || request[1] == 0x04 || request[1] == 0x41;
-    const bool is_chrono_read = request[1] == 0x43 && request[2] == 0x13 && (request[3] == 0x09 || request[3] == 0x02);
-    CHECK(is_register_read || is_chrono_read);
+    CHECK(is_read_request(request));
   }
   CHECK_EQUAL(bench.wire.holding[0x0430], held);
   // Refused before the other checks: a read-only master calls no handler either
@@ -1266,31 +1304,44 @@ TEST(a_write_that_waited_the_default_age_is_sent_and_one_a_millisecond_older_is_
 }
 
 TEST(a_write_that_waited_the_default_age_across_the_millisecond_wrap_is_sent_and_one_a_millisecond_older_is_not) {
-  SimulatedBench bench(UINT32_MAX - 20000);
-  load_stove_off(bench);
-  bench.run_until_ready();
-  CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
-  bench.run(UINT32_MAX - bench.now_ms - 500);
-  // No new poll round: the line is free at every bus loop, and no answer is on its way at the wrap
-  bench.bus.poll_interval_ms = 60000;
-  bench.run(600);
-  Results results;
-  const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
-  // Asked for before the wrap so that it has waited 2001 ms at the next bus loop, after the wrap
-  const uint32_t older_asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms - 1;
-  CHECK(older_asked_ms > bench.now_ms);
-  bench.bus.write_registers(0x0009, {2}, older_asked_ms, results.handler());
-  bench.step();
-  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
-  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
-  // 2000 ms at the next bus loop
-  const uint32_t asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms;
-  CHECK(asked_ms > bench.now_ms);
-  bench.bus.write_registers(0x0008, {2}, asked_ms, results.handler());
-  bench.step();
-  CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before + 1);
-  bench.run(1000);
-  CHECK(results.ended.size() == 2u && results.ended[1] == WriteResult::CONFIRMED);
+  // The bench's own step; the board's periods; the board's periods with the bus loop across the wrap held late
+  enum class Timing { BENCH_STEP, BOARD, BOARD_WITH_HELD_LOOP };
+  for (const Timing timing : {Timing::BENCH_STEP, Timing::BOARD, Timing::BOARD_WITH_HELD_LOOP}) {
+    SimulatedBench bench(UINT32_MAX - 20000);
+    if (timing != Timing::BENCH_STEP) {
+      bench.use_board_loop_timing(test_support::BOARD_BUS_LOOP_INTERVAL_MS, false);
+    }
+    load_stove_off(bench);
+    bench.run_until_ready();
+    CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
+    bench.run(UINT32_MAX - bench.now_ms - 500);
+    // No new poll round: the line is free at every bus loop, and no answer is on its way at the wrap
+    bench.bus.poll_interval_ms = 60000;
+    if (timing == Timing::BOARD_WITH_HELD_LOOP) {
+      bench.step(600);
+      // The rest of the poll round the held loop found on the line
+      bench.run(300);
+    } else {
+      bench.run(600);
+    }
+    Results results;
+    const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
+    // Asked for before the wrap so that it has waited 2001 ms at the next bus loop, after the wrap
+    const uint32_t older_asked_ms = bench.now_ms + bench.bus_loop_interval_ms - bench.bus.command_max_age_ms - 1;
+    CHECK(older_asked_ms > bench.now_ms);
+    bench.bus.write_registers(0x0009, {2}, older_asked_ms, results.handler());
+    bench.step();
+    CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
+    CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before);
+    // Also asked for before the wrap, so that it has waited 2000 ms at the next bus loop
+    const uint32_t asked_ms = bench.now_ms + bench.bus_loop_interval_ms - bench.bus.command_max_age_ms;
+    CHECK(asked_ms > bench.now_ms);
+    bench.bus.write_registers(0x0008, {2}, asked_ms, results.handler());
+    bench.step();
+    CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), writes_before + 1);
+    bench.run(1000);
+    CHECK(results.ended.size() == 2u && results.ended[1] == WriteResult::CONFIRMED);
+  }
 }
 
 TEST(a_write_asked_for_again_from_the_handler_of_an_expired_one_is_sent) {
@@ -1402,6 +1453,22 @@ TEST(a_bit_write_whose_read_is_answered_after_the_link_timed_out_writes_nothing)
   CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
 }
 
+TEST(a_write_counts_as_waiting_while_it_is_on_the_wire) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.answer_delay_ms = 300;
+  Results results;
+  bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  run_until_sent(bench, TARGET_WRITE_PREFIX_HEX);
+  CHECK(results.ended.empty());
+  CHECK(bench.bus.has_waiting_write(0x0008));
+  CHECK(!bench.bus.has_waiting_write(0x0009));
+  bench.run(2000);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
+  CHECK(!bench.bus.has_waiting_write(0x0008));
+}
+
 TEST(a_write_to_a_register_counts_as_waiting_until_its_read_back_ends) {
   SimulatedBench bench;
   load_stove_off(bench);
@@ -1427,6 +1494,65 @@ TEST(a_bit_write_counts_as_waiting_from_its_first_read) {
   bench.run(1000);
   CHECK_EQUAL(results.ended.size(), 1u);
   CHECK(!bench.bus.has_waiting_write(0x0007));
+}
+
+// Steps the bench until the write's handler is called; the write must count as unfinished before each step.
+static void check_unfinished_until_it_ends(SimulatedBench &bench, const Results &results) {
+  size_t finished_steps = 0;
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX && results.ended.empty(); steps++) {
+    finished_steps += bench.bus.has_unfinished_write() ? 0 : 1;
+    bench.step();
+  }
+  CHECK_EQUAL(finished_steps, 0u);
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(!bench.bus.has_unfinished_write());
+}
+
+TEST(a_register_write_is_unfinished_until_its_read_back_ends) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  CHECK(!bench.bus.has_unfinished_write());
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  check_unfinished_until_it_ends(bench, results);
+  CHECK(bench.has_sent("010300080001", sent_before));
+  CHECK(results.ended[0] == WriteResult::CONFIRMED);
+}
+
+TEST(a_chrono_write_is_unfinished_until_its_read_back_ends) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  check_unfinished_until_it_ends(bench, results);
+  CHECK(bench.has_sent("0143130900", sent_before));
+  CHECK(results.ended[0] == WriteResult::CONFIRMED);
+}
+
+TEST(a_poll_is_no_unfinished_write) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  // From the first request: the poll rounds, the limits, the board info and the clock
+  size_t unfinished_steps = 0;
+  for (int steps = 0; steps < FRAME_WAIT_STEPS_MAX; steps++) {
+    bench.step();
+    unfinished_steps += bench.bus.has_unfinished_write() ? 1 : 0;
+  }
+  CHECK_EQUAL(unfinished_steps, 0u);
+  CHECK(bench.bus.is_ready());
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::LIMITS).size(), bus_profile().limit_block_count);
+  CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size() >= 4u);
+  CHECK(clock_write_count(bench) >= 1u);
 }
 
 TEST(a_read_back_is_not_stored_in_a_block_that_reads_nothing) {
@@ -1533,26 +1659,6 @@ TEST(a_write_the_master_takes_says_so) {
   Results results;
   CHECK(bench.bus.write_registers(0x0430, {2}, bench.now_ms, results.handler()));
   CHECK_EQUAL(results.ended.size(), 0u);
-}
-
-TEST(the_private_registers_are_the_ip_address_the_wifi_name_and_the_password) {
-  const BusProfile &profile = bus_profile();
-  const BoardInfoRegisters &board_info = profile.board_info;
-  const RegisterKind holding = RegisterKind::HOLDING_REGISTER;
-  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register, 1));
-  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register + 1, 1));
-  CHECK(overlaps_private_registers(profile, holding, board_info.ssid_register + board_info.ssid_register_count - 1, 1));
-  CHECK(overlaps_private_registers(profile, holding, board_info.ip_address_register - 1, 2));
-  CHECK(!overlaps_private_registers(profile, holding, board_info.ip_address_register + 2, 1));
-  CHECK(!overlaps_private_registers(profile, holding, board_info.ssid_register + board_info.ssid_register_count, 1));
-  CHECK(!overlaps_private_registers(profile, holding, board_info.signal_register, 1));
-  const RegisterBlock &password = profile.password_registers;
-  CHECK(overlaps_private_registers(profile, password.kind, password.first_register, 1));
-  CHECK(overlaps_private_registers(profile, password.kind, password.first_register + password.count - 1, 1));
-  CHECK(!overlaps_private_registers(profile, password.kind, password.first_register + password.count, 1));
-  // The same address of the other kind holds nothing private
-  const RegisterKind other = password.kind == holding ? RegisterKind::INPUT_REGISTER : holding;
-  CHECK(!overlaps_private_registers(profile, other, password.first_register, password.count));
 }
 
 TEST(a_bit_write_reads_the_register_and_keeps_its_other_bits) {
@@ -1730,6 +1836,111 @@ TEST(a_chrono_program_whose_read_back_gets_no_answer_is_not_read_back) {
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_READ_BACK);
 }
 
+TEST(a_chrono_program_with_no_answer_ends_with_no_answer) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  ChronoPrograms programs;
+  CHECK(bench.bus.read_chrono_programs(programs));
+  ChronoProgram program = programs[5];
+  program.stop_quarter_hours = 0x1F;
+  // The register reads keep the link up
+  bench.wire.silent_function = functions::COMMAND;
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
+  bench.run(1000);
+  CHECK(bench.has_sent("0143130505001f", sent_before));
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
+}
+
+// DROPPED BIT WRITES
+
+// The read of holding register 0x0007 alone, which begins a bit write to it, and the start of a write to it.
+static const std::string BIT_REGISTER_READ_HEX = "010300070001";
+static const std::string BIT_REGISTER_WRITE_HEX = "011000070001";
+
+TEST(dropping_bit_writes_ends_only_the_waiting_ones_of_that_register_mask_and_bits) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results dropped;
+  Results other_bit;
+  Results other_bits;
+  Results other_register;
+  Results whole_register;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, dropped.handler());
+  bench.bus.write_register_bits(0x0007, 2, 2, bench.now_ms, other_bit.handler());
+  bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, other_bits.handler());
+  bench.bus.write_register_bits(0x0006, 1, 1, bench.now_ms, other_register.handler());
+  bench.bus.write_registers(0x0007, {0x0008}, bench.now_ms, whole_register.handler());
+  // A mask of 0 names no bit write
+  bench.bus.drop_unsent_bit_writes(0x0007, 0, 0);
+  CHECK(dropped.ended.empty());
+  // The bits outside the mask do not count
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 3);
+  CHECK(dropped.ended.size() == 1u && dropped.ended[0] == WriteResult::DROPPED);
+  CHECK(other_bit.ended.empty() && other_bits.ended.empty() && other_register.ended.empty());
+  bench.run(2000);
+  CHECK_EQUAL(dropped.ended.size(), 1u);
+  CHECK(other_bit.ended.size() == 1u && other_bit.ended[0] == WriteResult::CONFIRMED);
+  CHECK(other_bits.ended.size() == 1u && other_bits.ended[0] == WriteResult::ALREADY_SET);
+  CHECK(other_register.ended.size() == 1u && other_register.ended[0] == WriteResult::CONFIRMED);
+  CHECK(whole_register.ended.size() == 1u && whole_register.ended[0] == WriteResult::CONFIRMED);
+  CHECK_EQUAL(bench.wire.holding[0x0007] & 1, 0);
+}
+
+TEST(dropping_bit_writes_ends_one_whose_first_read_is_on_the_wire_once_its_answer_is_in) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler());
+  run_until_sent(bench, BIT_REGISTER_READ_HEX);
+  bench.bus.drop_unsent_bit_writes(0x0007, 2, 2);
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  CHECK(results.ended.empty());
+  bench.step();
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::DROPPED);
+  bench.run(1000);
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
+}
+
+TEST(dropping_bit_writes_ends_one_whose_write_waits_after_its_read) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler());
+  run_until_sent(bench, BIT_REGISTER_READ_HEX);
+  // The read is answered; the write waits the gap between requests
+  bench.step();
+  CHECK(bench.is_answered.back());
+  CHECK(results.ended.empty());
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::DROPPED);
+  bench.run(1000);
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
+}
+
+TEST(dropping_bit_writes_leaves_one_whose_write_went_out_and_its_read_back) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler());
+  run_until_sent(bench, BIT_REGISTER_WRITE_HEX);
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  // The write is answered; its read-back waits
+  bench.step();
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  bench.run(1000);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
+  CHECK_EQUAL(bench.wire.holding[0x0007] & 1, 1);
+}
+
 // READ ONLY
 
 TEST(a_read_only_master_refuses_every_write_at_once) {
@@ -1764,9 +1975,7 @@ TEST(a_read_only_master_sends_only_reads) {
   bench.run(6000);
   CHECK(bench.sent.size() > 20u);
   for (const Frame &request : bench.sent) {
-    const bool is_register_read = request[1] == 0x03 || request[1] == 0x04 || request[1] == 0x41;
-    const bool is_chrono_read = request[1] == 0x43 && request[2] == 0x13 && (request[3] == 0x09 || request[3] == 0x02);
-    CHECK(is_register_read || is_chrono_read);
+    CHECK(is_read_request(request));
   }
 }
 
@@ -1905,7 +2114,7 @@ TEST(nothing_is_written_when_the_link_comes_up_with_the_board_info_off) {
   CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(), 0u);
   CHECK_EQUAL(bench.wire.requests_with_function(functions::CLEAR_ALARM).size(), 0u);
   for (const Frame &request : bench.wire.requests_with_function(functions::COMMAND)) {
-    CHECK(request[2] == command_groups::CLOCK_AND_CHRONO && request[3] != chrono_operations::SET_CLOCK);
+    CHECK(request[2] == command_groups::CLOCK_AND_CHRONO && !is_chrono_request(request, chrono_operations::SET_CLOCK));
   }
 }
 
@@ -1934,6 +2143,33 @@ TEST(a_wifi_name_longer_than_its_registers_is_cut) {
   }
   CHECK(bench.has_sent(expected));
   CHECK_EQUAL(bench.wire.holding[0x2024 + 16], 0x6161);
+}
+
+TEST(the_board_info_writes_waiting_when_the_link_goes_down_are_dropped_unsent) {
+  SimulatedBench bench;
+  ClockLog log;
+  log.listen(bench.bus);
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.bus.sends_board_info = true;
+  bench.bus.set_board_info(example_board_info());
+  run_until_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX);
+  const std::string wifi_name_write_hex = "01102024";
+  CHECK(!bench.has_sent(wifi_name_write_hex));
+  // The bus loop is held past the link timeout while the Wi-Fi name, signal, clock and state writes wait
+  const size_t sent_at_loss = bench.sent.size();
+  bench.jump(bench.bus.connection_timeout_ms + 1000);
+  bench.step();
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  CHECK_EQUAL(log.lines.size(), 1u);
+  CHECK_TEXT(log.lines[0], "WARNING clock write " + EXAMPLE_LOCAL_TIME + " not confirmed: not sent");
+  bench.run(3000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  // The board info is sent again whole from its first write at link-up
+  const size_t ip_address_write = first_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX, sent_at_loss);
+  CHECK(ip_address_write < bench.sent.size());
+  CHECK(ip_address_write < first_sent(bench, wifi_name_write_hex, sent_at_loss));
+  CHECK(bench.has_sent(wifi_name_write_hex, ip_address_write));
 }
 
 // CLOCK
@@ -2302,26 +2538,6 @@ static Frame with_fewer_bytes(const Frame &answer, size_t byte_count) {
   return shorter;
 }
 
-static bool is_chrono_request(const Frame &request, uint8_t operation) {
-  return request[1] == functions::COMMAND && request[2] == command_groups::CLOCK_AND_CHRONO && request[3] == operation;
-}
-
-TEST(a_write_counts_as_waiting_while_it_is_on_the_wire) {
-  SimulatedBench bench;
-  load_stove_off(bench);
-  bench.run_until_ready();
-  bench.answer_delay_ms = 300;
-  Results results;
-  bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
-  run_until_sent(bench, TARGET_WRITE_PREFIX_HEX);
-  CHECK(results.ended.empty());
-  CHECK(bench.bus.has_waiting_write(0x0008));
-  CHECK(!bench.bus.has_waiting_write(0x0009));
-  bench.run(2000);
-  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
-  CHECK(!bench.bus.has_waiting_write(0x0008));
-}
-
 TEST(a_poll_answer_with_fewer_registers_than_asked_for_is_not_stored) {
   ChangedAnswerBench bench;
   start_stove_off(bench);
@@ -2388,24 +2604,6 @@ TEST(a_chrono_write_of_a_program_past_the_six_ends_not_kept) {
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NOT_KEPT);
 }
 
-TEST(a_chrono_program_with_no_answer_ends_with_no_answer) {
-  SimulatedBench bench;
-  load_stove_off(bench);
-  bench.run_until_ready();
-  ChronoPrograms programs;
-  CHECK(bench.bus.read_chrono_programs(programs));
-  ChronoProgram program = programs[5];
-  program.stop_quarter_hours = 0x1F;
-  // The register reads keep the link up
-  bench.wire.silent_function = functions::COMMAND;
-  const size_t sent_before = bench.sent.size();
-  Results results;
-  bench.bus.write_chrono_program(program, bench.now_ms, results.handler());
-  bench.run(1000);
-  CHECK(bench.has_sent("0143130505001f", sent_before));
-  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
-}
-
 TEST(a_write_answer_naming_another_register_ends_with_no_answer_and_no_read_back) {
   ChangedAnswerBench bench;
   start_stove_off(bench);
@@ -2441,31 +2639,4 @@ TEST(a_clock_write_the_stove_refuses_is_logged_with_its_exception_code) {
   CHECK_EQUAL(bench.bus.last_exception_code(), 3);
   CHECK_EQUAL(log.lines.size(), 1u);
   CHECK_TEXT(log.lines[0], "WARNING clock write " + EXAMPLE_LOCAL_TIME + " not confirmed: refused (exception 3)");
-}
-
-TEST(the_board_info_writes_waiting_when_the_link_goes_down_are_dropped_unsent) {
-  SimulatedBench bench;
-  ClockLog log;
-  log.listen(bench.bus);
-  load_stove_off(bench);
-  bench.run_until_ready();
-  bench.bus.sends_board_info = true;
-  bench.bus.set_board_info(example_board_info());
-  run_until_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX);
-  const std::string wifi_name_write_hex = "01102024";
-  CHECK(!bench.has_sent(wifi_name_write_hex));
-  // The bus loop is held past the link timeout while the Wi-Fi name, signal, clock and state writes wait
-  const size_t sent_at_loss = bench.sent.size();
-  bench.jump(bench.bus.connection_timeout_ms + 1000);
-  bench.step();
-  CHECK(!bench.bus.is_connected(bench.now_ms));
-  CHECK_EQUAL(log.lines.size(), 1u);
-  CHECK_TEXT(log.lines[0], "WARNING clock write " + EXAMPLE_LOCAL_TIME + " not confirmed: not sent");
-  bench.run(3000);
-  CHECK(bench.bus.is_connected(bench.now_ms));
-  // The board info is sent again whole from its first write at link-up
-  const size_t ip_address_write = first_sent(bench, BOARD_INFO_WRITE_PREFIX_HEX, sent_at_loss);
-  CHECK(ip_address_write < bench.sent.size());
-  CHECK(ip_address_write < first_sent(bench, wifi_name_write_hex, sent_at_loss));
-  CHECK(bench.has_sent(wifi_name_write_hex, ip_address_write));
 }

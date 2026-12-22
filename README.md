@@ -78,8 +78,9 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
    [Entities](docs/entities.md#entity-keys). Install again. Now the controls send commands to the stove.
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
-This is the smallest device file for the steps above. It only reads: with `read_only` at its default, `true`, the
-two numbers send nothing. Its `external_components:` source is for a public repository.
+This device file has only what the steps above use: "Stove connected", the four values to compare with the panel,
+the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only` at its default,
+`true`, the two numbers send nothing. Its `external_components:` source is for a public repository.
 [Setup](docs/setup.md#where-the-code-comes-from) has the form for a private one.
 
 ```yaml
@@ -92,7 +93,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
     components: [ceza_modbus]
 
 logger:
@@ -123,12 +124,14 @@ ceza_modbus:
 binary_sensor:
   - platform: ceza_modbus
     stove_connected:
+    limits_from_stove:
 
 text_sensor:
   - platform: ceza_modbus
     stove_state:
     stove_firmware_code:
     stove_last_command_result:
+    stove_limits:
 
 sensor:
   - platform: ceza_modbus

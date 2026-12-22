@@ -204,11 +204,39 @@ class CoverageReportTest(unittest.TestCase):
         self.assertEqual(code, 2, output)
         self.assertIn("no line of a header of the folder", output)
 
+    def test_stops_on_a_branch_minimum_without_a_branch_of_the_folder(self):
+        (self.root / "lines.lcov").write_text(lcov(self.folder, {2: 1, 3: 1, 5: 1, 6: 1}))
+        code, output = self.run_report([self.root / "lines.lcov"], None, "--min-branches", "100")
+        self.assertEqual(code, 2, output)
+        self.assertIn("--min-branches with no branch of a header of the folder", output)
+
     def test_stops_on_an_export_of_another_kind(self):
         (self.root / "counts.txt").write_text("")
         code, output = self.run_report([self.root / "counts.txt"])
         self.assertEqual(code, 2, output)
         self.assertIn("not an .lcov or .json export", output)
+
+    def test_leaves_out_a_blank_line_and_a_comment_line(self):
+        (self.root / "all.lcov").write_text(lcov(self.folder, {1: 0, 2: 1, 3: 1, 4: 0, 5: 1, 6: 1}))
+        code, output = self.run_report([self.root / "all.lcov"])
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{HEADER_NAME:<28}      4      4   100.00", output)
+        self.assertIn("Lines never run: 0\n", output)
+
+    def test_stops_on_a_folder_with_no_header(self):
+        exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))
+        self.folder = self.root / "empty"
+        self.folder.mkdir()
+        code, output = self.run_report(exports)
+        self.assertEqual(code, 2, output)
+        self.assertIn("no header in", output)
+
+    def test_stops_on_an_export_it_cannot_read(self):
+        (self.root / "broken.json").write_text("{")
+        exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0)) + [self.root / "broken.json"]
+        code, output = self.run_report(exports)
+        self.assertEqual(code, 2, output)
+        self.assertIn("coverage report cannot run", output)
 
 
 if __name__ == "__main__":

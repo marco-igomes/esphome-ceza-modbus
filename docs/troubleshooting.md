@@ -12,6 +12,8 @@ which `esphome config` refuses a device file, and the known limits.
 | Every write ends "not sent: the board is set to read only" | Set `read_only: false` once the readings match the panel. |
 | A command ends "not sent: …" or "not confirmed …" | Look the result up in [Command results](entities.md#command-results). |
 | Sensors read `unknown` | The board does not reach the stove, or has not read the value yet. See [Safety, Faults](safety.md#faults). |
+| The thermostat or a number whose range comes from the stove is missing | The log says which of three causes. "the stove gave no limits in 10 s": the board restarts once when it gets them, if they hold a usable range; after a restart by software, such as a flash over the air, it says "restart the board to get the thermostat and the numbers" instead: restart it. "stove limits of `<code>` not used": the stove gives no usable range for that code. "the thermostat is not available": one of its three ranges is not usable, or its levels do not fit one digit. See [Options](options.md#the-stoves-limits). |
+| A command ends "not sent: the stove's limits changed, restart the board" | The stove gives other limits than at this boot. Restart the board. See [Options](options.md#the-stoves-limits). |
 | An entity is missing in the client | The device file does not list its key. See [Entities](entities.md#entity-keys). |
 | No client shows the link to the stove, or a command result | The device file lists neither `stove_connected` nor `stove_last_command_result`. See [Entities](entities.md#entity-keys). |
 | The board's clock is not the one you meant | The device file has two `time:` entries. Set `time_id` under `ceza_modbus:`. See [Setup](setup.md#the-boards-time). |
@@ -26,11 +28,7 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 
 | Text | Fix |
 | --- | --- |
-| `value must be at most 9.` or `value must be at least 1.` | `highest_power_level` is 1 to 9. |
-| `value must be at least 2.` or `value must be at most 10.` | `room_fan_automatic_level` is 2 to 10. |
-| `target_temperature_min must be below target_temperature_max.`, or the same for `steps_min` and `steps_max` | Set the minimum below the maximum. |
-| `value must be at least 0.` | `service_interval_max_hours` is 0 or more. |
-| `This option only accepts integers with no fractional part. Please remove the fractional part from 30.5.` | A limit takes a whole number. |
+| `[highest_power_level] is an invalid option for [ceza_modbus].` (also `room_fan_automatic_level`, `target_temperature_min`, `target_temperature_max`, `steps_min`, `steps_max`, `service_interval_max_hours`) | Remove the line: since v0.2.0 the board reads these limits from the stove. See [Options](options.md#the-stoves-limits). |
 | `Component ceza_modbus requires baud rate 19200 for the uart referenced by uart_id.` | Set `baud_rate: 19200` in the `uart:` entry. |
 | `Component ceza_modbus requires parity NONE for the uart referenced by uart_id.`, or `requires 8 data bits`, or `requires 1 stop bits` | Leave the parity, data bits and stop bits of the `uart:` entry at ESPHome's defaults, or set them to `NONE`, 8 and 1. |
 | `Component ceza_modbus requires uart referenced by uart_id to declare a tx_pin` (or `a rx_pin`) | Set both `tx_pin` and `rx_pin` in the `uart:` entry. |
@@ -44,9 +42,9 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 | `Platform missing. You must include one of the available platform keys: …` | Add the `esp32:` block with your board. The component sets no board and no framework. |
 | `a stove switch sends no command at boot: remove restore_mode.` (also `remove initial_state.`, `remove restore_state.`) | Remove that key from the switch. |
 | `Inverted is not supported for this platform!.` (under a switch, with `inverted: true` or `inverted: false`) | Remove `inverted:` from the switch. With it, "off" would send the "on" command: a start, for "Stove". |
-| `[min_value] is an invalid option for [target_temperature].` (also `max_value`, `step`, and the other numbers) | Remove the key. The hub options set every range. See [Options](options.md#the-hub-options). |
+| `[min_value] is an invalid option for [target_temperature].` (also `max_value`, `step`, and the other numbers) | Remove the key. The stove's limits set every range. See [Options](options.md#the-stoves-limits). |
 | `[restore_mode] is an invalid option for [climate.ceza_modbus].` | Remove the key. The thermostat restores nothing. |
-| `[stove_type] is an invalid option for [ceza_modbus]. Please check the indentation.` (also `controller_family`, `register_table`) | Remove the key. The firmware has one controller family and one kind of stove, and no key picks them. |
+| `[stove_type] is an invalid option for [ceza_modbus]. Please check the indentation.` (also `controller_family`, `register_table`) | Remove the key. The firmware has one controller family, and no key picks it. The board reads the stove's limits itself. |
 | `Name cannot be None when esphome->friendly_name is not set!.` | The thermostat's default name makes it the device's main entity. Set `friendly_name:` under `esphome:`, or give the thermostat a `name:`. |
 
 ## Known limits

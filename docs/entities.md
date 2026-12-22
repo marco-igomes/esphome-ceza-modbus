@@ -40,7 +40,7 @@ switch:
 | `pellet_feeder_ratio` | Pellet feeder ratio | how long the feeder runs, as a share of each cycle, in % |
 | `room_fan_speed` | Room fan speed | the speed the stove asks of the room fan, in rpm |
 | `combustion_airflow` | Combustion airflow | the airflow the stove asks for, in m³/h |
-| `operating_hours` | Operating hours | the hours the stove has been on over its whole life |
+| `operating_hours` | Operating hours | the hours the stove has been switched on over its whole life, counted by the stove |
 | `hours_until_service` | Hours until service | below zero once the service is overdue |
 | `current_on_time` | Current on time | the hours since the stove was last turned on, counted by the board |
 | `stove_request_count` | Stove request count | the requests sent since the board started |
@@ -52,8 +52,9 @@ switch:
 | Key | Default name | What it shows |
 | --- | --- | --- |
 | `stove_alarm` | Stove alarm | on while an alarm is present |
-| `service_due` | Service due | on once the hours since service pass the service interval |
+| `service_due` | Service due | on once the hours since service pass the service interval, while "Stove" is on |
 | `stove_connected` | Stove connected | on while the stove answers |
+| `limits_from_stove` | Limits from stove | on while the stove gives the ranges, presets and fan modes the entities took at this boot; off while its limits are unread or other than at boot, after a boot with none, and always in a device file with neither the thermostat nor a number whose range comes from the stove. See [Options](options.md#the-stoves-limits) |
 
 `text_sensor:`
 
@@ -67,18 +68,22 @@ switch:
 | `stove_firmware_code` | Stove firmware code | the stove's `D002` |
 | `stove_parameters_code` | Stove parameters code | the stove's `D011` |
 | `stove_last_command_result` | Stove last command result | how the last command ended |
+| `stove_limits` | Stove limits | the limits in use as one line, such as `power levels 1 to 5, room fan levels 1 to 5 and automatic, target 5 to 40 °C, …`; `none` for a part with no usable range, after a boot with no limits, and always in a device file with neither the thermostat nor a number whose range comes from the stove |
 
 `number:`
 
-| Key | Default name |
-| --- | --- |
-| `target_temperature` | Target temperature |
-| `power_level` | Power level |
-| `room_fan_level` | Room fan level |
-| `combustion_air_offset` | Combustion air offset |
-| `pellet_recipe` | Pellet recipe |
-| `hours_since_service` | Hours since service |
-| `service_interval` | Service interval |
+| Key | Default name | Range |
+| --- | --- | --- |
+| `target_temperature` | Target temperature | the stove's limits of `E001` |
+| `power_level` | Power level | the stove's limits of `E600` |
+| `room_fan_level` | Room fan level | the stove's limits of `E601` |
+| `combustion_air_offset` | Combustion air offset | the stove's limits of `E616` |
+| `pellet_recipe` | Pellet recipe | the stove's limits of `E618` |
+| `hours_since_service` | Hours since service | 0 to 65535; the hours the stove has been switched on since the last service, counted by the stove |
+| `service_interval` | Service interval | the stove's limits of `C101` |
+
+A number whose range comes from the stove is not available at a boot where the stove gave no usable range for it.
+See [Options](options.md#the-stoves-limits).
 
 `select:`
 
@@ -108,18 +113,27 @@ switch:
 fan modes and presets. Its default name is `None`, which makes it the device's main entity. So the device file needs
 a `friendly_name:` under `esphome:`, or a `name:` for the thermostat.
 
-The thermostat's range, fan modes and presets come from the [options](options.md#the-hub-options):
+The thermostat's range, fan modes and presets come from [the stove's limits](options.md#the-stoves-limits):
 
-- Range: `target_temperature_min` to `target_temperature_max`. A target outside it is not sent: the result is
-  `E001=<value> not sent: not a valid value`. The rest of the change still goes.
-- Fan modes: `1` up to the level below `room_fan_automatic_level`, and auto.
-- Presets: none, which follows the target temperature. Also `PL1` up to `highest_power_level`. A `PL` preset means
-  manual mode at that power level.
+- Range: the limits of `E001`. A target outside it is not sent: the result is
+  `E001=<value> not sent: not a valid value`. The rest of the change still goes. With heat in it, the stove starts
+  at the target it already holds.
+- Fan modes: `1` up to the level below the highest value of `E601`, auto, and `other level`.
+- Presets: none, which follows the target temperature. Also `PL1` up to the highest value of `E600`, and
+  `other level`. A `PL` preset means manual mode at that power level.
+- It is not available at a boot where one of `E001`, `E600`, `E601` has no usable range. While the stove's limits
+  of those three are unread, or other than at boot, it sends no target, no fan level and no `PL` preset; off, heat
+  and preset none still go. See [Options](options.md#the-stoves-limits).
 
-While the stove holds a room fan level that the fan modes do not list, the thermostat shows no fan mode. While it
-holds a power level that the presets do not list, in manual mode, it shows no preset. In automatic mode it still
-shows the preset none. The thermostat shows the right fan mode or preset again once the level is back inside the
-options.
+Once the stove gives other limits than at boot, the thermostat shows the fan mode and the preset `other level`
+(preset none in automatic mode). While the stove's limits are unread, it keeps the fan mode and the preset it
+showed.
+
+While the stove holds a room fan level that the fan modes do not list, the thermostat shows the fan mode
+`other level`. While it holds a power level that the presets do not list, in manual mode, it shows the preset
+`other level`. In automatic mode it still shows the preset none. The thermostat shows the right fan mode or preset
+again once the level is back inside the stove's limits. Picking `other level` sends nothing: the result is
+`E600=0 not sent: not a valid value` for the preset, `E601=0 not sent: not a valid value` for the fan mode.
 
 ## Good to know before you press things
 
@@ -138,7 +152,7 @@ options.
 ### Thermostat and modes
 
 - "Stove state" and the thermostat's action show the state the stove reports (`D009`). Igniting and on count as
-  heating. Extinguishing counts as cooling.
+  heating. Extinguishing shows as fan: the flame is out and the fans clear the burner.
 - Setting a target temperature never changes the mode.
 - Preset none switches the stove to automatic mode. A power preset (`PL1`, `PL2`, …) switches it to manual mode at
   that power level.
@@ -177,8 +191,11 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   - With no run recorded, it shows the hours of the last ended run, unknown before the first run.
 - The text sensors show `unknown` while the board does not reach the stove or has not read the value. Text sensors
   are "Stove state", "Alarm message", "Firmware code" and the like. A client shows them as unknown.
-- The stove reports "Service due" only while it runs. With the stove off, it reads off, even when the service is
-  due.
+- "Operating hours" and "Hours since service" count while the stove is switched on ("Stove" on), whether it burns
+  or not. After an alarm the stove stays switched on until "Stove" off, also after "Clear alarm", so the hours in
+  failure count too. "Current on time" counts only burning time.
+- The stove reports "Service due" (`D402`) only while it is switched on ("Stove" on), failure included. With
+  "Stove" off, it reads off, even when the service is due.
 - "Combustion airflow" (`D154`) has no documented unit. The component reads it as cubic feet per minute and shows
   it in m³/h.
 - "Fumes temperature" (`D507`): a value over 230 °C is alarm 4. The low limit of alarm 2 (no flame) is 30 °C in
@@ -191,6 +208,9 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - A command that the board's checks stop at once does not count. Its result starts with `not sent: …`.
 - "Stove last command result" says how each command ended, as `<code>=<value> <result>`. See the table below.
 - That entity holds the last result only. The log keeps each result with its source.
+- The three counts are ESPHome sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count
+  moves in steps of 2 or more. At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there
+  after about three weeks without a restart.
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
   `(unread: D100)`, or how old a read was.
 
@@ -230,6 +250,7 @@ translates them.
 | `not sent: no link to the stove` | The link is down. | Check the wiring and the stove. |
 | `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
 | `not sent in time` | The command waited more than 2 s for its turn. | Press again. |
+| `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off came before the board wrote it. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
 | `not sent: too many commands waiting` | 8 commands already waited. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |
 | `not sent: unknown controller firmware` | `D002` is not one the table lists. | See [Setup](setup.md#a-firmware-code-the-table-does-not-list). |
@@ -241,6 +262,7 @@ translates them.
 | `not sent: pellet loading or burner cleaning is on` | The command was a start-type command (see [the start checks](safety.md#the-start-checks)), and one of three things holds. A run shows. Or a start of a run waits. Or a start of a run went out less than 10 s ago. | Turn the running one off first. After a start of a run, wait 10 s. |
 | `not sent: the stove's state is not read yet` | A value the command needs is not read. Or, for a start-type command, the alarm or the stove state is too old (1.5 s, see [the start checks](safety.md#the-start-checks)). [The start checks](safety.md#the-start-checks) and [Stops](safety.md#stops) list the values each command needs. | Wait a second, then press again. If it stays, the stove does not answer these reads. Use its panel. The log line names the code, such as `(read 1.8 s ago: D012)`. "Log stove values" logs `value <code>=not read` for each code not read. |
 | `not sent: outside the stove's limits` | The value is outside the limits the stove gave for the setting. | Pick a value inside the limits. |
-| `not sent: the stove's limits are not read yet` | The board has not read the limits since the link came up. | Wait a few seconds, then press again. |
-| `not sent: not a valid value` | The code cannot take this value. An example is a fraction of a whole step. Another is a value other than 0 or 1 for an on/off code. | Pick another value. |
+| `not sent: the stove's limits are not read yet` | The board has not read the limits since the link came up. Or a device file's automation asked an entity that got no range at boot. | Wait a few seconds, then press again. See [Options](options.md#the-stoves-limits). |
+| `not sent: the stove's limits changed, restart the board` | The stove gives other limits for the setting than at this boot. | Restart the board. |
+| `not sent: not a valid value` | The code cannot take this value. An example is a fraction of a whole step. Another is a value other than 0 or 1 for an on/off code. On the thermostat, it is a target outside its range, or the fan mode or preset `other level`, shown as `0`. The rest of the change still goes, a start too. | Pick another value. |
 | `not sent: the code cannot be written` | The code is read-only, or not in the table, or it is `D012` outside "Clear alarm". Or it is a chrono code (`Z311` to `Z426`) and the board has not read the programs yet. Or the table breaks its own rules, which the Ph2 table does not: a chrono row of a seventh program, or past the program's record; a write method the code does not know; two codes sent as a pair that are not two whole registers next to each other. | Check the code. For a chrono code, wait until the programs are read. |

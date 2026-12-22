@@ -75,6 +75,7 @@ enum class CommandResult {
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table lists
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
+  TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by an F000 = 0 asked for before its write went out
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of a run no read shows yet, needs the stove off
@@ -83,6 +84,7 @@ enum class CommandResult {
   STATE_UNKNOWN,     // not sent: a state the command needs is unread, or for a start read too long ago
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
+  LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
   INVALID_VALUE,     // not sent: the code cannot take this value
   NOT_WRITABLE,      // not sent: the code is read only, or not in the table
 };
@@ -118,6 +120,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: unknown controller firmware";
     case CommandResult::WRITES_BLOCKED:
       return "not sent: controller firmware unread or unknown";
+    case CommandResult::TURNED_OFF_BEFORE_SENT:
+      return "not sent: turned off before it was sent";
     case CommandResult::ALARM_PRESENT:
       return "not sent: alarm present, clear it first";
     case CommandResult::ALARM_UNKNOWN:
@@ -134,6 +138,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: outside the stove's limits";
     case CommandResult::LIMITS_UNKNOWN:
       return "not sent: the stove's limits are not read yet";
+    case CommandResult::LIMITS_CHANGED:
+      return "not sent: the stove's limits changed, restart the board";
     case CommandResult::INVALID_VALUE:
       return "not sent: not a valid value";
     case CommandResult::NOT_WRITABLE:
@@ -166,6 +172,8 @@ inline CommandResult to_command_result(WriteResult result) {
       return CommandResult::BUSY;
     case WriteResult::BLOCKED:
       return CommandResult::WRITES_BLOCKED;
+    case WriteResult::DROPPED:
+      return CommandResult::TURNED_OFF_BEFORE_SENT;
   }
   return CommandResult::NO_ANSWER;
 }
@@ -227,6 +235,11 @@ inline bool is_start_command(const std::string &code, float value) {
 // What a text sensor shows while its value is not known.
 constexpr const char *UNKNOWN_TEXT = "unknown";
 
+// The code a command of two codes shows, such as `E615+E616`.
+inline std::string pair_code(const char *first_code, const char *second_code) {
+  return std::string(first_code) + "+" + second_code;
+}
+
 // One stove on one bus.
 class Stove {
  public:
@@ -274,6 +287,7 @@ class Stove {
   Stove &operator=(const Stove &) = delete;
 
   const CodeTable &table() const { return table_; }
+  const Bus &bus() const { return bus_; }
 
   // VALUES
 
@@ -411,7 +425,7 @@ class Stove {
     now_ms_ = now_ms;
     const CodeRow *first = find_code(table_, first_code);
     const CodeRow *second = find_code(table_, second_code);
-    const Command command = {std::string(first_code) + "+" + second_code, value, now_ms, source};
+    const Command command = {pair_code(first_code, second_code), value, now_ms, source};
     if (!is_sendable(first, command) || !is_sendable(second, command)) {
       return false;
     }
@@ -499,6 +513,16 @@ class Stove {
       waiting = waiting_for_confirmation_.erase(waiting);
       finish(command, is_confirmed_now ? CommandResult::CONFIRMED : CommandResult::NOT_CONFIRMED);
     }
+  }
+
+  // True while no command the board took is on the bus or waits for the stove's report, the logic state (D006) is
+  // read and shows no motor run on or starting, and no start's rate limit or wait after a stove start runs.
+  bool is_idle() const {
+    const bool is_start_remembered =
+        stove_start_went_out_ms_.has_value() ||
+        std::any_of(starts_.begin(), starts_.end(), [](const StartRecord &start) { return start.taken_ms.has_value(); });
+    return !bus_.has_unfinished_write() && waiting_for_confirmation_.empty() && has_value(codes::LOGIC_STATE) &&
+           !is_motor_run_on_or_starting() && !is_start_remembered;
   }
 
  private:
@@ -662,8 +686,8 @@ class Stove {
     }
   }
 
-  // To call first in the command's handler: the bus ended it. Forgets when a start that ended "already set" was
-  // taken; notes when a stove start (F000 = 1) or a motor-run start that may have gone out ended.
+  // To call first in the command's handler: the bus ended it. Empties `taken_ms` of a start that ended "already
+  // set"; notes when a stove start (F000 = 1) or a motor-run start that may have gone out ended.
   void end_on_bus(const Command &command, WriteResult result) {
     StartRecord *start = find_start(command);
     if (start == nullptr) {
@@ -680,7 +704,7 @@ class Stove {
     if (!is_frame_sent(result)) {
       return;
     }
-    // A result that sent a frame comes only from inside Bus::loop
+    // The frame went out in the bus loop running now
     if (command.code == codes::STOVE_POWER) {
       stove_start_went_out_ms_ = bus_.loop_time_ms();
     } else if (is_motor_run_code(command.code)) {
@@ -918,8 +942,13 @@ class Stove {
       const uint16_t bits = command.value != 0.0f ? mask : 0;
       begin_on_bus(command);
       // A stop does not wait for the poll that follows a request with no answer
-      return mark_taken_if(
+      const bool is_taken = mark_taken_if(
           bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
+      // A stove start whose write frame has not gone out is not sent after a stop
+      if (is_stove_stop(command)) {
+        bus_.drop_unsent_bit_writes(row.address, mask, mask);
+      }
+      return is_taken;
     }
     std::vector<uint16_t> registers;
     if (!encode_within_limits(row, command, registers)) {

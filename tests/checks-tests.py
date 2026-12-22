@@ -1,4 +1,5 @@
 """Tests of the folder's check-*.py scripts: each finds every planted break once and passes the files near a rule.
+Also the two refusals of example-source.py.
 
 Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
 """
@@ -7,7 +8,9 @@ Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,13 +69,14 @@ CHECK_STAND_IN = PRIVATE_DATA.THIS_CHECK.as_posix()
 GIT_VARIABLE_SETS = (("GIT_DIR",), ("GIT_DIR", "GIT_WORK_TREE"), ("GIT_INDEX_FILE",), ("GIT_COMMON_DIR",))
 # A fixture line the private data check cannot read as a request and an answer
 PLANTED_FIXTURE_NOT_HEX = "request answer\n"
+# The address of the planted stove in the frames of the planted fixtures
+PLANTED_STOVE_ADDRESS = 1
 # The planted table file of the private data check, then the registers the check must read from it
 PLANTED_TABLE_FILE = ("constexpr BusProfile BUS_PROFILE = {\n    .board_info = {\n"
                       "        .ip_address_register = 0x1A04,\n        .ssid_register = 0x1B20,\n"
                       "        .ssid_register_count = 10,\n    },\n"
                       "    .password_registers = {RegisterKind::INPUT_REGISTER, 0x0C3E, 3},\n};\n")
 PLANTED_BOARD_INFO_REGISTERS = (0x1A04, 0x1B20, 10)
-PLANTED_STOVE_ADDRESS = 1
 PLANTED_PASSWORD_REGISTERS = [(0x04, 0x0C3E), (0x04, 0x0C3F), (0x04, 0x0C40)]
 # Changes of the planted table file: each leaves a table file the private data check must stop at
 PLANTED_TABLE_FILE_STOPS = {
@@ -84,6 +88,24 @@ PLANTED_TABLE_FILE_STOPS = {
     "no_ssid_register": ("        .ssid_register = 0x1B20,\n", ""),
     "no_password_registers": ("    .password_registers = {RegisterKind::INPUT_REGISTER, 0x0C3E, 3},\n", ""),
 }
+
+# The API key and OTA lines every example needs; added after a planted example that has no such top-level key
+API_LINES = "api:\n  encryption:\n    key: !secret api_encryption_key\n"
+OTA_LINES = "ota:\n  - platform: esphome\n    encryption:\n"
+# The release line of the examples, as the check lets it stand
+RELEASE_LINES = ("external_components:\n  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0\n"
+                 "    components: [ceza_modbus]\n")
+# The tags that bring a part from another file or the environment
+FILE_TAGS = ("include", "include_dir_list", "include_dir_merge_list", "include_dir_named", "include_dir_merge_named")
+
+
+def with_api_and_ota(text: str) -> str:
+    """`text` with API_LINES and OTA_LINES after it, each when the text has no such top-level key."""
+    for key, lines in (("api", API_LINES), ("ota", OTA_LINES)):
+        if not re.search(rf"^\ufeff?{key}\b", text, re.MULTILINE):
+            text += lines
+    return text
+
 
 # Planted files of the stove safety check: each breaks one rule once
 PLANTED_BREAKS = {
@@ -103,9 +125,15 @@ PLANTED_BREAKS = {
     "motor_run_as_a_code_name": "switch:\n  - platform: template\n    restore_mode: DISABLED\n    turn_on_action:\n"
                                 "      - lambda: 'ceza_modbus::send_on(ceza_modbus::codes::PELLET_LOADING, \"x\");'\n",
     "api_actions": "api:\n  encryption:\n    key: !secret api_key\n  actions:\n    - action: start\n",
-    "api_actions_at_another_indent": "api:\n    encryption:\n      key: !secret api_key\n    actions:\n      - action: start\n",
-    "api_services": "api:\n  services:\n    - service: start\n",
-    "mqtt": "mqtt:\n  broker: !secret mqtt_broker\n",
+    "api_actions_at_another_indent": ("api:\n    encryption:\n      key: !secret api_key\n    actions:\n"
+                                      "      - action: start\n"),
+    "api_services": API_LINES + "  services:\n    - service: start\n",
+    "api_actions_as_a_quoted_key": API_LINES + "  \"actions\":\n    - action: start\n",
+    "api_actions_with_a_space_before_its_colon": API_LINES + "  actions :\n    - action: start\n",
+    "api_actions_list_at_the_indent_of_its_key": API_LINES + "  actions:\n  - action: start\n",
+    "api_without_a_key": "api:\n  port: 6053\n",
+    "api_with_an_empty_key": "api:\n  encryption:\n    key: ''\n",
+    "mqtt": "mqtt:\n  broker: broker.example\n",
     "web_server": "web_server:\n  port: 80\n",
     "zigbee": "zigbee:\n  router: true\n",
     "plain_start_as_a_code_name": button_lambda('ceza_modbus::send_on(ceza_modbus::codes::STOVE_POWER, "x");'),
@@ -116,7 +144,8 @@ PLANTED_BREAKS = {
     "burner_cleaning_as_a_code_name": "switch:\n  - platform: template\n    restore_mode: DISABLED\n"
                                       "    turn_on_action:\n"
                                       "      - lambda: 'ceza_modbus::send_on(codes::BURNER_CLEANING, \"x\");'\n",
-    "api_actions_after_a_comment": "api: # the native API\n  actions:\n    - action: start\n",
+    "api_actions_after_a_comment": "api: # the native API\n  encryption:\n    key: !secret api_encryption_key\n"
+                                   "  actions:\n    - action: start\n",
     "bus_write_register_bits": button_lambda("ceza_modbus::bus().write_register_bits(0x0007, 1, 1, millis(), "
                                              "nullptr);"),
     "bus_write_registers": button_lambda("ceza_modbus::bus().write_registers(0x0008, {21}, millis(), nullptr);"),
@@ -131,9 +160,71 @@ PLANTED_BREAKS = {
        for member in STOVE_SAFETY.BOARD_CHECK_MEMBERS},
     "setup_bus_in_an_example": button_lambda("ceza_modbus::setup_bus(id(device_uart_stove), false, true);"),
     "setup_stove_in_an_example": button_lambda("ceza_modbus::setup_stove(true, nullptr);"),
+    "captive_portal": "captive_portal:\n",
+    "captive_portal_after_a_listed_key": "logger:\ncaptive_portal:\n",
+    "espnow": "espnow:\n",
+    "packages": "packages:\n  base:\n    url: https://example.com/base\n",
+    "merge_key": "<<: {web_server: {port: 80}}\n",
+    "quoted_key": "\"web_server\":\n  port: 80\n",
+    "flow_mapping": "{web_server: {port: 80}}\n",
+    "line_without_a_colon": "web_server\n",
+    "ota_web_server": "ota:\n  - platform: web_server\n",
+    "ota_web_server_beside_esphome": OTA_LINES + "  - platform: web_server\n",
+    "ota_http_request_as_a_mapping": "ota:\n  platform: http_request\n",
+    "ota_without_a_platform": "ota: []\n",
+    "ota_as_a_flow_list": "ota: [{platform: web_server}]\n",
+    "ota_item_as_a_flow_mapping": "ota:\n  - {platform: web_server}\n",
+    "ota_platform_as_a_quoted_key": "ota:\n  - \"platform\": web_server\n",
+    "ota_platform_with_a_space_before_its_colon": "ota:\n  - platform : web_server\n",
+    "ota_merge_key_in_the_esphome_item": OTA_LINES + "    <<: {platform: web_server}\n",
+    "ota_item_without_a_platform": "ota:\n  - port: 3232\n",
+    "ota_esphome_without_encryption": "ota:\n  - platform: esphome\n",
+    "ota_esphome_as_a_mapping_without_encryption": "ota:\n  platform: esphome\n",
+    **{f"tag_{tag}": f"logger: !{tag} logger.yaml\n" for tag in FILE_TAGS},
+    "tag_env_var": "logger:\n  level: !env_var LOG_LEVEL\n",
+    "secret_on_another_key": "logger:\n  level: !secret log_level\n",
+    "secret_on_the_ota_key": OTA_LINES + "      key: !secret ota_key\n",
+    "includes": "esphome:\n  name: x\n  includes:\n    - extra.h\n",
+    "includes_as_a_flow_list": "esphome:\n  includes: [extra.h]\n",
+    "includes_c": "esphome:\n  includes_c:\n    - extra.c\n",
+    "second_external_source": RELEASE_LINES + "  - source: github://someone/other@main\n",
+    "external_source_as_a_mapping": "external_components:\n  - source:\n      type: git\n"
+                                    "      url: https://example.com/other\n",
+    "external_components_as_a_flow_list": "external_components: [{source: github://someone/other@main}]\n",
+    "release_line_twice": RELEASE_LINES + RELEASE_LINES.removeprefix("external_components:\n"),
+    "libraries": "esphome:\n  libraries:\n    - someone/somelib\n",
+    **{f"platformio_options_{key}": f"esphome:\n  platformio_options:\n    {key}: someone/something\n"
+       for key in STOVE_SAFETY.PLATFORMIO_FETCH_KEYS},
+    "framework_components": "esp32:\n  framework:\n    components: [someone/somecomp^1.0.0]\n",
+    "framework_source": "esp32:\n  framework:\n    source: https://example.com/esp-idf.tar.xz\n",
+    "framework_source_in_a_flow_mapping": "esp32:\n  framework: {type: esp-idf, source: https://example.com/x}\n",
 }
 # The planted files with two switches, and the line of the switch that breaks the rule
 PLANTED_LINES = {"switch_before_a_good_one": 2, "switch_after_a_good_one": 4}
+# Planted files and the problem each gives, with the line of the key or platform
+PLANTED_MESSAGES = {
+    "captive_portal_after_a_listed_key": "examples/device.yaml:2: captive_portal is not a key an example may hold",
+    "ota_web_server_beside_esphome": "examples/device.yaml:4: under ota:, only platform: esphome, not web_server",
+    "ota_without_a_platform": "examples/device.yaml:1: ota: without platform: esphome",
+    "ota_item_as_a_flow_mapping": "examples/device.yaml:2: under ota:, only platform: esphome, not "
+                                  "{platform: web_server}",
+    "ota_item_without_a_platform": "examples/device.yaml:2: under ota:, only platform: esphome, not none",
+    "ota_esphome_without_encryption": "examples/device.yaml:2: ota: platform esphome without encryption:",
+    "api_without_a_key": "examples/device.yaml: api: without encryption: key",
+    "tag_include": "examples/device.yaml:1: !include is not allowed in an example",
+    "tag_env_var": "examples/device.yaml:2: !env_var is not allowed in an example",
+    "secret_on_another_key": "examples/device.yaml:2: !secret is allowed only on the Wi-Fi ssid and password and "
+                             "the API key",
+    "includes": "examples/device.yaml:3: includes: is not allowed in an example",
+    "second_external_source": "examples/device.yaml:4: under external_components:, only this repository's release",
+    "release_line_twice": "examples/device.yaml:1: under external_components:, only this repository's release",
+    "libraries": "examples/device.yaml:2: esphome: libraries: an example fetches no library",
+    "platformio_options_lib_deps": "examples/device.yaml:3: esphome: platformio_options: lib_deps: an example "
+                                   "fetches nothing through PlatformIO",
+    "framework_components": "examples/device.yaml:3: esp32: framework: components: an example fetches no ESP-IDF "
+                            "part",
+    "framework_source": "examples/device.yaml:3: esp32: framework: source: an example uses ESPHome's own ESP-IDF",
+}
 # Planted files the check must pass: forms near a rule that break none
 PLANTED_PASSES = {
     "member_in_a_comment": "# bus().read_only is set by setup_bus only\nsensor:\n  - platform: template\n"
@@ -144,6 +235,20 @@ PLANTED_PASSES = {
     "component_switches_without_restore_mode": "switch:\n  - platform: ceza_modbus\n    stove:\n"
                                                "    pellet_loading:\n      name: Pellet loading\n",
     "component_climate_without_restore_mode": "climate:\n  - platform: ceza_modbus\n    name: None\n",
+    "ota_esphome": OTA_LINES,
+    "ota_esphome_as_a_mapping": "ota:\n  platform: esphome\n  encryption:\n",
+    "ota_esphome_quoted_after_comments": "ota:  # firmware upload\n# the only one\n  - platform: \"esphome\"\n"
+                                         "    encryption:\n",
+    "wifi_secrets": "wifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password\n",
+    "tag_words_in_a_lambda": "button:\n  - platform: template\n    on_press:\n      - lambda: |-\n"
+                             "          // neither !secret nor !include x is YAML here\n",
+    "release_line_with_comments": "external_components:\n  # this repository\n"
+                                  + RELEASE_LINES.removeprefix("external_components:\n") + "\n",
+    "fetch_keys_holding_nothing": "esphome:\n  name: x\n  includes: []\n  libraries: []\n  platformio_options:\n"
+                                  "    board_build.flash_mode: dio\nesp32:\n  framework:\n    type: esp-idf\n"
+                                  "    components: []\n",
+    "script": "script:\n  - id: device_script_x\n    then:\n      - logger.log: x\n",
+    "key_in_a_comment": "# captive_portal:\nlogger:\n",
 }
 CLEAN_EXAMPLE = (
     "switch:\n  - id: device_switch_stove\n    platform: template\n    restore_mode: DISABLED\n"
@@ -152,8 +257,38 @@ CLEAN_EXAMPLE = (
     "    entity_category: config\n"
     "    turn_on_action:\n      - lambda: 'ceza_modbus::send_on(codes::BURNER_CLEANING, \"x\");'\n"
     "  - platform: ceza_modbus\n    stove:\n"
-    "climate:\n  - platform: template\n    restore_mode: NO_RESTORE\n"
+    "climate:\n  - platform: template\n    restore_mode: NO_RESTORE\n" + API_LINES + OTA_LINES
 )
+
+# The API key and OTA lines as `esphome config` prints them
+LOADED_API_AND_OTA = ("api:\n  encryption:\n    key: !secret 'api_encryption_key'\n  port: 6053\n"
+                      "ota:\n  - platform: esphome\n    encryption:\n      key: !secret 'api_encryption_key'\n"
+                      "    version: 2\n")
+# Outputs of `esphome config` planted for the stove safety check: each breaks one rule once
+PLANTED_LOADED_BREAKS = {
+    "api_actions": LOADED_API_AND_OTA.replace("  port: 6053\n", "  actions:\n    - action: start\n"),
+    "api_without_a_key": LOADED_API_AND_OTA.replace("  encryption:\n    key: !secret 'api_encryption_key'\n", ""),
+    "ota_web_server": LOADED_API_AND_OTA + "  - platform: web_server\n",
+    "ota_esphome_without_encryption": LOADED_API_AND_OTA.replace(
+        "    encryption:\n      key: !secret 'api_encryption_key'\n", ""),
+    "switch_restored": LOADED_API_AND_OTA + ("switch:\n  - platform: template\n    name: X\n"
+                                             "    restore_mode: ALWAYS_ON\n"),
+    "includes": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes:\n    - extra.h\n",
+    "libraries": LOADED_API_AND_OTA + "esphome:\n  name: x\n  libraries:\n    - someone/somelib\n",
+    "lib_deps": LOADED_API_AND_OTA + "esphome:\n  platformio_options:\n    lib_deps:\n      - someone/somelib\n",
+    "framework_components": LOADED_API_AND_OTA + "esp32:\n  framework:\n    components:\n      - someone/somecomp\n",
+}
+# Outputs of `esphome config` the check must pass: the rules of the examples as written only do not apply
+PLANTED_LOADED_PASSES = {
+    "defaults": LOADED_API_AND_OTA + "esphome:\n  name: x\n  platformio_options: {}\n  includes: []\n"
+                "  includes_c: []\n  libraries: []\nesp32:\n  framework:\n    type: esp-idf\n    components: []\n",
+    "local_source": LOADED_API_AND_OTA + "external_components:\n  - source:\n      path: ../components\n"
+                    "      type: local\n    components:\n      - ceza_modbus\n    refresh: 1d\n",
+    "framework_source_esphome_sets": LOADED_API_AND_OTA + "esp32:\n  framework:\n    type: esp-idf\n"
+                                     "    source: pioarduino/framework-espidf@https://example.com/esp-idf.zip\n",
+    "wifi_networks": LOADED_API_AND_OTA + "wifi:\n  networks:\n    - ssid: !secret 'wifi_ssid'\n"
+                     "      password: !secret 'wifi_password'\n",
+}
 
 # The component's folder, which the stove safety check reads beside the examples
 COMPONENT = TESTS.parent / "components" / "ceza_modbus"
@@ -209,10 +344,6 @@ PLANTED_COMPONENT_BREAKS = {
     "switch_sends_the_stove_power": ("switch/__init__.py", '"code": "F004"', '"code": "F000"'),
     "select_sends_the_alarm": ("select/__init__.py", '"code": "F001"', '"code": "D012"'),
     "mode_select_options_swapped": ("select/__init__.py", '["manual", "automatic"]', '["automatic", "manual"]'),
-    "preset_prefix_of_the_climate_file": ("climate/__init__.py", 'POWER_PRESET_PREFIX = "PL"',
-                                          'POWER_PRESET_PREFIX = "PX"'),
-    "preset_prefix_of_the_header": ("ceza-stove-climate.h", 'POWER_PRESET_PREFIX = "PL"',
-                                    'POWER_PRESET_PREFIX = "PX"'),
 }
 # Changes of the component's files the stove safety check must pass: forms near a rule that break none
 PLANTED_COMPONENT_PASSES = {
@@ -276,7 +407,7 @@ def added_interval(action: str) -> tuple[str, str]:
 
 # The end of "Blink blue", and of "Blink yellow" with the light
 BLINK_BLUE_END = "            - state: false\n              duration: 250ms\n      - strobe:"
-LIGHT_END = "              duration: 250ms\n\n# https://esphome.io/components/script.html\nscript:"
+LIGHT_END = "              duration: 250ms\n\n# https://esphome.io/components/script/\nscript:"
 # The end of device_script_show_status's lambda
 SHOW_STATUS_END = "              id(device_script_show_when_connected).execute();\n            }\n          }\n"
 
@@ -299,11 +430,15 @@ PLANTED_STATUS_LED_BREAKS = {
     "connected_starts_a_blink": (CONNECTED_ACTION_LINE, "            - light.turn_on:\n"
                                  "                id: device_status_led\n                effect: \"Blink yellow\"\n"),
     "effect_not_of_the_led": (LAST_LINE, LAST_LINE + extra_led_script('"Blink grey"')),
+    "lambda_effect_not_of_the_led": (LAST_LINE, LAST_LINE + "  - id: device_script_test\n    then:\n"
+                                     "      - lambda: |-\n"
+                                     '          id(device_light_test).turn_on().set_effect("Blink grey").perform();\n'),
     "led_not_internal": ("    internal: true", "    internal: false"),
     "led_internal_commented_out": ("    internal: true", "    # internal: true"),
     "blink_blue_is_red": ("              red: 0%\n", "              red: 100%\n"),
     "blink_yellow_is_blue": ("              red: 100%\n              green: 100%\n              blue: 0%\n",
                              "              red: 0%\n              green: 0%\n              blue: 100%\n"),
+    "channels_in_rgb_order": ("    channel_colors: GRB", "    channel_colors: RGB"),
     "blink_blue_never_off": (BLINK_BLUE_END, BLINK_BLUE_END.replace("state: false", "state: true")),
     "blink_yellow_never_dark": ("            - state: false\n" + LIGHT_END, "            - state: true\n" + LIGHT_END),
     "when_connected_without_wifi": ("              - wifi.connected:\n", ""),
@@ -518,13 +653,15 @@ def status_led_folder(folder: Path, change: tuple[str, str] | None) -> Path:
 def planted_folder(folder: Path, extra_file: str | None = None, extra_path: str = "examples/device.yaml",
                    component_change: tuple[str, str | None, str] | None = None, has_example: bool = True) -> Path:
     """A folder with a clean example, unless `has_example` is false, and the component's files; `extra_file` at
-    `extra_path` when given, and the component's file changed once when `component_change` is given."""
+    `extra_path` when given, with the API key and OTA lines an example lacks, and the component's file changed once
+    when `component_change` is given."""
     if has_example:
         files_folder(folder, {"examples/clean.yaml": CLEAN_EXAMPLE})
     component = folder / "components" / "ceza_modbus"
     shutil.copytree(COMPONENT, component, ignore=shutil.ignore_patterns("__pycache__"))
     if extra_file is not None:
-        files_folder(folder, {extra_path: extra_file})
+        is_example = Path(extra_path).name not in STOVE_SAFETY.SECRETS_FILES
+        files_folder(folder, {extra_path: with_api_and_ota(extra_file) if is_example else extra_file})
     if component_change is not None:
         file_name, old, new = component_change
         path = component / file_name
@@ -540,8 +677,8 @@ class CheckTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         # Git gets no GIT_ variable of the caller, reads neither the user's nor the system's config, and finds no
         # repository above the temporary folder
-        variables_without_git = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-        environment = mock.patch.dict(os.environ, {**variables_without_git, **self.git_variables()}, clear=True)
+        non_git_variables = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        environment = mock.patch.dict(os.environ, {**non_git_variables, **self.git_variables()}, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
 
@@ -622,15 +759,25 @@ class PrivateDataCheckTest(CheckTest):
 @unittest.skipIf(shutil.which("git") is None, "no git: the private data check reads every file")
 class PrivateDataPublishedFilesCheckTest(CheckTest):
     def test_leaves_out_the_files_git_ignores(self):
-        folder = planted_git_repository(self.folder("ignored"), {"examples/device.yaml": "password: !secret wifi_password\n"})
+        folder = planted_git_repository(self.folder("ignored"),
+                                        {"examples/device.yaml": "password: !secret wifi_password\n"})
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/device.yaml", CHECK_STAND_IN])
 
     def test_passes_a_folder_with_no_private_value(self):
-        folder = planted_git_repository(self.folder("clean"), {"examples/device.yaml": "password: !secret wifi_password\n"})
+        folder = planted_git_repository(self.folder("clean"),
+                                        {"examples/device.yaml": "password: !secret wifi_password\n"})
         self.assertEqual(run_private_data_check(folder), (0, ["3 files checked: no private-looking value"]))
 
     def test_finds_a_value_in_a_file_git_does_not_hold_yet(self):
         folder = planted_git_repository(self.folder("not_added"), {"examples/device.yaml": PLANTED_MAC_ADDRESS})
+        self.assertEqual(run_private_data_check(folder),
+                         (1, ["examples/device.yaml:1: a MAC address", "3 files checked: 1 to fix"]))
+
+    def test_finds_a_value_on_disk_in_a_file_git_holds_clean(self):
+        folder = planted_git_repository(self.folder("changed_on_disk"),
+                                        {"examples/device.yaml": "password: !secret wifi_password\n"})
+        git(folder, "add", "examples/device.yaml")
+        (folder / "examples" / "device.yaml").write_text(PLANTED_MAC_ADDRESS, encoding="utf-8")
         self.assertEqual(run_private_data_check(folder),
                          (1, ["examples/device.yaml:1: a MAC address", "3 files checked: 1 to fix"]))
 
@@ -652,6 +799,15 @@ class PrivateDataPublishedFilesCheckTest(CheckTest):
         git(folder, "add", "examples/old.yaml")
         (folder / "examples" / "old.yaml").rename(folder / "examples" / "new.yaml")
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/new.yaml", CHECK_STAND_IN])
+
+    def test_lists_a_file_whose_name_is_not_utf_8(self):
+        folder = planted_git_repository(self.folder("not_utf_8"), {})
+        name = os.fsdecode(b"examples/\xff.yaml")
+        try:
+            (folder / name).write_text("esphome:\n", encoding="utf-8")
+        except OSError as error:
+            self.skipTest(f"this file system takes no such name: {error}")
+        self.assertIn(name, private_data_files(folder))
 
     def test_reads_the_list_through_a_link_to_the_folder(self):
         folder = planted_git_repository(self.folder("linked"), {})
@@ -742,11 +898,14 @@ class PrivateDataPublishedFilesCheckTest(CheckTest):
         self.assertEqual(private_data_files(folder), [".gitignore", "examples/secrets.yaml", CHECK_STAND_IN])
 
 
-class PrivateDataEveryFileCheckTest(CheckTest):
+class CheckTestSetUpTest(CheckTest):
     def test_starts_with_no_git_variable_of_the_caller(self):
         self.assertEqual({name: value for name, value in os.environ.items() if name.startswith("GIT_")},
-                         self.git_variables())
+                         {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                          "GIT_CEILING_DIRECTORIES": str(Path(self.temporary.name).parent)})
 
+
+class PrivateDataEveryFileCheckTest(CheckTest):
     def test_reads_every_file_of_a_folder_outside_git(self):
         folder = files_folder(self.folder("outside_git"), {"examples/secrets.yaml": PLANTED_SECRETS,
                                                            "build/device.yaml": PLANTED_SECRETS,
@@ -789,6 +948,18 @@ class StoveSafetyCheckTest(CheckTest):
                 self.assertEqual(STOVE_SAFETY.problems(folder),
                                  [f"examples/device.yaml:{line}: a switch without restore_mode: DISABLED"])
 
+    def test_names_the_key_or_the_platform_that_breaks_the_rule(self):
+        for name, message in PLANTED_MESSAGES.items():
+            with self.subTest(name):
+                folder = planted_folder(self.folder(name), PLANTED_BREAKS[name])
+                self.assertEqual(STOVE_SAFETY.problems(folder), [message])
+
+    def test_leaves_out_the_secrets_files(self):
+        for name in sorted(STOVE_SAFETY.SECRETS_FILES):
+            with self.subTest(name):
+                folder = planted_folder(self.folder(name), 'wifi_ssid: "x"\n', f"examples/{name}")
+                self.assertEqual(STOVE_SAFETY.problems(folder), [])
+
     def test_finds_each_planted_break_of_the_component(self):
         for name, change in PLANTED_COMPONENT_BREAKS.items():
             with self.subTest(name):
@@ -810,6 +981,30 @@ class StoveSafetyCheckTest(CheckTest):
         folder = files_folder(self.folder("no_component"), {"examples/clean.yaml": CLEAN_EXAMPLE})
         with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             STOVE_SAFETY.problems(folder)
+
+    def test_finds_each_planted_break_in_what_esphome_loads(self):
+        for name, planted in PLANTED_LOADED_BREAKS.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {"device.yaml.config": planted})
+                self.assertEqual(len(STOVE_SAFETY.esphome_config_problems([folder / "device.yaml.config"])), 1)
+
+    def test_passes_what_esphome_loads_from_each_planted_near_miss(self):
+        for name, planted in PLANTED_LOADED_PASSES.items():
+            with self.subTest(name):
+                folder = files_folder(self.folder(name), {"device.yaml.config": planted})
+                self.assertEqual(STOVE_SAFETY.esphome_config_problems([folder / "device.yaml.config"]), [])
+
+    def test_names_the_output_of_esphome_config_that_breaks_a_rule(self):
+        folder = files_folder(self.folder("two_outputs"), {"clean.yaml.config": LOADED_API_AND_OTA,
+                                                           "device.yaml.config": PLANTED_LOADED_BREAKS["api_actions"]})
+        problems = STOVE_SAFETY.esphome_config_problems([folder / "clean.yaml.config", folder / "device.yaml.config"])
+        self.assertEqual(problems, [f"{folder / 'device.yaml.config'}: api: actions: lets a client send commands"])
+
+    def test_stops_on_an_output_of_esphome_config_that_is_missing_or_empty(self):
+        folder = files_folder(self.folder("empty_output"), {"empty.yaml.config": ""})
+        for path in (folder / "empty.yaml.config", folder / "missing.yaml.config"):
+            with self.subTest(path.name), self.assertRaisesRegex(SystemExit, "the check cannot run"):
+                STOVE_SAFETY.esphome_config_problems([path])
 
 
 class WorkflowCheckTest(CheckTest):
@@ -862,6 +1057,52 @@ class StatusLedCheckTest(CheckTest):
         folder = status_led_folder(self.folder("no_led"), (LED_ID_LINE, LED_ID_LINE.replace("status_led", "led")))
         with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             load_check("check-status-led").problems(folder)
+
+
+class ReleaseLinesCheckTest(CheckTest):
+    CHANGELOG = "# Changelog\n\n## v1.1.0 (date of the tag)\n\n## v1.0.0 (2026-01-01)\n"
+    SOURCE_LINE = "  - source: github://marco-igomes/esphome-ceza-modbus@{}\n"
+    REF_LINE = "      ref: {}\n"
+
+    def release_folder(self, name: str, release: str) -> Path:
+        return files_folder(self.folder(name), {
+            "CHANGELOG.md": self.CHANGELOG, "README.md": self.SOURCE_LINE.format("v1.1.0"),
+            "docs/setup.md": self.REF_LINE.format("v1.1.0"), "examples/device.yaml": self.SOURCE_LINE.format(release)})
+
+    def test_passes_when_every_line_names_the_newest_release(self):
+        self.assertEqual(load_check("check-release-lines").problems(self.release_folder("newest", "v1.1.0")), [])
+
+    def test_finds_a_source_line_and_a_ref_of_an_older_release(self):
+        folder = self.release_folder("older", "v1.0.0")
+        files_folder(folder, {"docs/setup.md": self.REF_LINE.format("v1.0.0")})
+        self.assertEqual(load_check("check-release-lines").problems(folder),
+                         ["docs/setup.md:1: names v1.0.0, not v1.1.0",
+                          "examples/device.yaml:1: names v1.0.0, not v1.1.0"])
+
+    def test_stops_without_a_release_heading(self):
+        folder = files_folder(self.folder("no_heading"), {"CHANGELOG.md": "# Changelog\n"})
+        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
+            load_check("check-release-lines").problems(folder)
+
+
+class ExampleSourceTest(CheckTest):
+    def test_refuses_an_example_that_does_not_name_the_release_once(self):
+        release_line = "  - source: github://marco-igomes/esphome-ceza-modbus@v1.0.0\n"
+        texts = {"none": "external_components:\n", "twice": f"external_components:\n{release_line * 2}"}
+        for name, text in texts.items():
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "does not name the release source once"):
+                load_check("example-source").with_local_source(text, Path("/components"), Path("/out"))
+
+    def test_stops_without_the_secrets_file(self):
+        example_source = load_check("example-source")
+        out = Path(self.temporary.name) / "out"
+        with mock.patch.object(example_source, "REPOSITORY", Path(self.temporary.name)), \
+                mock.patch.object(example_source, "EXAMPLES", self.folder("examples")), \
+                mock.patch.object(sys, "argv", ["example-source.py", "--out", str(out)]), \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            self.assertEqual(example_source.main(), 2)
+        self.assertIn("examples/secrets.yaml is missing", stderr.getvalue())
+        self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

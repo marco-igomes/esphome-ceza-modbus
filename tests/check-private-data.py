@@ -1,7 +1,8 @@
 """Fails when a file of this folder holds a value that looks private.
 
-Run before publishing: `python3 check-private-data.py`. It reads, as they are on disk now, the files a commit can
-hold (tracked, or new and not ignored), or every file of the folder when git gives no list it can trust, and checks:
+Run before publishing: `python3 check-private-data.py`. It reads, as they are on disk now, the files a commit
+can hold (tracked, or new and not ignored), or every file of the folder when git gives no list the check can trust,
+and checks:
   - an IP address (IPv4 or IPv6) outside the ranges kept for documentation (192.0.2.x, 198.51.100.x,
     203.0.113.x, 2001:db8::/32)
   - a MAC address, an e-mail address, a three-digit device number in square brackets
@@ -93,7 +94,7 @@ def password_registers() -> list[tuple[int, int]]:
 
 def published_files(folder: Path) -> list[Path] | None:
     """The files a commit can hold from `folder`, as they are on disk now: tracked, or new and not ignored; None when
-    git gives no list it can trust."""
+    git gives no list the check can trust."""
     try:
         # Git starts a hook or an alias with variables that name its own repository, which may not be the folder's
         repository_variables = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, check=True,
@@ -118,7 +119,7 @@ def published_files(folder: Path) -> list[Path] | None:
 
 
 def folder_files(folder: Path = FOLDER) -> list[Path]:
-    """The files a commit can hold; every file outside SKIPPED_FOLDERS when git gives no list it can trust."""
+    """The files a commit can hold; every file outside SKIPPED_FOLDERS when git gives no list the check can trust."""
     published = published_files(folder)
     if published is not None:
         return published

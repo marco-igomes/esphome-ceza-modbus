@@ -11,7 +11,7 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
 1. Read [How it works](docs/how-it-works.md) and [Safety](docs/safety.md). Every command goes through the checks in
    `components/ceza_modbus/ceza-stove.h`. A change must not add a way around them. To add an entity, a kind of
    stove, a controller family or a board, see the "Add" sections of How it works.
-2. Run the tests and checks. They need a C++20 compiler and Python 3.9 or newer:
+2. Run the tests and checks. They need a C++20 compiler, Python 3.9 or newer and git 2.32 or newer:
 
    ```bash
    make -C tests
@@ -24,8 +24,11 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    make -C tests examples ESPHOME=<esphome>
    ```
 
-   The examples name the latest release. This writes copies that build the code of your clone instead, in
-   `tests/build/examples/`, and runs `esphome config` on each. To build one, run
+   The examples name the latest release, the newest heading of `CHANGELOG.md`; `tests/check-release-lines.py`
+   fails when a line of `README.md`, `docs/` or `examples/` names another. This writes copies that build the code
+   of your clone instead, in `tests/build/examples/`, runs `esphome config` on each, and runs
+   `tests/check-stove-safety.py` on what ESPHome loaded. A copy of your `secrets.yaml` goes there too;
+   `make -C tests clean` removes it. To build one, run
    `esphome compile tests/build/examples/esp32-devkit.yaml`.
 
    A change to the component's options or entity keys also runs the config tests:

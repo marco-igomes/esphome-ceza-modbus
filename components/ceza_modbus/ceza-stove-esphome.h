@@ -204,19 +204,6 @@ inline esphome::optional<std::string> get_text_if_connected(const char *code,
   return stove().get_text_if_connected(code, esphome::millis(), to_string);
 }
 
-// The value of an on/off code for a binary sensor: true when it reads a number other than 0, so for D012 the
-// same as has_alarm(). No value, and `sensor` invalidated, while disconnected or unread.
-template<typename BinarySensor>
-esphome::optional<bool> get_bool_if_connected(const char *code, BinarySensor *sensor) {
-  if (!stove().has_value_if_connected(code, esphome::millis())) {
-    if (sensor->has_state()) {
-      sensor->invalidate_state();
-    }
-    return {};
-  }
-  return stove().is_on(code);
-}
-
 // The value of an on/off code; no value while unread. A switch has no unknown state: while disconnected it
 // keeps what it last showed.
 inline esphome::optional<bool> get_bool(const char *code) {

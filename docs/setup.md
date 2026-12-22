@@ -37,14 +37,15 @@ your ESPHome config folder
 ## Where the code comes from
 
 The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
-Name a release in the `ref`, so a push to the repository changes nothing until you change the `ref`. A released
-tag never changes: a fix gets a new version. The releases are listed in the [Changelog](../CHANGELOG.md).
+Name a release in the `ref`, so a push to a branch changes nothing until you change the `ref`. A fix gets a new
+version. Whoever can push tags can still move a release's tag; name a commit for a build that never changes. The
+releases are listed in the [Changelog](../CHANGELOG.md).
 
 For a public repository, use the short form:
 
 ```yaml
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
     components: [ceza_modbus]
 ```
 
@@ -55,7 +56,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/marco-igomes/esphome-ceza-modbus
-      ref: v0.1.0
+      ref: v0.2.0
       username: <your GitHub user name>
       password: !secret github_read_token
     components: [ceza_modbus]
@@ -84,7 +85,7 @@ How ESPHome fetches the code:
 
 - The next build fetches the same `ref` again after `refresh` (1 day by default). With no network, ESPHome builds
   from the copy it has.
-- A branch name in place of a commit takes what the branch holds at the next refresh.
+- A branch name in place of a release or a commit takes what the branch holds at the next refresh.
 - The fetched code becomes your firmware. See [Safety](safety.md#who-can-reach-it).
 
 ## Compare with the panel
@@ -94,7 +95,8 @@ How ESPHome fetches the code:
 2. Press "Log stove values". The log lists every code of the register table. The register table is the list of the
    stove's codes. For each code, the log shows the value your stove holds. It also shows the limits of the stove's
    settings.
-3. Set the limits in `ceza_modbus:` from this log. See [Options](options.md#the-hub-options).
+3. Check "Stove limits": the ranges, presets and fan modes come from the stove's own limits, which the log above
+   also shows. See [Options](options.md#the-stoves-limits).
 
 Some codes hold private values. These are the board's IP address, the board's Wi-Fi name and the password of the
 technical menu. The log shows "not logged: private" for them.

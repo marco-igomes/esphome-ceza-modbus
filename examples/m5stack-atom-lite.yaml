@@ -9,13 +9,14 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   on_boot:
+    # After the LED is set up, before Wi-Fi starts
     - priority: 600
       then:
         - script.execute: device_script_show_status
 
 # https://esphome.io/components/external_components/
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
     components: [ceza_modbus]
 
 # https://esphome.io/components/esp32/
@@ -25,7 +26,7 @@ esp32:
     type: esp-idf
 
 logger:
-  level: INFO  # each command and its result; VERBOSE adds every request and answer
+  level: INFO  # each command and its result; VERBOSE adds the requests, and their answers but for polls and board info
 
 api:
   encryption:
@@ -41,7 +42,8 @@ wifi:
   password: !secret wifi_password
   on_connect:
     - script.execute: device_script_show_wifi_connected
-    - script.wait: device_script_show_wifi_connected  # the status scripts skip while it runs, even at its last step
+    # device_script_show_status does nothing until this script ends, its 30 s delay included
+    - script.wait: device_script_show_wifi_connected
     - script.execute: device_script_show_status
   on_disconnect:
     - script.stop: device_script_show_wifi_connected
@@ -59,7 +61,8 @@ time:
   #   id: device_time
 
 # The stove's wires go to the Grove port. Modbus RTU as the stove speaks it: 19200 baud, 8 data bits, no parity,
-# 1 stop bit. https://esphome.io/components/uart/
+# 1 stop bit.
+# https://esphome.io/components/uart/
 uart:
   - id: device_uart_stove
     tx_pin: GPIO26
@@ -74,14 +77,6 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
-  # An air pellet insert's limits: set your stove's from what "Log stove values" writes to the log
-  highest_power_level: 5
-  room_fan_automatic_level: 6
-  target_temperature_min: 5
-  target_temperature_max: 40
-  steps_min: -10
-  steps_max: 10
-  service_interval_max_hours: 50000
 
 sensor:
   - platform: ceza_modbus
@@ -108,6 +103,7 @@ binary_sensor:
       id: device_binary_sensor_stove_connected
       on_state:
         - script.execute: device_script_show_status
+    limits_from_stove:
 
 text_sensor:
   - platform: ceza_modbus
@@ -119,6 +115,7 @@ text_sensor:
     stove_firmware_code:
     stove_parameters_code:
     stove_last_command_result:
+    stove_limits:
 
 number:
   - platform: ceza_modbus
@@ -186,7 +183,7 @@ light:
             - state: false
               duration: 250ms
 
-# https://esphome.io/components/script.html
+# https://esphome.io/components/script/
 script:
   # Wi-Fi first, then the stove link (ceza_modbus::is_connected(): true while the stove answers); a call that changes
   # nothing does not restart a blink

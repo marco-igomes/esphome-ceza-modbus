@@ -14,7 +14,7 @@ controller.
 | Kind | air pellet insert: it heats room air and has no water circuit |
 | Power | 9 kW |
 | Power levels | 5, and an automatic mode that follows a target temperature |
-| Room fan | one, with 5 levels and an automatic level |
+| Room fan | one, with 5 levels and an automatic level: `E601` runs from 1 to 6, and 6 is automatic |
 | What the stove measures | room temperature, fumes temperature, fumes extractor speed, combustion airflow |
 | Firmware code, `D002` | `480611_06` |
 | Parameters code, `D011` | `30300001` |

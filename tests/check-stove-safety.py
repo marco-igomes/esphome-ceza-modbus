@@ -1,6 +1,11 @@
 """Fails when the component or an example breaks a safety rule the stove's own checks cannot keep.
 
-In the examples (examples/*.yaml):
+Run with `python3 check-stove-safety.py`: the examples as written, the component's code and its Python tables.
+Run with `python3 check-stove-safety.py --esphome-config <file>...` on the output of `esphome config` for each
+example (`make examples` does): the example rules that read what ESPHome loads, with its substitutions, aliases,
+merge keys and flow forms applied.
+
+In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
   - a switch or climate of another platform than ceza_modbus without `restore_mode: DISABLED` or
     `restore_mode: NO_RESTORE`: a reboot of the board would send a command
   - a lambda that starts the stove (F000 = 1) other than through send_start, or sends D012 other than through
@@ -10,8 +15,16 @@ In the examples (examples/*.yaml):
   - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit
     of the bus or the stove, or a hook of its log, or calls setup_bus or setup_stove: each would undo a check
   - a switch of another platform than ceza_modbus that sends D100 or D104 without `entity_category: config`
-  - `actions:` (or the older `services:`) under `api:`, a `web_server:`, an `mqtt:` or a `zigbee:`: a way in that
-    sends commands
+  - a top-level key not in EXAMPLE_KEYS, `actions:` (or the older `services:`) under `api:`, or an `ota:` item
+    that does not read as `platform: esphome`: a way in that sends commands or installs firmware
+  - no `api: encryption: key:`, or an `ota:` item of platform esphome without `encryption:`
+  - `esphome: includes:` or `includes_c:`, `esphome: libraries:`, `lib_deps`, `extra_scripts`, `platform` or
+    `platform_packages` under `esphome: platformio_options:`, or `esp32: framework: components:`: code from
+    outside this repository
+In the examples as written only:
+  - `!include`, the `!include_dir_...` tags and `!env_var`; `!secret` other than on the Wi-Fi ssid and password
+    and the API key: a part kept in a file the check does not read
+  - under `external_components:` anything but this repository's release line, and `esp32: framework: source:`
 In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
   - the same rules for the start, the alarm, the writes and the members, outside `//` comments
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
@@ -22,7 +35,7 @@ In the component's Python tables, read as text:
   - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, with a
     default restore mode other than DISABLED, or without `block_inverted=True` in its switch schema
   - a switch row of D100 or D104 without `entity_category: config`
-  - climate/__init__.py that names a restore, or another POWER_PRESET_PREFIX than ceza-stove-climate.h
+  - climate/__init__.py that names a restore
   - the F001 select with its options in another order than manual, automatic: its index 1 sends F001 = 1
   - F000 in a command row other than the stove switch, or D012 in any command row
 """
@@ -30,14 +43,22 @@ In the component's Python tables, read as text:
 # Keeps the type hints as text, so `str | None` also runs on Python 3.9
 from __future__ import annotations
 
+import argparse
 import ast
+import importlib.util
 import re
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
+EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "tests" / "example-source.py")
+EXAMPLE_SOURCE = importlib.util.module_from_spec(EXAMPLE_SOURCE_SPEC)
+EXAMPLE_SOURCE_SPEC.loader.exec_module(EXAMPLE_SOURCE)
 EXAMPLES = Path("examples")
+# The files of the examples folder that hold only secrets, not a device
+SECRETS_FILES = frozenset({"secrets.yaml", "secrets.example.yaml"})
 COMPONENT = Path("components") / "ceza_modbus"
 COMPONENT_NAME = "ceza_modbus"
 
@@ -74,15 +95,43 @@ SETUP_FILE = COMPONENT / "ceza-modbus.cpp"
 MOTOR_RUN_CODES = ("D100", "D104")
 MOTOR_RUN_CODE = re.compile(r"send_\w+\(\s*(?:\"D10[04]\"|(?:\w+::)*codes::(?:PELLET_LOADING|BURNER_CLEANING)\b)")
 ENTITY_CATEGORY = re.compile(r"^    entity_category: (\w+)")
-# At any indent under `api:`, also with a comment after `api:`
-API_ACTIONS = re.compile(r"^api:[ \t]*(?:#.*)?$(?:\n(?:[ #].*)?$)*?\n[ \t]+(?:actions|services):", re.MULTILINE)
-# Each way in that sends commands: its pattern, the key it names, and who can then send
-WAYS_IN = (
-    (API_ACTIONS, "api: actions:", "a client"),
-    (re.compile(r"^web_server:", re.MULTILINE), "web_server:", "a browser"),
-    (re.compile(r"^mqtt:", re.MULTILINE), "mqtt:", "a broker client"),
-    (re.compile(r"^zigbee:", re.MULTILINE), "zigbee:", "a Zigbee network"),
-)
+# The only top-level keys an example may hold: any other may be a way in with no API key
+EXAMPLE_KEYS = frozenset({
+    "substitutions", "esphome", "external_components", "esp32", "logger", "api", "ota", "wifi", "time", "uart",
+    "ceza_modbus", "sensor", "binary_sensor", "text_sensor", "switch", "number", "select", "button", "climate",
+    "light", "script",
+})
+# A line's key up to its colon, or the whole line when it holds none
+EXAMPLE_LINE_KEY = re.compile(r"^(.+?)[ \t]*:(?:\s|$)")
+OTA_PLATFORM_NAME = "esphome"
+# The keys under `api:` that let a client send commands
+API_ACTION_KEYS = ("actions", "services")
+
+# A key, the spaces before its colon, and its value; a key starts with none of the signs of a flow, tag or alias
+BLOCK_KEY = re.compile(r"^(?P<key>\"[^\"]*\"|'[^']*'|<<|[^\s\"'{\[!&*#|>][^:#]*?)(?P<space>[ \t]*):"
+                       r"(?:[ \t]+(?P<value>.*))?$")
+PLAIN_KEY = re.compile(r"\w+")
+COMMENT_AFTER = re.compile(r"[ \t]+#.*$")
+# A value whose text goes on in the lines below, more indented: `|`, `|-`, `>`, also after a tag such as !lambda
+BLOCK_SCALAR = re.compile(r"^(?:!\S+[ \t]+)?[|>][-+0-9]*$")
+# Values that hold nothing
+EMPTY_VALUES = frozenset({"", "[]", "{}", "''", '""', "null", "~"})
+# The mark of a list item in a key path
+ITEM = "-"
+
+# The tags that bring a part from another file or the environment
+FILE_TAG = re.compile(r"(?<![\w!])!(include_dir_merge_named|include_dir_merge_list|include_dir_named|include_dir_list"
+                      r"|include|env_var)\b")
+SECRET_TAG = re.compile(r"(?<![\w!])!secret\b")
+# The key paths a `!secret` may hold: the Wi-Fi ssid and password and the API key
+SECRET_PATHS = frozenset({("wifi", "ssid"), ("wifi", "password"), ("api", "encryption", "key")})
+INCLUDE_KEYS = ("includes", "includes_c")
+
+EXTERNAL_COMPONENTS_LINE = re.compile(r"^external_components:[ \t]*(?:#.*)?$")
+RELEASE_COMPONENTS_LINE = "    components: [ceza_modbus]"
+# The keys of esphome: platformio_options: that fetch a library, a script, a platform or a package
+PLATFORMIO_FETCH_KEYS = ("lib_deps", "extra_scripts", "platform", "platform_packages")
+FLOW_SOURCE = re.compile(r"\bsource[\"']?\s*:")
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -99,15 +148,14 @@ SWITCH_CLASS_FILE = COMPONENT / "switch" / "stove-switch.cpp"
 STOVE_START = re.compile(r"\bsend_start\s*\(")
 STOVE_POWER_NAME = re.compile(r"\bcodes::STOVE_POWER\b")
 
-SWITCH_FILE = "switch/__init__.py"
+NUMBER_FILE = "number/__init__.py"
 SELECT_FILE = "select/__init__.py"
+SWITCH_FILE = "switch/__init__.py"
+CLIMATE_FILE = "climate/__init__.py"
 # The Python tables of the component's command entities, by file
-COMMAND_TABLES = {"number/__init__.py": "NUMBERS", SELECT_FILE: "SELECTS", SWITCH_FILE: "SWITCHES"}
+COMMAND_TABLES = {NUMBER_FILE: "NUMBERS", SELECT_FILE: "SELECTS", SWITCH_FILE: "SWITCHES"}
 STOVE_POWER_CODE = "F000"
 ALARM_CODE = "D012"
-CLIMATE_FILE = "climate/__init__.py"
-CLIMATE_HEADER = "ceza-stove-climate.h"
-HEADER_PRESET_PREFIX = re.compile(r'\bPOWER_PRESET_PREFIX = "([^"]*)"')
 # The mode's select: its options by the code's values 0 and 1, as the select class sends them
 MODE_CODE = "F001"
 MODE_OPTIONS = ["manual", "automatic"]
@@ -117,6 +165,86 @@ STOVE_POWER_ROW = (SWITCH_FILE, "stove")
 BOOT_STATE_KEYS = ("CONF_RESTORE_MODE", "CONF_INITIAL_STATE", "CONF_RESTORE_STATE")
 DEFAULT_RESTORE_MODE = "DISABLED"
 RESTORE_WORD = re.compile(r"restore", re.IGNORECASE)
+
+
+@dataclass
+class Entry:
+    """One line of block YAML outside a block scalar and a comment."""
+    number: int
+    # The keys above it, ITEM for a list item
+    parents: tuple[str, ...]
+    # Its key without quotes; None when the line holds none, such as a flow mapping or a tag alone
+    key: str | None
+    # True for a word with its colon right after it
+    is_plain: bool
+    # After the colon; the whole content when the line holds no key
+    value: str
+    is_item: bool
+    # The line after its indent and its `- `, without a comment at its end
+    content: str
+
+
+def unquoted(text: str) -> str:
+    return text[1:-1] if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'" else text
+
+
+def block_entries(text: str) -> list[Entry]:
+    """Each line of the text read as block YAML, with the path of keys above it by indent. A list item at the
+    indent of a key with no value is that key's."""
+    entries = []
+    # Each open key or list item: its column, its key or ITEM, and whether it is a key with no value
+    open_parts: list[tuple[int, str, bool]] = []
+    scalar_column = None
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if scalar_column is not None:
+            if not stripped or indent > scalar_column:
+                continue
+            scalar_column = None
+        if not stripped or stripped.startswith("#"):
+            continue
+        content, column, is_item = stripped, indent, False
+        if content == ITEM or content.startswith(ITEM + " "):
+            is_item = True
+            while open_parts and (open_parts[-1][0] > indent or (open_parts[-1][0] == indent
+                                                                  and not open_parts[-1][2])):
+                open_parts.pop()
+            open_parts.append((indent, ITEM, False))
+            rest = content[1:].lstrip(" ")
+            column = indent + len(content) - len(rest)
+            content = rest
+        else:
+            while open_parts and open_parts[-1][0] >= indent:
+                open_parts.pop()
+        content = COMMENT_AFTER.sub("", content)
+        parents = tuple(part for _, part, _ in open_parts)
+        found = BLOCK_KEY.match(content)
+        if found is None:
+            entries.append(Entry(number, parents, None, False, content, is_item, content))
+        else:
+            raw_key = found["key"].strip()
+            value = (found["value"] or "").strip()
+            is_plain = PLAIN_KEY.fullmatch(raw_key) is not None and not found["space"]
+            entries.append(Entry(number, parents, unquoted(raw_key), is_plain, value, is_item, content))
+            open_parts.append((column, unquoted(raw_key), value == ""))
+        if BLOCK_SCALAR.match(entries[-1].value):
+            scalar_column = column
+    return entries
+
+
+def holds_something(entries: list[Entry], index: int) -> bool:
+    """True when the key of entries[index] holds a value: on its line, other than an empty one, or below it."""
+    entry = entries[index]
+    if entry.value:
+        return entry.value not in EMPTY_VALUES
+    path = (*entry.parents, entry.key)
+    return index + 1 < len(entries) and entries[index + 1].parents[:len(path)] == path
+
+
+def at(entries: list[Entry], *path: str) -> Iterator[tuple[int, Entry]]:
+    """Each entry whose key path is `path`, with its index."""
+    return ((index, entry) for index, entry in enumerate(entries) if (*entry.parents, entry.key) == path)
 
 
 def entities(text: str) -> Iterator[tuple[str | None, int, list[str]]]:
@@ -196,15 +324,156 @@ def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str
     return problems
 
 
-def example_problems(relative: Path, text: str) -> list[str]:
+def loaded_example_problems(relative: Path, text: str) -> list[str]:
+    """The rules that hold for an example as written and as `esphome config` prints it."""
+    entries = block_entries(text)
     found = restore_mode_problems(relative, text)
     found += motor_run_category_problems(relative, text)
     found += command_problems(relative, text, "#")
     found += setup_call_problems(relative, text, set())
-    for pattern, key, who in WAYS_IN:
-        if pattern.search(text):
-            found.append(f"{relative}: {key} lets {who} send commands")
+    found += example_key_problems(relative, text)
+    found += ota_problems(relative, entries)
+    found += api_problems(relative, entries)
+    found += fetch_problems(relative, entries)
     return found
+
+
+def example_problems(relative: Path, text: str) -> list[str]:
+    """Every rule for an example as written."""
+    entries = block_entries(text)
+    found = loaded_example_problems(relative, text)
+    found += other_file_problems(relative, entries)
+    found += external_component_problems(relative, text)
+    found += framework_source_problems(relative, entries)
+    return found
+
+
+def example_key_problems(relative: Path, text: str) -> list[str]:
+    """Each top-level line whose key is not in EXAMPLE_KEYS; comment lines are left out."""
+    found = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line or line[0].isspace() or line.startswith("#"):
+            continue
+        line_key = EXAMPLE_LINE_KEY.match(line)
+        key = line_key.group(1) if line_key else line
+        if key not in EXAMPLE_KEYS:
+            found.append(f"{relative}:{number}: {key} is not a key an example may hold")
+    return found
+
+
+def ota_items(entries: list[Entry], index: int) -> list[list[Entry]]:
+    """The items of the `ota:` at entries[index], each as its entries; a mapping under it is one item."""
+    items: list[list[Entry]] = []
+    for entry in entries[index + 1:]:
+        if entry.parents[:1] != ("ota",):
+            break
+        if entry.parents == ("ota", ITEM) and entry.is_item or not items:
+            items.append([])
+        items[-1].append(entry)
+    return items
+
+
+def ota_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each `ota:` item that does not read as `platform: esphome`, an esphome item without `encryption:`, and an
+    `ota:` with no item."""
+    found = []
+    for index, entry in at(entries, "ota"):
+        not_esphome = f"under ota:, only platform: {OTA_PLATFORM_NAME}, not"
+        if entry.value not in EMPTY_VALUES:
+            found.append(f"{relative}:{entry.number}: {not_esphome} {entry.value}")
+            continue
+        items = ota_items(entries, index)
+        if not items:
+            found.append(f"{relative}:{entry.number}: ota: without platform: {OTA_PLATFORM_NAME}")
+        for item in items:
+            item_parents = item[0].parents
+            own = [part for part in item if part.parents == item_parents]
+            unread = [part for part in own if not part.is_plain]
+            found += [f"{relative}:{part.number}: {not_esphome} {part.content}" for part in unread]
+            if unread:
+                continue
+            platforms = [part for part in own if part.key == "platform"]
+            found += [f"{relative}:{part.number}: {not_esphome} {unquoted(part.value) or 'none'}"
+                      for part in platforms if unquoted(part.value) != OTA_PLATFORM_NAME]
+            if not platforms:
+                found.append(f"{relative}:{item[0].number}: {not_esphome} none")
+            elif all(unquoted(part.value) == OTA_PLATFORM_NAME for part in platforms) and \
+                    not any(part.key == "encryption" for part in own):
+                found.append(f"{relative}:{item[0].number}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
+    return found
+
+
+def api_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """`actions:` or `services:` under `api:`, and no `api: encryption: key:` with a value."""
+    found = []
+    if any(entry.parents[:1] == ("api",) and entry.key in API_ACTION_KEYS for entry in entries):
+        found.append(f"{relative}: api: actions: lets a client send commands")
+    if not any(entry.value not in EMPTY_VALUES for _, entry in at(entries, "api", "encryption", "key")):
+        found.append(f"{relative}: api: without encryption: key")
+    return found
+
+
+def fetch_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each key that builds code from outside this repository into the board, when it holds something."""
+    rules = [(("esphome", key), f"{key}: is not allowed in an example") for key in INCLUDE_KEYS]
+    rules.append((("esphome", "libraries"), "esphome: libraries: an example fetches no library"))
+    rules += [(("esphome", "platformio_options", key),
+               f"esphome: platformio_options: {key}: an example fetches nothing through PlatformIO")
+              for key in PLATFORMIO_FETCH_KEYS]
+    rules.append((("esp32", "framework", "components"), "esp32: framework: components: an example fetches no "
+                                                        "ESP-IDF part"))
+    return [f"{relative}:{entry.number}: {message}"
+            for path, message in rules for index, entry in at(entries, *path) if holds_something(entries, index)]
+
+
+def other_file_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each tag that reads another file or the environment, and each `!secret` outside SECRET_PATHS."""
+    found = []
+    for entry in entries:
+        found += [f"{relative}:{entry.number}: !{tag} is not allowed in an example"
+                  for tag in FILE_TAG.findall(entry.content)]
+        is_secret_path = entry.is_plain and (*entry.parents, entry.key) in SECRET_PATHS
+        if SECRET_TAG.search(entry.content) and not (is_secret_path and SECRET_TAG.match(entry.value)):
+            found.append(f"{relative}:{entry.number}: !secret is allowed only on the Wi-Fi ssid and password and "
+                         "the API key")
+    return found
+
+
+def external_component_problems(relative: Path, text: str) -> list[str]:
+    """`external_components:` that is not a bare line holding only this repository's release line and its
+    `components: [ceza_modbus]`."""
+    lines = text.splitlines()
+    not_release = "under external_components:, only this repository's release"
+    found = []
+    for number, line in enumerate(lines, start=1):
+        line_key = EXAMPLE_LINE_KEY.match(line)
+        if line[:1].isspace() or not line_key or unquoted(line_key.group(1)) != "external_components":
+            continue
+        if not EXTERNAL_COMPONENTS_LINE.match(line):
+            found.append(f"{relative}:{number}: {not_release}")
+            continue
+        release_count, other_line = 0, None
+        for block_line_number, block_line in enumerate(lines[number:], start=number + 1):
+            if not block_line.strip() or block_line.lstrip().startswith("#"):
+                continue
+            if not block_line[0].isspace():
+                break
+            if EXAMPLE_SOURCE.RELEASE_SOURCE.fullmatch(block_line + "\n"):
+                release_count += 1
+            elif block_line.rstrip() != RELEASE_COMPONENTS_LINE:
+                other_line = block_line_number
+                break
+        if other_line is not None or release_count != 1:
+            found.append(f"{relative}:{other_line or number}: {not_release}")
+    return found
+
+
+def framework_source_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """`source:` under `esp32: framework:`, also in a flow mapping on the framework line."""
+    message = "esp32: framework: source: an example uses ESPHome's own ESP-IDF"
+    sources = [entry for _, entry in at(entries, "esp32", "framework", "source")]
+    sources += [entry for _, entry in at(entries, "esp32", "framework") if FLOW_SOURCE.search(entry.value)]
+    return [f"{relative}:{entry.number}: {message}" for entry in sources]
 
 
 def code_lines(text: str) -> str:
@@ -346,14 +615,11 @@ def python_problems(folder: Path) -> list[str]:
     climate_code = "\n".join(line for line in climate_text.splitlines() if not line.lstrip().startswith("#"))
     if RESTORE_WORD.search(climate_code):
         found.append(f"{COMPONENT / CLIMATE_FILE}: the thermostat names a restore")
-    header_prefix = HEADER_PRESET_PREFIX.search((folder / COMPONENT / CLIMATE_HEADER).read_text(encoding="utf-8-sig"))
-    if header_prefix is None or module_tables(trees[CLIMATE_FILE]).get("POWER_PRESET_PREFIX") != header_prefix.group(1):
-        found.append(f"{COMPONENT / CLIMATE_FILE}: POWER_PRESET_PREFIX is not the one of {CLIMATE_HEADER}")
     return found
 
 
 def problems(folder: Path = FOLDER) -> list[str]:
-    examples = sorted((folder / EXAMPLES).glob("*.yaml"))
+    examples = sorted(path for path in (folder / EXAMPLES).glob("*.yaml") if path.name not in SECRETS_FILES)
     if not examples:
         sys.exit(f"no example found in {EXAMPLES}/: the check cannot run")
     if not (folder / COMPONENT).is_dir():
@@ -366,8 +632,23 @@ def problems(folder: Path = FOLDER) -> list[str]:
     return found
 
 
+def esphome_config_problems(paths: list[Path]) -> list[str]:
+    """The rules of loaded_example_problems on each output of `esphome config`."""
+    found = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+        if not text.strip():
+            sys.exit(f"{path} is missing or empty: the check cannot run")
+        found += loaded_example_problems(path, text)
+    return found
+
+
 if __name__ == "__main__":
-    found = problems()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--esphome-config", nargs="+", type=Path, metavar="FILE",
+                        help="outputs of esphome config, one per example")
+    configs = parser.parse_args().esphome_config
+    found = esphome_config_problems(configs) if configs else problems()
     for problem in found:
         print(problem)
     print(f"stove safety: {'every rule kept' if not found else f'{len(found)} to fix'}")

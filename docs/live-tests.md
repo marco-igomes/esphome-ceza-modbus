@@ -38,9 +38,11 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
    expect only the board info and the clock.
 7. This starts the stove, and stops it at once. Pick the moment. Rate limit: with the stove off, turn "Stove" on.
    Then turn it off at once. Then turn it on again within 30 s. Expect the second start refused with "not sent:
-   repeated too soon", and the stop sent. The stop lands during ignition.
+   repeated too soon". Expect either the first start "confirmed" and the stop sent, landing during ignition, or,
+   when the stop came before the start was written, the start "not sent: turned off before it was sent" and the
+   stop "confirmed: already set".
 8. Paired write: change "Pellet recipe" by one step. Expect one write and "confirmed". Change it back.
-9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "cooling" until the stove is off.
+9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "fan" until the stove is off.
 10. Refused start with an alarm: while the stove shows an alarm, turn "Stove" on and set the thermostat to heat.
     Expect "not sent: alarm present, clear it first" for both, and no write in the log. Run this test the first
     time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the refusal.
@@ -103,3 +105,10 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 21. Wi-Fi drop, M5Stack Atom Lite, stove off: cut the board's Wi-Fi for a minute. For example, block it in your
     router. Then let it back. Expect its LED to blink blue while Wi-Fi is down, then to stay blue for 30 s, then to
     go off. It may show something else, if your device file says so. Expect the stove to go on as it was.
+22. Limits at boot, stove off: press "Restart". Expect the log line "stove limits read <n> ms after boot" with
+    `<n>` under 10000, "Limits from stove" on, and "Stove limits" the line of your stove.
+23. Limits read late, stove off: unplug the answer wire, then unplug the board and plug it back. Plug the wire back
+    after 10 s. Expect "the stove gave no limits in 10 s", then "stove limits read after the boot wait: restarting
+    once so every client gets the entities", one restart, and the limits read at the next boot. Do it again with
+    "Restart" in place of the power cut: expect "restart the board to get the thermostat and the numbers" and no
+    restart. Do it again with a flash over USB in place of the power cut, and note which of the two you get.

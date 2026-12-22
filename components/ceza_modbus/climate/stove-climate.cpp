@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace ceza_modbus {
 
@@ -10,9 +11,40 @@ constexpr const char *CLIMATE_SOURCE = "thermostat";
 // The target temperature moves in whole degrees.
 constexpr float TARGET_TEMPERATURE_STEP = 1.0f;
 
+StoveClimate::StoveClimate(CezaModbus *hub) : RefreshedEntity(hub), LimitsListener(hub), hub_(hub) {
+  for (size_t index = 0; index < this->preset_texts_.size(); index++) {
+    this->preset_texts_[index] = power_level_to_preset(static_cast<int>(index) + 1);
+  }
+  for (size_t index = 0; index < this->fan_mode_texts_.size(); index++) {
+    this->fan_mode_texts_[index] = room_fan_level_to_custom_fan_mode(static_cast<int>(index) + 1);
+  }
+}
+
+void StoveClimate::apply_limits(const StoveLimits *limits) {
+  if (limits == nullptr || thermostat_limits_problem(*limits) != LimitsProblem::NONE) {
+    this->is_not_available_ = true;
+    this->set_internal(true);
+    return;
+  }
+  std::vector<const char *> presets;
+  std::vector<const char *> fan_modes;
+  for (int level = 1; level <= limits->highest_power_level(); level++) {
+    presets.push_back(this->preset_texts_[level - 1].c_str());
+  }
+  for (int level = 1; level < limits->room_fan_automatic_level(); level++) {
+    fan_modes.push_back(this->fan_mode_texts_[level - 1].c_str());
+  }
+  presets.push_back(OTHER_LEVEL);
+  fan_modes.push_back(OTHER_LEVEL);
+  this->set_supported_custom_presets(presets);
+  this->set_supported_custom_fan_modes(fan_modes);
+}
+
 void StoveClimate::update() {
-  const ClimateState state = read_climate_state(stove(), this->hub_->get_highest_power_level(),
-                                                this->hub_->get_room_fan_automatic_level(), esphome::millis());
+  if (this->is_not_available_) {
+    return;
+  }
+  const ClimateState state = read_climate_state(stove(), this->hub_->get_limits(), esphome::millis());
   if (this->has_read_state_ && state == this->read_state_) {
     return;
   }
@@ -39,19 +71,11 @@ void StoveClimate::update() {
     is_changed |= this->set_fan_mode_(esphome::climate::CLIMATE_FAN_AUTO);
   } else if (state.custom_fan_mode.has_value()) {
     is_changed |= this->set_custom_fan_mode_(state.custom_fan_mode->c_str());
-  } else if (state.has_no_fan_mode) {
-    is_changed |= this->fan_mode.has_value() || this->has_custom_fan_mode();
-    this->fan_mode.reset();
-    this->clear_custom_fan_mode_();
   }
   if (state.is_preset_none) {
     is_changed |= this->set_preset_(esphome::climate::CLIMATE_PRESET_NONE);
   } else if (state.custom_preset.has_value()) {
     is_changed |= this->set_custom_preset_(state.custom_preset->c_str());
-  } else if (state.has_no_preset) {
-    is_changed |= this->preset.has_value() || this->has_custom_preset();
-    this->preset.reset();
-    this->clear_custom_preset_();
   }
   if (state.action.has_value()) {
     is_changed |= *state.action != this->action;
@@ -70,8 +94,12 @@ esphome::climate::ClimateTraits StoveClimate::traits() {
   traits.add_supported_mode(esphome::climate::CLIMATE_MODE_HEAT);
   traits.add_supported_fan_mode(esphome::climate::CLIMATE_FAN_AUTO);
   traits.add_supported_preset(esphome::climate::CLIMATE_PRESET_NONE);
-  traits.set_visual_min_temperature(this->target_temperature_min_);
-  traits.set_visual_max_temperature(this->target_temperature_max_);
+  const StoveLimits *limits = this->hub_->get_limits();
+  const LimitRange *target = limits != nullptr ? limits->find(codes::TARGET_TEMPERATURE) : nullptr;
+  if (target != nullptr) {
+    traits.set_visual_min_temperature(static_cast<float>(target->minimum));
+    traits.set_visual_max_temperature(static_cast<float>(target->maximum));
+  }
   traits.set_visual_temperature_step(TARGET_TEMPERATURE_STEP);
   return traits;
 }
@@ -95,9 +123,7 @@ void StoveClimate::control(const esphome::climate::ClimateCall &call) {
   if (call.has_custom_preset()) {
     change.custom_preset = std::string(call.get_custom_preset().c_str(), call.get_custom_preset().size());
   }
-  send_climate_change(stove(), change, this->hub_->get_highest_power_level(),
-                      this->hub_->get_room_fan_automatic_level(), this->target_temperature_min_,
-                      this->target_temperature_max_, esphome::millis(), CLIMATE_SOURCE);
+  send_climate_change(stove(), change, this->hub_->get_limits(), esphome::millis(), CLIMATE_SOURCE);
 }
 
 }  // namespace ceza_modbus

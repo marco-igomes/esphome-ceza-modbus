@@ -1,4 +1,4 @@
-"""The component's binary sensors, by key: on/off codes of the stove, and the link to it."""
+"""The component's binary sensors, by key: on/off codes of the stove, the link to it, and where its limits came from."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -12,6 +12,7 @@ StoveBinarySensor = ceza_modbus_ns.class_("StoveBinarySensor", binary_sensor.Bin
 BinaryReading = ceza_modbus_ns.enum("BinaryReading", is_class=True)
 
 SCHEMA_KEYS = ("icon", "device_class", "entity_category")
+LIMITS_FROM_STOVE_KEY = "limits_from_stove"
 
 # Each binary sensor: its default name, what it reads, and the defaults of its options
 BINARY_SENSORS = {
@@ -29,6 +30,10 @@ BINARY_SENSORS = {
     },
 }
 
+# On while the stove gives the limits the entities took at this boot; off with none, or while the stove's limits are
+# unread or other than at boot. Published by the hub
+LIMITS_FROM_STOVE = {"name": "Limits from stove", "icon": "mdi:tune-variant", "entity_category": "diagnostic"}
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_CEZA_MODBUS_ID): cv.use_id(CezaModbus),
@@ -41,6 +46,10 @@ CONFIG_SCHEMA = cv.Schema(
             )
             for key, row in BINARY_SENSORS.items()
         },
+        cv.Optional(LIMITS_FROM_STOVE_KEY): cv.All(
+            with_defaults(entity_defaults(LIMITS_FROM_STOVE)),
+            binary_sensor.binary_sensor_schema(**schema_options(LIMITS_FROM_STOVE, SCHEMA_KEYS)),
+        ),
     }
 )
 
@@ -54,3 +63,7 @@ async def to_code(config):
         cg.add(var.set_reading(getattr(BinaryReading, row["reading"])))
         if "code" in row:
             cg.add(var.set_code(row["code"]))
+    if LIMITS_FROM_STOVE_KEY in config:
+        hub = await cg.get_variable(config[CONF_CEZA_MODBUS_ID])
+        var = await binary_sensor.new_binary_sensor(config[LIMITS_FROM_STOVE_KEY])
+        cg.add(hub.set_limits_from_stove_binary_sensor(var))

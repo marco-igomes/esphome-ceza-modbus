@@ -17,11 +17,12 @@ device file                      options, entity keys, pins, Wi-Fi, time
    │
    ▼
 the hub                          __init__.py, ceza-modbus.h/.cpp
-   │      └──▶ stove_types.py   limits of each kind of stove
+   │
    ▼
 ESPHome side                     ceza-bus-esphome.h, ceza-stove-esphome.h,
    │                             ceza-stove-climate.h
    │
+   ├──▶ ceza-stove-limits.h           the stove's limits, above the stove: check, pick, text
    ├──▶ ceza-<family>-registers.h     table: where each code is kept
    ├──▶ ceza-stove.h, ceza-register-table.h    the stove by Ceza code
    └──▶ ceza-bus.h, ceza-functions.h, modbus-rtu.h    the Modbus master
@@ -35,10 +36,10 @@ The files are in `components/ceza_modbus/`:
 | Stove | `ceza-register-table.h`, `ceza-stove.h` | Ceza codes, commands and their checks, results, states and alarms: the same for every stove | a register address, a value of one stove |
 | ESPHome side of the bus | `ceza-bus-esphome.h` | the board's one `bus()`, its loop and log lines; `setup_bus`, which the hub calls once at boot with the UART and the options | a check that decides whether a command may go |
 | ESPHome side of the stove | `ceza-stove-esphome.h` | the board's one `stove()`, its loop and log lines, the on time kept in NVS, and the `get_` and `send_` helpers an entity class calls; `setup_stove`, which the hub calls once at boot | a check that decides whether a command may go: every command goes through `Stove` |
-| Thermostat | `ceza-stove-climate.h` | the climate entity's presets, fan modes and action, what the thermostat shows (`read_climate_state`) and which commands one thermostat change sends, and the refusal of a target outside the range, a fan mode or a preset the options do not list | any other check that decides whether a command may go |
+| Thermostat | `ceza-stove-climate.h` | the climate entity's presets, fan modes and action, what the thermostat shows (`read_climate_state`) and which commands one thermostat change sends, and the refusal of a target outside the range, a fan mode or a preset the stove's limits do not list, and of its ranged parts while `thermostat_limits_refusal` says why | any other check that decides whether a command may go |
 | Table | `ceza-<family>-registers.h`; the name makes the family | code → register, type, scale, bit, and the values of one controller family, the controller board and its program, as its firmware code `D002` names them. Data only | logic, a value of one stove, the name of another table file |
-| Kinds of stove | `stove_types.py` | Python data: for each kind, a whole number for each of the seven limits | a check that decides whether a command may go, a register address, a Ceza code, an entity key, an import of ESPHome |
-| The hub | `__init__.py`, `ceza-modbus.h`, `ceza-modbus.cpp` | the options and their ranges, the checks of the `uart:` entry, the list of table files and the pick, the four loops, the board info read from Wi-Fi and the time | a value of one controller family (it stays in its table file) or of one kind of stove (it stays in `stove_types.py`), a check that decides whether a command may go, an entity id |
+| The stove's limits | `ceza-stove-limits.h` | plain C++ above the stove: the codes whose limits set the entities, the read of each, the choice at boot (`LimitsChooser`), whether a ranged command may go now (`limits_refusal`, `thermostat_limits_refusal`, `send_number`), and the one-line text | an ESPHome header or call, a flash read or write, an entity id, a register address |
+| The hub | `__init__.py`, `ceza-modbus.h`, `ceza-modbus.cpp` | the options, the checks of the `uart:` entry, the list of table files and the pick, the five loops, the wait for the stove's limits at boot, the board info read from Wi-Fi and the time | a value of one controller family (it stays in its table file) or of one stove (it comes from the stove), a check that decides whether a command may go, an entity id |
 | Entities | `<type>/__init__.py`, `<type>/stove-<type>.h` and `.cpp` | Python: which entity keys exist, each key's Ceza code, its default name, unit, icon, class and category. C++: one class per entity type, which ties an entity to a helper of the ESPHome side, by Ceza code | a check that decides whether a command may go, a call of a bus write or of `Stove::send`, a register address, a restore of a state at boot, a board pin |
 | Device file | `examples/` in this repository | `esp32:`, the `uart:` pins, Wi-Fi, API, OTA, the time, the hub's options, the entities it wants, the board's own parts (the LED) | a call that goes around the stove's checks (a bus write, `stove().send`), a `web_server:`, `mqtt:`, `zigbee:` or `api: actions:` |
 
@@ -47,19 +48,21 @@ The files are in `components/ceza_modbus/`:
 - The entity folders are `sensor/`, `binary_sensor/`, `text_sensor/`, `number/`, `select/`, `switch/`, `button/` and
   `climate/`. The `__init__.py` of each holds one table of entity keys (`SENSORS`, `COUNTERS`, `BINARY_SENSORS`,
   `TEXT_SENSORS`, `NUMBERS`, `SELECTS`, `SWITCHES`, `BUTTONS`), plain data. The thermostat has no key.
-- The hub starts the master and the stove in `setup()` and runs four loops. Each period is a constant in
+- The hub starts the master and the stove in `setup()` and runs five loops. Each period is a constant in
   `ceza-modbus.h`:
   - "bus", 10 ms: `loop_bus`, with the board info.
   - "stove", 50 ms: `loop_stove`.
   - "on_time", 1 s: `update_on_time`.
   - "refresh", 20 ms: when `is_refresh_due()`, `update()` of every polled entity.
+  - "limits", 100 ms: `update_limits`, only when the device file lists the thermostat or a number whose range comes
+    from the stove.
 - A polled entity class derives from `RefreshedEntity`. Its constructor joins the hub's refresh, so a polled class
   cannot be made without it. The counter sensor is not polled that way.
-- The controller holds the type of a stove (air or water) and its model as values:
-  - the stove type (`C000`);
+- The controller holds the kind of a stove (air or water) and its model as values:
+  - hydro on or off (`F700`, "Hydro Enable");
+  - the stove type (`C000`), and the model names in `C301` to `C308`;
   - the number of power levels (`C003`);
-  - the number of fans (`C002`);
-  - hydro on or off (`F700`).
+  - the number of fans (`C002`).
 
   They are not another program. So the checks, the commands and the thermostat are meant to be the same for every
   stove. See [What was measured](measured.md) for the stove they were read on.
@@ -113,6 +116,37 @@ A block reads nothing once the request of its last good read is `Bus::stale_bloc
 stove's readings are one block. That block holds the input registers: firmware code, alarm, logic state and stove
 state. See [Safety](safety.md#faults) for what a client sees then.
 
+### What the entities show
+
+Almost every entity shows one code as the stove holds it. The stove decides these, and the board adds nothing. As
+seen on one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)); "Service due" and the hours:
+[Entities](entities.md#values-that-can-be-unknown-or-odd).
+
+| Entity | Code | What the stove does with it |
+| --- | --- | --- |
+| "Stove" | `F000` | stays 1 after an alarm, until "Stove" off; "Clear alarm" with `F000` = 1 relights the stove at once |
+| "Stove state" | `D009` | 5 (failure) while an alarm is present |
+| "Stove alarm", "Stove alarm code" | `D012` | stays until "Clear alarm", also after "Stove" off |
+
+The thermostat is the one entity the component builds from two codes. These mappings are the component's own
+choice, in `read_climate_state` and `to_climate_action` (`ceza-stove-climate.h`):
+
+```
+F000 = 1 ──▶ mode heat          (also in failure: the stove is still switched on)
+F000 = 0 ──▶ mode off
+
+D009 = 2 igniting ──────┐
+D009 = 3 on ────────────┴──▶ action heating
+D009 = 4 extinguishing ────▶ action fan       (the flame is out, the fans clear the burner)
+D009 = 1 off ───────────┐
+D009 = 5 failure ───────┴──▶ action off
+```
+
+- Mode follows `F000`, so the card's off and heat buttons match what the stove holds. A press that leaves `F000` as
+  it is writes nothing ("confirmed: already set").
+- Home Assistant's climate entity has no error action. Off is the closest; "Stove alarm" and "Stove state" give the
+  reason.
+
 ### One command
 
 The board writes a setting when you change one, and reads it back to confirm.
@@ -128,7 +162,7 @@ Stove::send: its checks, in this order (Where each rule lives)
    │
    ▼
 Bus::write_register_bits ──▶ queued
-   │
+   │      └── "Stove" off before the 0x10 write goes out ──▶ "turned off before it was sent"
    ▼
 at its turn the bus asks again (Bus::is_write_allowed, set by Stove):
    ├── no  ──▶ "controller firmware unread or unknown"
@@ -173,17 +207,18 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; `ceza-bus.h` |
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
-| Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the four loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
+| Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` refuses `api: actions:`, `web_server:`, `mqtt:` and `zigbee:` in them |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [Who can reach it](safety.md#who-can-reach-it) |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
-| The hub's options, their defaults and ranges | `CONFIG_SCHEMA` in `__init__.py` |
+| The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
-| The defaults of each kind of stove | `STOVE_TYPES` in `stove_types.py` |
+| The codes whose limits set the entities, the read of each, and whether a ranged command may go now | `LIMIT_CODES`, `read_limit`, `read_stove_limits`, `limits_refusal`, `thermostat_limits_refusal`, `send_number`, `ceza-stove-limits.h` |
+| The wait for the stove's limits at boot (10 s), which entities are not available, and the one restart | `LIMITS_WAIT_MS`, `LimitsChooser`, `thermostat_limits_problem`, `ceza-stove-limits.h`; `Stove::is_idle`; `CezaModbus::can_proceed`, `CezaModbus::update_limits`; `apply_limits` of `StoveClimate` and `StoveNumber` |
 | The table file the build holds | `CONTROLLER_FAMILIES`, `FILTER_SOURCE_FILES`, the define `CEZA_TABLE_HEADER`, in `__init__.py` |
 | An entity key: its default name, Ceza code, unit, icon, class and category | the table of its type in `<type>/__init__.py` |
 | The source text a command carries into the log | `set_source` in `number/`, `button/`, `switch/` and `select/` `__init__.py`, the text fixed per key; for the thermostat, the constant `CLIMATE_SOURCE` in `climate/stove-climate.cpp` |
-| What the thermostat shows, and which presets and fan modes it has | `read_climate_state`, `ceza-stove-climate.h`; `climate/__init__.py` (from the hub's options) |
+| What the thermostat shows, and which presets and fan modes it has | `read_climate_state`, `ceza-stove-climate.h`; `StoveClimate::apply_limits` (from the stove's limits) |
 | Which entities update at a refresh | `RefreshedEntity`, `CezaModbus::setup()` |
 | The board's time | the option `time_id` in `__init__.py`; `CezaModbus::read_timestamp` |
 | Which code is kept where | `ceza-ph2-registers.h` |
@@ -214,24 +249,24 @@ reads, and its unit, icon, class and category. A row that reads a plain code, or
 kind of reading needs a value in the type's enum (`SensorReading`, `Counter`, `BinaryReading`, `TextConversion` or
 `ButtonAction`) and a branch in `<type>/stove-<type>.cpp`.
 
-- A command entity sends through the same `send_*` helper as the others. A rule about when a command may go
-  belongs in `ceza-stove.h`, for every stove.
+- A command entity sends through the same `send_*` helper as the others; a number whose range comes from the stove
+  sends through `send_number` in `ceza-stove-limits.h`. A rule about when a command may go belongs in
+  `ceza-stove.h`, for every stove; a rule about the stove's limits, in `ceza-stove-limits.h`.
 - A polled entity derives from `RefreshedEntity`. `tests/check-stove-safety.py` fails on one that does not.
 - The code's row must be in the table file first. See [Ceza codes](#ceza-codes).
 
 ## Add a kind of stove
 
-A kind of stove is a set of the seven limits, and a list of the entities that apply. One entry holds the limits.
-The entities still take work.
+The board reads each stove's limits from the stove itself. See [Options](options.md#the-stoves-limits). No file
+holds the limits of a kind of stove. A kind of stove still needs the entities that apply to it:
 
-| Step | What | What one file does |
-| --- | --- | --- |
-| 1 | One entry in `stove_types.py`: the seven limits, as whole numbers | All of it. With two kinds, the key `stove_type` appears in `ceza_modbus:`. Left out, it is `air_pellet_insert`. Each limit the device file leaves out takes the kind's value, and a limit it writes wins. The ranges of [Options](options.md#the-hub-options) apply to the result. Another value is refused. A kind with a limit missing is refused |
-| 2 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity) | Nothing. This is work |
-| 3 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/ci.yml` | Nothing. This is work |
-| 4 | [Options](options.md), [Entities](entities.md) and [What is tested](tested.md) | Nothing. This is work |
+| Step | What |
+| --- | --- |
+| 1 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity). A number whose range comes from the stove names its code in `range_code`, and the code goes in `LIMIT_CODES`. Its register must sit in one of the family's `LIMIT_BLOCKS`. When the stove gives no usable range for the code, only its own number is not available. When the code's register is in no limits block, or the stove never answers the limits request of its block, the board reads no limits at all: every number whose range comes from the stove and the thermostat are not available, and no restart comes. A kind whose stove gives no usable `E601` gets no thermostat |
+| 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/ci.yml` |
+| 3 | [Entities](entities.md) and [What is tested](tested.md) |
 
-A kind does not say which entity keys apply. The device file lists them, and nobody knows another kind's list yet.
+The device file lists the entity keys that apply.
 
 Then start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
 of the table with the value your stove holds.
@@ -271,7 +306,7 @@ Step 1, the table file:
   - the frames the tests compare, written as hex.
 - `tests/fixtures/ceza-made-up-registers.h` and `tests/second-table-tests.cpp` show a second table on the same
   `Bus` and `Stove`. `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome on copies of the component with
-  that table and a made-up kind of stove. It is not part of `make -C tests`.
+  that table. It is not part of `make -C tests`.
 - If the default family's file is renamed or gone, `esphome config` stops at load and names the file.
 
 A family that is not the stove's shows wrong readings. By default it also refuses every write while the stove's
@@ -292,7 +327,7 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 
 ## Tests
 
-From this folder, on a computer with a C++20 compiler and Python 3.9 or newer:
+From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and git 2.32 or newer:
 
 ```bash
 make -C tests
@@ -311,11 +346,13 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
 - The tests on a real stove are yours to run. See [Live tests](live-tests.md).
 - Each test program and each check script says what it covers in its first lines.
-- Run `check-private-data.py` before you publish a fork. Its first lines say what it finds. It does not find
-  names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in this folder out of
-  git. The check reads the files on disk, not the copies git holds. Before you publish, run it once more with
-  nothing left to commit: only then are the files it reads the ones you publish. A value removed in a later commit
-  stays in the history.
+- Run `python3 tests/check-private-data.py` before you publish a fork. Its first lines say what it finds. It does
+  not find names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in this
+  folder out of git.
+- The check reads the files on disk, not the commits. In a git checkout, run it when `git status` shows nothing to
+  commit: the files it reads are then the files of the last commit. It reads no earlier commit, and a push
+  publishes those too. A value that an earlier commit holds stays in the history after a later commit removes it:
+  change the value before you publish (a key, a password), or publish a history that never held it.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds were replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
