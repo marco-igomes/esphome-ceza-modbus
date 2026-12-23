@@ -75,7 +75,7 @@ enum class CommandResult {
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table lists
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
-  TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by an F000 = 0 asked for before its write went out
+  TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by a stop asked for before its write went out
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of a run no read shows yet, needs the stove off
@@ -946,7 +946,8 @@ class Stove {
           bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
       // A stove start whose write frame has not gone out is not sent after a stop
       if (is_stove_stop(command)) {
-        bus_.drop_unsent_bit_writes(row.address, mask, mask);
+        const uint16_t start_bits = mask;
+        bus_.drop_unsent_bit_writes(row.address, mask, start_bits);
       }
       return is_taken;
     }

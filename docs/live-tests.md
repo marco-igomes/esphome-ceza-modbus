@@ -106,7 +106,15 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     router. Then let it back. Expect its LED to blink blue while Wi-Fi is down, then to stay blue for 30 s, then to
     go off. It may show something else, if your device file says so. Expect the stove to go on as it was.
 22. Limits at boot, stove off: press "Restart". Expect the log line "stove limits read <n> ms after boot" with
-    `<n>` under 10000, "Limits from stove" on, and "Stove limits" the line of your stove.
+    `<n>` under 10000, "Limits from stove" on, and "Stove limits" the line of your stove. "Restart" is ESPHome's
+    restart button. The examples do not have it: for tests 22 and 23, add it as one more item of `button:`:
+
+    ```yaml
+    button:
+      - platform: restart
+        name: Restart
+    ```
+
 23. Limits read late, stove off: unplug the answer wire, then unplug the board and plug it back. Plug the wire back
     after 10 s. Expect "the stove gave no limits in 10 s", then "stove limits read after the boot wait: restarting
     once so every client gets the entities", one restart, and the limits read at the next boot. Do it again with

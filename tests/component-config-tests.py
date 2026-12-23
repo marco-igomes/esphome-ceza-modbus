@@ -33,13 +33,21 @@ EXAMPLE = REPOSITORY / "examples" / "esp32-devkit.yaml"
 TEST_TABLE = TESTS / "fixtures" / "ceza-made-up-registers.h"
 SWITCH_FILE = COMPONENT / "switch" / "__init__.py"
 DEFAULT_WORK_FOLDER = TESTS / "build" / "config-tests"
+
+
+def load_module(name: str):
+    """Loads `tests/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    # A dataclass looks its module up in sys.modules
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 # The stove safety check, run on what ESPHome loads from a device file
-STOVE_SAFETY_SPEC = importlib.util.spec_from_file_location("check_stove_safety", TESTS / "check-stove-safety.py")
-STOVE_SAFETY = importlib.util.module_from_spec(STOVE_SAFETY_SPEC)
-STOVE_SAFETY_SPEC.loader.exec_module(STOVE_SAFETY)
-EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", TESTS / "example-source.py")
-EXAMPLE_SOURCE = importlib.util.module_from_spec(EXAMPLE_SOURCE_SPEC)
-EXAMPLE_SOURCE_SPEC.loader.exec_module(EXAMPLE_SOURCE)
+STOVE_SAFETY = load_module("check-stove-safety")
+EXAMPLE_SOURCE = load_module("example-source")
 
 SHIPPED_TABLE = "ceza-ph2-registers.h"
 MADE_UP_FAMILY = "made-up"
@@ -158,20 +166,21 @@ class Run:
         self.esphome = esphome
         self.failures: list[str] = []
 
-    def esphome_run(self, *arguments: str) -> tuple[int, str]:
+    def esphome_run(self, *arguments: str) -> tuple[int, str, str]:
+        """Runs ESPHome with `arguments`: its exit code, stdout and stderr."""
         try:
             run = subprocess.run([self.esphome, *arguments], capture_output=True, text=True)
         except OSError as error:
             raise CannotRun(f"cannot run {self.esphome}: {error}") from error
-        return run.returncode, run.stdout + run.stderr
+        return run.returncode, run.stdout, run.stderr
 
     def hub_options(self, path: Path) -> dict[str, str] | None:
         """The validated ceza_modbus: block of a device file, key by key, or None when it is refused."""
-        code, output = self.esphome_run("config", str(path))
+        code, stdout, stderr = self.esphome_run("config", str(path))
         if code != 0:
             return None
         options, is_in_hub = {}, False
-        for line in output.splitlines():
+        for line in (stdout + stderr).splitlines():
             if line.startswith("ceza_modbus:"):
                 is_in_hub = True
             elif is_in_hub and line and not line.startswith(" "):
@@ -197,7 +206,8 @@ class Run:
 
     def check_refused(self, case: str, path: Path, text: str, is_one_message: bool = False):
         """Refused with `text` and no Python error; with `is_one_message`, the text is the only error."""
-        code, output = self.esphome_run("config", str(path))
+        code, stdout, stderr = self.esphome_run("config", str(path))
+        output = stdout + stderr
         is_refused = code != 0 and text in output and "Traceback" not in output
         if is_one_message:
             is_refused = is_refused and output.count(text) == 1 and "is a required option" not in output
@@ -206,20 +216,17 @@ class Run:
     def check_safety(self, case: str, path: Path, text: str):
         """ESPHome takes the device file, and the stove safety check on what it loads gives a problem with `text`, or
         none when `text` is empty."""
-        try:
-            run = subprocess.run([self.esphome, "config", str(path)], capture_output=True, text=True)
-        except OSError as error:
-            raise CannotRun(f"cannot run {self.esphome}: {error}") from error
-        if run.returncode != 0:
+        code, stdout, _ = self.esphome_run("config", str(path))
+        if code != 0:
             self.check(case, False, "refused")
             return
-        problems = STOVE_SAFETY.loaded_example_problems(path, run.stdout)
+        problems = STOVE_SAFETY.loaded_example_problems(path, stdout)
         is_kept = any(text in problem for problem in problems) if text else not problems
         self.check(case, is_kept, f"got {problems}")
 
     def generate(self, path: Path) -> tuple[int, Path]:
         """Runs `compile --only-generate` on `path`: its exit code and the generated src folder."""
-        code, _ = self.esphome_run("compile", "--only-generate", str(path))
+        code, _, _ = self.esphome_run("compile", "--only-generate", str(path))
         return code, path.parent / ".esphome" / "build" / path.stem / "src"
 
     def check_generated(self, case: str, path: Path, table_file: str):
@@ -262,8 +269,8 @@ class Run:
         self.check(case, code == 0 and not found, f"exit {code}; found {found}")
 
     def check_compiles(self, case: str, path: Path):
-        code, output = self.esphome_run("compile", str(path))
-        self.check(case, code == 0, "; ".join(output.splitlines()[-3:]))
+        code, stdout, stderr = self.esphome_run("compile", str(path))
+        self.check(case, code == 0, "; ".join((stdout + stderr).splitlines()[-3:]))
 
 
 def invalid_option(key: str) -> str:
@@ -284,9 +291,11 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     run.check("1 no controller_family, stove_type or limit key",
               options is not None and not {"controller_family", "stove_type", *REFUSED_LIMIT_KEYS} & set(options))
     # A number whose range code the hub does not read would never get a range
-    missing_range_codes = range_codes() - limit_codes()
-    run.check("1 every number's range_code is in LIMIT_CODES", not missing_range_codes,
-              ", ".join(sorted(missing_range_codes)))
+    number_range_codes = range_codes()
+    missing_range_codes = number_range_codes - limit_codes()
+    run.check("1 every number's range_code is in LIMIT_CODES",
+              bool(number_range_codes) and not missing_range_codes,
+              ", ".join(sorted(missing_range_codes)) or "no number has a range_code")
 
     # 2. The shipped component refuses both keys
     run.check_refused("2 shipped refuses controller_family",
@@ -311,7 +320,8 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     # 7. A wrong value: one message
     families = sorted(path.name.removeprefix("ceza-").removesuffix("-registers.h")
                       for path in (extended.parent / "components" / "ceza_modbus").glob("ceza-*-registers.h"))
-    run.check_refused("7 wrong controller_family", device_file(extended, "case-7a", f"controller_family: {WRONG_VALUE}"),
+    run.check_refused("7 wrong controller_family",
+                      device_file(extended, "case-7a", f"controller_family: {WRONG_VALUE}"),
                       unknown_value(families), is_one_message=True)
 
     # 8. Every family, one by one; upper case reads as lower case
@@ -348,9 +358,9 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                       is_one_message=True)
 
     # The default family's table file gone: stops at load, naming the file
-    code, output = run.esphome_run("config", str(device_file(no_default_table, "case-no-default")))
-    run.check("no default table file stops at load", code != 0 and f"no table file {SHIPPED_TABLE}" in output,
-              f"exit {code}")
+    code, stdout, stderr = run.esphome_run("config", str(device_file(no_default_table, "case-no-default")))
+    run.check("no default table file stops at load",
+              code != 0 and f"no table file {SHIPPED_TABLE}" in stdout + stderr, f"exit {code}")
 
     # A device file with sensors only: the hub loads every component its own files include
     sensors_only = device_file(shipped, "case-sensors-only", base="example-sensors-only.yaml")
@@ -409,8 +419,8 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     merged_switch = ("switch:\n  - &case_switch {platform: template, name: Case switch A, optimistic: true, "
                      "restore_mode: DISABLED}\n  - <<: *case_switch\n    name: Case switch B\n"
                      "    restore_mode: ALWAYS_ON\n")
-    run.check_safety("safety: a switch from a merge key", device_file(shipped, "case-safety-merge", extra=merged_switch),
-                     restored_switch)
+    run.check_safety("safety: a switch from a merge key",
+                     device_file(shipped, "case-safety-merge", extra=merged_switch), restored_switch)
 
     # The thermostat with no name: written as name: None, or left to the component's default
     no_friendly_name = "esphome:\n  friendly_name: !remove\n"

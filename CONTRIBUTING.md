@@ -11,7 +11,8 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
 1. Read [How it works](docs/how-it-works.md) and [Safety](docs/safety.md). Every command goes through the checks in
    `components/ceza_modbus/ceza-stove.h`. A change must not add a way around them. To add an entity, a kind of
    stove, a controller family or a board, see the "Add" sections of How it works.
-2. Run the tests and checks. They need a C++20 compiler, Python 3.9 or newer and git 2.32 or newer:
+2. Run the tests and checks. They need a C++20 compiler, Python 3.9 or newer and, for the checks' own tests,
+   git 2.32 or newer:
 
    ```bash
    make -C tests
@@ -55,3 +56,12 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
 
 The CI runs the same tests with GCC and Clang, runs the coverage step above, validates and builds each example with
 ESPHome, runs the config tests, lints the YAML, checks the links in the docs, and scans every commit for secrets.
+
+## Make a release
+
+The examples and docs name the newest heading of `CHANGELOG.md`, tagged or not. ESPHome cannot fetch a release
+whose tag is not on GitHub, so push no commit that names a new release before its tag. Release it in one step:
+
+1. Put the date in the heading: `## v<x.y.z> (<date>)`.
+2. Commit, and tag that commit `v<x.y.z>`.
+3. Push both at once: `git push --atomic origin main v<x.y.z>`.

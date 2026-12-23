@@ -22,7 +22,7 @@ the hub                          __init__.py, ceza-modbus.h/.cpp
 ESPHome side                     ceza-bus-esphome.h, ceza-stove-esphome.h,
    │                             ceza-stove-climate.h
    │
-   ├──▶ ceza-stove-limits.h           the stove's limits, above the stove: check, pick, text
+   ├──▶ ceza-stove-limits.h           the stove's limits: check, pick, text; it calls ceza-stove.h
    ├──▶ ceza-<family>-registers.h     table: where each code is kept
    ├──▶ ceza-stove.h, ceza-register-table.h    the stove by Ceza code
    └──▶ ceza-bus.h, ceza-functions.h, modbus-rtu.h    the Modbus master
@@ -118,9 +118,9 @@ state. See [Safety](safety.md#faults) for what a client sees then.
 
 ### What the entities show
 
-Almost every entity shows one code as the stove holds it. The stove decides these, and the board adds nothing. As
-seen on one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)); "Service due" and the hours:
-[Entities](entities.md#values-that-can-be-unknown-or-odd).
+Almost every entity shows one code as the stove holds it. The stove decides these, and the board adds nothing. The
+table below is as seen on one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)). For "Service due"
+and the hours, see [Entities](entities.md#values-that-can-be-unknown-or-odd).
 
 | Entity | Code | What the stove does with it |
 | --- | --- | --- |
@@ -202,6 +202,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | No start during or just after a motor run; no motor run around a stove start | `Stove::is_free_of_motor_run` |
 | The same start not repeated | `Stove::is_rate_limited`, `Stove::start_rate_limit_ms` |
 | A stop is never refused by a start check | `is_start_command` (a stop is not start-type) and the order in `Stove::send` |
+| A stop drops a "Stove" on whose write frame has not gone out | `Stove::send_register_write`, `ceza-stove.h`; `Bus::drop_unsent_bit_writes`, `Bus::finish_in_flight_request`, `ceza-bus.h` |
 | How a motor run shows on, and the wait of "Burner cleaning" | `Stove::is_motor_run_shown_on` |
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; `ceza-bus.h` |
@@ -262,9 +263,19 @@ holds the limits of a kind of stove. A kind of stove still needs the entities th
 
 | Step | What |
 | --- | --- |
-| 1 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity). A number whose range comes from the stove names its code in `range_code`, and the code goes in `LIMIT_CODES`. Its register must sit in one of the family's `LIMIT_BLOCKS`. When the stove gives no usable range for the code, only its own number is not available. When the code's register is in no limits block, or the stove never answers the limits request of its block, the board reads no limits at all: every number whose range comes from the stove and the thermostat are not available, and no restart comes. A kind whose stove gives no usable `E601` gets no thermostat |
+| 1 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity) and the rules for a number below |
 | 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/ci.yml` |
 | 3 | [Entities](entities.md) and [What is tested](tested.md) |
+
+A number whose range comes from the stove:
+
+- names its code in `range_code`, and the code goes in `LIMIT_CODES`;
+- has its register in one of the family's `LIMIT_BLOCKS`;
+- when the stove gives no usable range for the code, only that number is not available;
+- when the code's register is in no limits block, or the stove never answers the limits request of its block, the
+  board reads no limits at all: every number whose range comes from the stove and the thermostat are not
+  available, and no restart comes;
+- a kind whose stove gives no usable `E601` gets no thermostat.
 
 The device file lists the entity keys that apply.
 
@@ -327,7 +338,8 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 
 ## Tests
 
-From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and git 2.32 or newer:
+From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the checks' own tests, git 2.32
+or newer:
 
 ```bash
 make -C tests

@@ -35,10 +35,9 @@ class RefreshedEntity {
   virtual void update() = 0;
 };
 
-// An entity whose ranges or lists come from the stove's limits.
+// An entity whose ranges or lists come from the stove's limits; it registers with the hub where it knows it needs them.
 class LimitsListener {
  public:
-  explicit LimitsListener(CezaModbus *hub);
   virtual ~LimitsListener() = default;
   // Called once at boot, before any client connects; nullptr when the stove gave none.
   virtual void apply_limits(const StoveLimits *limits) = 0;

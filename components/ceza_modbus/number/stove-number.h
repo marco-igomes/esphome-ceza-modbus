@@ -15,7 +15,7 @@ class StoveNumber : public esphome::number::Number,
                     public LimitsListener {
  public:
   // Only a number with a range code waits for the stove's limits: it registers in set_range_code.
-  explicit StoveNumber(CezaModbus *hub) : RefreshedEntity(hub), LimitsListener(nullptr), hub_(hub) {}
+  explicit StoveNumber(CezaModbus *hub) : RefreshedEntity(hub), hub_(hub) {}
   void set_code(const char *code) { this->code_ = code; }
   // The code whose limits are the range.
   void set_range_code(const char *code) {

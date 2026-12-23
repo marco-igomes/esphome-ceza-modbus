@@ -24,7 +24,10 @@ In the examples (examples/*.yaml but the secrets files), as written and as ESPHo
 In the examples as written only:
   - `!include`, the `!include_dir_...` tags and `!env_var`; `!secret` other than on the Wi-Fi ssid and password
     and the API key: a part kept in a file the check does not read
-  - under `external_components:` anything but this repository's release line, and `esp32: framework: source:`
+  - under `external_components:` anything but this repository's release line
+  - `source:` or `platform_version:` under `esp32: framework:`, and under `esp32:` and `esp32: framework:` a line
+    that is not a plain key, or a value on the `esp32:` or `framework:` line: a substitution, an alias, a merge key
+    or a flow form there could hide either key
 In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
   - the same rules for the start, the alarm, the writes and the members, outside `//` comments
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
@@ -55,6 +58,7 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parent.parent
 EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "tests" / "example-source.py")
 EXAMPLE_SOURCE = importlib.util.module_from_spec(EXAMPLE_SOURCE_SPEC)
+sys.modules[EXAMPLE_SOURCE_SPEC.name] = EXAMPLE_SOURCE
 EXAMPLE_SOURCE_SPEC.loader.exec_module(EXAMPLE_SOURCE)
 EXAMPLES = Path("examples")
 # The files of the examples folder that hold only secrets, not a device
@@ -131,7 +135,11 @@ EXTERNAL_COMPONENTS_LINE = re.compile(r"^external_components:[ \t]*(?:#.*)?$")
 RELEASE_COMPONENTS_LINE = "    components: [ceza_modbus]"
 # The keys of esphome: platformio_options: that fetch a library, a script, a platform or a package
 PLATFORMIO_FETCH_KEYS = ("lib_deps", "extra_scripts", "platform", "platform_packages")
-FLOW_SOURCE = re.compile(r"\bsource[\"']?\s*:")
+# The keys of esp32: framework: that fetch the framework or the PlatformIO platform, each with its problem
+FRAMEWORK_FETCH_KEYS = {
+    "source": "an example uses ESPHome's own ESP-IDF",
+    "platform_version": "an example uses ESPHome's own PlatformIO platform",
+}
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -185,6 +193,7 @@ class Entry:
 
 
 def unquoted(text: str) -> str:
+    """The text without the pair of quotes around it, if it has one."""
     return text[1:-1] if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'" else text
 
 
@@ -344,7 +353,7 @@ def example_problems(relative: Path, text: str) -> list[str]:
     found = loaded_example_problems(relative, text)
     found += other_file_problems(relative, entries)
     found += external_component_problems(relative, text)
-    found += framework_source_problems(relative, entries)
+    found += framework_problems(relative, entries)
     return found
 
 
@@ -377,28 +386,28 @@ def ota_problems(relative: Path, entries: list[Entry]) -> list[str]:
     """Each `ota:` item that does not read as `platform: esphome`, an esphome item without `encryption:`, and an
     `ota:` with no item."""
     found = []
-    for index, entry in at(entries, "ota"):
+    for index, ota_entry in at(entries, "ota"):
         not_esphome = f"under ota:, only platform: {OTA_PLATFORM_NAME}, not"
-        if entry.value not in EMPTY_VALUES:
-            found.append(f"{relative}:{entry.number}: {not_esphome} {entry.value}")
+        if ota_entry.value not in EMPTY_VALUES:
+            found.append(f"{relative}:{ota_entry.number}: {not_esphome} {ota_entry.value}")
             continue
         items = ota_items(entries, index)
         if not items:
-            found.append(f"{relative}:{entry.number}: ota: without platform: {OTA_PLATFORM_NAME}")
+            found.append(f"{relative}:{ota_entry.number}: ota: without platform: {OTA_PLATFORM_NAME}")
         for item in items:
             item_parents = item[0].parents
-            own = [part for part in item if part.parents == item_parents]
-            unread = [part for part in own if not part.is_plain]
-            found += [f"{relative}:{part.number}: {not_esphome} {part.content}" for part in unread]
+            own = [entry for entry in item if entry.parents == item_parents]
+            unread = [entry for entry in own if not entry.is_plain]
+            found += [f"{relative}:{entry.number}: {not_esphome} {entry.content}" for entry in unread]
             if unread:
                 continue
-            platforms = [part for part in own if part.key == "platform"]
-            found += [f"{relative}:{part.number}: {not_esphome} {unquoted(part.value) or 'none'}"
-                      for part in platforms if unquoted(part.value) != OTA_PLATFORM_NAME]
+            platforms = [entry for entry in own if entry.key == "platform"]
+            found += [f"{relative}:{entry.number}: {not_esphome} {unquoted(entry.value) or 'none'}"
+                      for entry in platforms if unquoted(entry.value) != OTA_PLATFORM_NAME]
             if not platforms:
                 found.append(f"{relative}:{item[0].number}: {not_esphome} none")
-            elif all(unquoted(part.value) == OTA_PLATFORM_NAME for part in platforms) and \
-                    not any(part.key == "encryption" for part in own):
+            elif all(unquoted(entry.value) == OTA_PLATFORM_NAME for entry in platforms) and \
+                    not any(entry.key == "encryption" for entry in own):
                 found.append(f"{relative}:{item[0].number}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
     return found
 
@@ -468,12 +477,22 @@ def external_component_problems(relative: Path, text: str) -> list[str]:
     return found
 
 
-def framework_source_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """`source:` under `esp32: framework:`, also in a flow mapping on the framework line."""
-    message = "esp32: framework: source: an example uses ESPHome's own ESP-IDF"
-    sources = [entry for _, entry in at(entries, "esp32", "framework", "source")]
-    sources += [entry for _, entry in at(entries, "esp32", "framework") if FLOW_SOURCE.search(entry.value)]
-    return [f"{relative}:{entry.number}: {message}" for entry in sources]
+def framework_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Under `esp32:` and `esp32: framework:`, each line that is not a plain key, a value on the `esp32:` or
+    `framework:` line, and each key of FRAMEWORK_FETCH_KEYS."""
+    found = []
+    for entry in entries:
+        is_esp32 = entry.parents == () and entry.key == "esp32"
+        is_framework = entry.parents == ("esp32",) and entry.key == "framework"
+        is_under = entry.parents in (("esp32",), ("esp32", "framework"))
+        holds_a_value = (is_esp32 or is_framework) and entry.value not in EMPTY_VALUES
+        if (is_esp32 or is_under) and (not entry.is_plain or holds_a_value):
+            found.append(f"{relative}:{entry.number}: under esp32:, only plain keys, one per line, not "
+                         f"{entry.content}")
+        elif entry.parents == ("esp32", "framework") and entry.key in FRAMEWORK_FETCH_KEYS:
+            found.append(f"{relative}:{entry.number}: esp32: framework: {entry.key}: "
+                         f"{FRAMEWORK_FETCH_KEYS[entry.key]}")
+    return found
 
 
 def code_lines(text: str) -> str:

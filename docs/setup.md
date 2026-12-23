@@ -151,7 +151,8 @@ Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of da
 **Board info.** This depends on `send_board_info`:
 
 - With `true`, the board sends five values. They are its IP address, its Wi-Fi name, its Wi-Fi signal, the clock
-  and one state value.
+  and one state value. The state value is the one a linked Ceza Wi-Fi board writes; its meaning is not decoded
+  ([Measured](measured.md)).
 - It sends them when the stove starts answering, and then every 15 minutes.
 - The clock uses the board's time zone, shown above.
 - With `false`, the board sends none of them. This is the default.

@@ -208,9 +208,10 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - A command that the board's checks stop at once does not count. Its result starts with `not sent: …`.
 - "Stove last command result" says how each command ended, as `<code>=<value> <result>`. See the table below.
 - That entity holds the last result only. The log keeps each result with its source.
-- The three counts are ESPHome sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count
-  moves in steps of 2 or more. At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there
-  after about three weeks without a restart.
+- The three counts, "Stove command count", "Stove request count" and "Stove failed request count", are ESPHome
+  sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count moves in steps of 2 or more.
+  At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there after
+  about three weeks without a restart.
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
   `(unread: D100)`, or how old a read was.
 
@@ -250,7 +251,7 @@ translates them.
 | `not sent: no link to the stove` | The link is down. | Check the wiring and the stove. |
 | `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
 | `not sent in time` | The command waited more than 2 s for its turn. | Press again. |
-| `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off came before the board wrote it. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
+| `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off or the thermostat's off came before the board wrote it, also one the board refused. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
 | `not sent: too many commands waiting` | 8 commands already waited. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |
 | `not sent: unknown controller firmware` | `D002` is not one the table lists. | See [Setup](setup.md#a-firmware-code-the-table-does-not-list). |

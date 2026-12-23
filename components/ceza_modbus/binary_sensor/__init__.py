@@ -55,6 +55,7 @@ CONFIG_SCHEMA = cv.Schema(
 
 
 async def to_code(config):
+    hub = await cg.get_variable(config[CONF_CEZA_MODBUS_ID])
     for key, row in BINARY_SENSORS.items():
         if key not in config:
             continue
@@ -64,6 +65,5 @@ async def to_code(config):
         if "code" in row:
             cg.add(var.set_code(row["code"]))
     if LIMITS_FROM_STOVE_KEY in config:
-        hub = await cg.get_variable(config[CONF_CEZA_MODBUS_ID])
         var = await binary_sensor.new_binary_sensor(config[LIMITS_FROM_STOVE_KEY])
         cg.add(hub.set_limits_from_stove_binary_sensor(var))

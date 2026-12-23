@@ -11,7 +11,8 @@ constexpr const char *CLIMATE_SOURCE = "thermostat";
 // The target temperature moves in whole degrees.
 constexpr float TARGET_TEMPERATURE_STEP = 1.0f;
 
-StoveClimate::StoveClimate(CezaModbus *hub) : RefreshedEntity(hub), LimitsListener(hub), hub_(hub) {
+StoveClimate::StoveClimate(CezaModbus *hub) : RefreshedEntity(hub), hub_(hub) {
+  hub->register_limits_listener(this);
   for (size_t index = 0; index < this->preset_texts_.size(); index++) {
     this->preset_texts_[index] = power_level_to_preset(static_cast<int>(index) + 1);
   }

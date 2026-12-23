@@ -259,7 +259,8 @@ class LimitsChooser {
   LimitsChooser(uint32_t wait_ms, bool can_reboot) : wait_ms_(wait_ms), can_reboot_(can_reboot) {}
 
   // `read`: read_stove_limits now. `elapsed_ms`: time since the boot wait started. `is_idle`: no command is
-  // unfinished, D006 is read and shows no motor run on or starting, and no start of the last 30 s is remembered.
+  // unfinished, D006 is read and shows no motor run on or starting, and no start's rate limit or wait after a stove
+  // start runs.
   LimitsStep update(const std::optional<StoveLimits> &read, uint32_t elapsed_ms, bool is_idle) {
     LimitsStep step;
     if (this->source_ == LimitsSource::WAITING) {

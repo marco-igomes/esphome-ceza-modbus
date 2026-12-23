@@ -21,12 +21,6 @@ RefreshedEntity::RefreshedEntity(CezaModbus *hub) {
   }
 }
 
-LimitsListener::LimitsListener(CezaModbus *hub) {
-  if (hub != nullptr) {
-    hub->register_limits_listener(this);
-  }
-}
-
 CezaModbus::CezaModbus() : limits_chooser_(LIMITS_WAIT_MS, esp_reset_reason() != ESP_RST_SW) {}
 
 void CezaModbus::setup() {

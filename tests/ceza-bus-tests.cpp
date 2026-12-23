@@ -1866,12 +1866,12 @@ TEST(dropping_bit_writes_ends_only_the_waiting_ones_of_that_register_mask_and_bi
   bench.run_until_ready();
   Results dropped;
   Results other_bit;
-  Results other_bits;
+  Results other_value;
   Results other_register;
   Results whole_register;
   bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, dropped.handler());
   bench.bus.write_register_bits(0x0007, 2, 2, bench.now_ms, other_bit.handler());
-  bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, other_bits.handler());
+  bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, other_value.handler());
   bench.bus.write_register_bits(0x0006, 1, 1, bench.now_ms, other_register.handler());
   bench.bus.write_registers(0x0007, {0x0008}, bench.now_ms, whole_register.handler());
   // A mask of 0 names no bit write
@@ -1880,11 +1880,11 @@ TEST(dropping_bit_writes_ends_only_the_waiting_ones_of_that_register_mask_and_bi
   // The bits outside the mask do not count
   bench.bus.drop_unsent_bit_writes(0x0007, 1, 3);
   CHECK(dropped.ended.size() == 1u && dropped.ended[0] == WriteResult::DROPPED);
-  CHECK(other_bit.ended.empty() && other_bits.ended.empty() && other_register.ended.empty());
+  CHECK(other_bit.ended.empty() && other_value.ended.empty() && other_register.ended.empty());
   bench.run(2000);
   CHECK_EQUAL(dropped.ended.size(), 1u);
   CHECK(other_bit.ended.size() == 1u && other_bit.ended[0] == WriteResult::CONFIRMED);
-  CHECK(other_bits.ended.size() == 1u && other_bits.ended[0] == WriteResult::ALREADY_SET);
+  CHECK(other_value.ended.size() == 1u && other_value.ended[0] == WriteResult::ALREADY_SET);
   CHECK(other_register.ended.size() == 1u && other_register.ended[0] == WriteResult::CONFIRMED);
   CHECK(whole_register.ended.size() == 1u && whole_register.ended[0] == WriteResult::CONFIRMED);
   CHECK_EQUAL(bench.wire.holding[0x0007] & 1, 0);
@@ -1904,6 +1904,42 @@ TEST(dropping_bit_writes_ends_one_whose_first_read_is_on_the_wire_once_its_answe
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::DROPPED);
   bench.run(1000);
   CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
+}
+
+TEST(dropping_bit_writes_ends_one_whose_first_read_gets_no_answer_once) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler());
+  bench.wire.is_silent = true;
+  run_until_sent(bench, BIT_REGISTER_READ_HEX);
+  const size_t read_index = bench.sent.size() - 1;
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  bench.run(bench.bus.answer_timeout_ms + bench.bus.late_answer_wait_ms + 50);
+  CHECK(!bench.is_answered[read_index]);
+  CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::DROPPED);
+  CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
+}
+
+TEST(dropping_bit_writes_ends_one_whose_first_read_is_on_the_wire_at_a_link_loss_once) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results dropped;
+  Results waiting;
+  bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, dropped.handler());
+  bench.wire.is_silent = true;
+  run_until_sent(bench, BIT_REGISTER_READ_HEX);
+  bench.bus.write_register_bits(0x0006, 1, 1, bench.now_ms, waiting.handler());
+  bench.bus.drop_unsent_bit_writes(0x0007, 1, 1);
+  bench.step(bench.bus.connection_timeout_ms + 2000);
+  CHECK_EQUAL(bench.bus.link_loss_count(), 1u);
+  CHECK(dropped.ended.size() == 1u && dropped.ended[0] == WriteResult::DROPPED);
+  CHECK(waiting.ended.size() == 1u && waiting.ended[0] == WriteResult::NOT_CONNECTED);
+  bench.run(1000);
+  CHECK_EQUAL(dropped.ended.size(), 1u);
   CHECK(bench.wire.requests_with_function(functions::WRITE_REGISTERS).empty());
 }
 

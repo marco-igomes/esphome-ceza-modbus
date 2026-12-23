@@ -190,8 +190,11 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
   - 8 commands already wait;
   - it waited more than 2 s for its turn;
   - the firmware rule refuses it.
-- "Stove" off drops a "Stove" on that the board has not written yet. That start ends "not sent: turned off before
-  it was sent", and the stop "confirmed: already set". Once the start's write went out, the stop goes after it.
+- "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends
+  "not sent: turned off before it was sent". It does so also when the board refuses the stop because 8 commands
+  already wait; the stop then ends "not sent: too many commands waiting". A stop that goes out ends as any stop:
+  "confirmed: already set" on a stove that was off, "confirmed" on one that was on. Once the start's write went
+  out, the stop goes after it.
 - "Stove" off (`F000` = 0, also the thermostat's off) uses no reading of the stove, only its own register. So
   when the stove stops answering the reads of its readings while the link stays up, "Stove" off still goes out
   and is confirmed. It is refused in these cases:
@@ -219,7 +222,7 @@ The right column shows what a client such as Home Assistant shows.
 | A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
 | Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. Nothing is written at boot or link-up, except the board info and the clock when `send_board_info` is `true`. The board forgets the starts it took, so the 30 s rules of [The start checks](#the-start-checks) and [Pellet loading and burner cleaning](#pellet-loading-and-burner-cleaning) start again empty. A start of a motor run is still refused while `F000` reads 1. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
-| The stove gives no limits in the 10 s after boot | Wi-Fi, the API and OTA start only after those 10 s. The thermostat and the numbers whose range comes from the stove are not available at this boot. Once the stove gives its limits, the board restarts once, when it is idle, and sends no command for it. After that restart, as after any, the 30 s rules start again empty: see the row above. When the board restarts and when it does not: [Options](options.md#the-stoves-limits). | Those entities missing. "Limits from stove" off, "Stove limits" `none`. |
+| The stove gives no limits in the 10 s after boot | Every later component, Wi-Fi, the API and OTA among them, starts only after those 10 s. The thermostat and the numbers whose range comes from the stove are not available at this boot. Once the stove gives its limits, the board restarts once, when it is idle, and sends no command for it. After that restart, as after any, the 30 s rules start again empty: see the row above. When the board restarts and when it does not: [Options](options.md#the-stoves-limits). | Those entities missing. "Limits from stove" off, "Stove limits" `none`. |
 | The stove gives other limits than at boot | A command of the thermostat's target, fan mode or `PL` preset, or of a number whose range comes from the stove, is not sent until the board restarts. Off, heat and preset none still go. | "not sent: the stove's limits changed, restart the board"; "Limits from stove" off |
 | Stove alarm | The alarm is shown. The board clears it only through "Clear alarm". | "Stove alarm" on, with code and message |
 | A second master on the wire | A warning in the log. Its traffic breaks the answers, so the link goes down as above. | As "the stove stops answering" |
@@ -267,7 +270,7 @@ the documents named here.
 | The wire | Physical access | None, as with the Ceza Wi-Fi board. |
 | The stove's controller, or the wire, taken over | Physical access | None. Every check reads what the controller answers (firmware code, alarm, stove state, limits). A controller that gives false answers passes them. "Log stove values" logs the brand and model texts as the controller gives them. |
 | The log | Whoever reads it | Read a log before you share it. The list below the table says what it holds. Requests and answers appear only at VERBOSE. The code of this folder never logs the Wi-Fi name, the IP address or the technical menu's password. |
-| Values written into the stove | The stove and Ceza's app | The board info is off unless `send_board_info: true`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal, the clock and one state value. The IP address and the Wi-Fi name stay in the controller after the option is back to `false`. |
+| Values written into the stove | The stove and Ceza's app | The board info is off unless `send_board_info: true`. Then the board writes its IP address, the Wi-Fi name, the Wi-Fi signal, the clock and one state value ([Setup](setup.md#what-the-board-sends-to-the-stove)). The IP address and the Wi-Fi name stay in the controller after the option is back to `false`. |
 
 - An ESPHome Device Builder with no login lets anyone who reaches it install any firmware, which can turn off
   every check of the board. It also lets them run any code on its host. It holds the device files and their
@@ -285,12 +288,13 @@ the documents named here.
     under `esphome:`, or `!secret` on any line but the Wi-Fi ssid and password and the API key;
   - code fetched other than through this repository's release line: another item under `external_components:`,
     `libraries:`, the `platformio_options:` `lib_deps`, `extra_scripts`, `platform` and `platform_packages`, and
-    `components:` or `source:` under `esp32: framework:`.
+    `components:`, `source:` or `platform_version:` under `esp32: framework:`.
 
   It reads each example as written, and as ESPHome loads it (`make -C tests examples`), so a substitution, a merge
-  key or a flow form does not hide a line. The one exception is `source:`, which ESPHome can fill in itself: it is
-  read as written only. So it checks the "ESPHome native API, without the key", "OTA upload", "Web server",
-  "MQTT", "Zigbee", "Firmware upload over HTTP" and "Other ESPHome components" rows, not a hotspot under `wifi:`. It reads the example device files only,
-  not your device file.
+  key or a flow form does not hide a line. The exceptions are `source:` and `platform_version:`, which ESPHome can
+  fill in itself: they are read as written only, and there `esp32:` and its `framework:` may hold only plain keys,
+  one per line. So it checks the "ESPHome native API, without the key", "OTA upload", "Web server", "MQTT",
+  "Zigbee", "Firmware upload over HTTP" and "Other ESPHome components" rows, not a hotspot under `wifi:`. It reads
+  the example device files only, not your device file.
 - With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
   installed over OTA, USB or the ESPHome Device Builder can turn it off.

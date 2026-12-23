@@ -11,6 +11,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("coverage_report", TESTS / "coverage-report.py")
 COVERAGE_REPORT = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = COVERAGE_REPORT
 SPEC.loader.exec_module(COVERAGE_REPORT)
 
 # A header of 6 lines: 1 a comment, 2 an `if`, 3 its true side, 4 a blank line, 5 its false side, 6 the end

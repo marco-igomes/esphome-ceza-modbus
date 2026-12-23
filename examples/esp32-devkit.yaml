@@ -22,7 +22,9 @@ esp32:
     type: esp-idf
 
 logger:
-  level: INFO  # each command and its result; VERBOSE adds the requests, and their answers but for polls and board info
+  # INFO: each command and its result. VERBOSE adds each request and its answer; a poll logs no answer, and a
+  # board info write only its result.
+  level: INFO
 
 api:
   encryption:

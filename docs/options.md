@@ -21,7 +21,7 @@ A device file has one `ceza_modbus:`, because one board serves one stove.
 | `id` | made by ESPHome | | The name other parts of the file use for the component. The examples use `device_ceza_modbus`. |
 | `read_only` | `true` | `true` or `false` | `true`: the board never writes to the stove. `false`: the controls send commands. |
 | `allow_unknown_firmware` | `false` | `true` or `false` | `true`: writes go out whatever firmware code (`D002`) the stove reads. See the note below this table. |
-| `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal, the clock and one state value, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time). |
+| `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal, the clock and one state value, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time), and for the state value [What the board sends](setup.md#what-the-board-sends-to-the-stove). |
 | `uart_id` | the file's `uart:` entry | a `uart:` entry | The line to the stove. Set it when the file has more than one `uart:` entry. See the note below this table. |
 | `time_id` | the file's `time:` entry | a `time:` entry | The board's clock. Set it when the file has two `time:` entries. See [Setup](setup.md#the-boards-time). |
 
@@ -55,32 +55,32 @@ How the boot goes:
 
 ```
 boot ──▶ read the limits from the stove (up to 10 s, before Wi-Fi starts)
-     ├─ read ──▶ each entity of the table takes its range; the board saves nothing
+     ├─ read ──▶ each entity in the table above takes its range; the board saves nothing
      │    └─ a code with no usable range ──▶ its number is not available at this boot,
      │                                      nor is the thermostat for E001, E600 or E601
-     └─ the stove gives none in 10 s ──▶ the thermostat and the numbers of the table are not available
+     └─ the stove gives none in 10 s ──▶ the thermostat and the numbers in the table above are not available
           └─ once the stove gives them: the board restarts once, when it is idle
 ```
 
-- The wait is before Wi-Fi and the API start, because each client gets the ranges and lists only
-  when it connects. A device file with neither the thermostat nor a number of the table does not wait: "Limits
-  from stove" stays off and "Stove limits" reads `none`.
+- The wait holds every later component, Wi-Fi, the API and OTA among them, because each client gets the ranges
+  and lists only when it connects. A device file with neither the thermostat nor a number in the table above does
+  not wait: "Limits from stove" stays off and "Stove limits" reads `none`.
 - Not available: the board hides the entity before any client connects. No client lists it, reads it or sends it a
   command. Home Assistant removes it from the device, and puts it back with its id and settings at the next boot
   that gives it a range. A device file's own automation can still call it: the command ends "not sent: the stove's
   limits are not read yet".
-- A code has no usable range when the table has no such code, the stove gives no limit for it, or its minimum is
-  not below its maximum. The log names the code: "stove limits of E616 not used: ...".
+- A code has no usable range when the register table has no such code, the stove gives no limit for it, or its
+  minimum is not below its maximum. The log names the code: "stove limits of E616 not used: ...".
 - The thermostat's presets and fan modes take one digit. With a highest power level above 9, or an automatic room
   fan level above 10, the thermostat is not available; the numbers still are. The log says "the thermostat is not
   available".
 - The restart once the stove gives its limits late, with at least one usable range, waits until no command is
   unfinished, the logic state (`D006`) is read, no motor run is on or starting, and 30 s have passed since the last
-  start the board took. The board does not restart when this boot followed a restart by software (its own, the
-  "Restart" button, a flash over the air, or one ESPHome does by itself): the log says "restart the board to get
-  the thermostat and the numbers".
-- The entities keep the ranges of the boot. A command of the thermostat or of a number of the table goes only while
-  the stove gives the same range:
+  start the board took. The board does not restart when this boot followed a restart by software (its own,
+  ESPHome's restart button (`button: - platform: restart`), a flash over the air, or one ESPHome does by itself):
+  the log says "restart the board to get the thermostat and the numbers".
+- The entities keep the ranges of the boot. A command of the thermostat or of a number in the table above goes only
+  while the stove gives the same range:
   - its limits unread, as after a link loss: "not sent: the stove's limits are not read yet";
   - another range: "not sent: the stove's limits changed, restart the board". The log says it once: "the stove
     gives other limits than at boot: restart the board".

@@ -25,6 +25,8 @@ TESTS = Path(__file__).resolve().parent
 def load_check(name: str):
     spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
+    # A dataclass looks its module up in sys.modules
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -95,8 +97,10 @@ OTA_LINES = "ota:\n  - platform: esphome\n    encryption:\n"
 # The release line of the examples, as the check lets it stand
 RELEASE_LINES = ("external_components:\n  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0\n"
                  "    components: [ceza_modbus]\n")
-# The tags that bring a part from another file or the environment
+# The tags that bring a part from another file
 FILE_TAGS = ("include", "include_dir_list", "include_dir_merge_list", "include_dir_named", "include_dir_merge_named")
+# The keys of esp32: framework: that fetch the framework or the PlatformIO platform
+FRAMEWORK_FETCH_KEYS = ("source", "platform_version")
 
 
 def with_api_and_ota(text: str) -> str:
@@ -105,6 +109,28 @@ def with_api_and_ota(text: str) -> str:
         if not re.search(rf"^\ufeff?{key}\b", text, re.MULTILINE):
             text += lines
     return text
+
+
+def framework_fetch_plants(key: str) -> dict[str, str]:
+    """Planted files that set `esp32: framework: <key>:`, each written in another form."""
+    value = "https://example.com/x.zip"
+    expression = f"${{'{key[:3]}' ~ '{key[3:]}'}}"
+    return {
+        f"framework_{key}": f"esp32:\n  framework:\n    {key}: {value}\n",
+        f"framework_{key}_as_a_quoted_key": f"esp32:\n  framework:\n    \"{key}\": {value}\n",
+        f"framework_{key}_with_a_space_before_its_colon": f"esp32:\n  framework:\n    {key} : {value}\n",
+        f"framework_{key}_in_a_flow_mapping": f"esp32:\n  framework: {{type: esp-idf, {key}: {value}}}\n",
+        f"framework_{key}_through_a_substitution": f"esp32:\n  framework:\n    {expression}: {value}\n",
+        f"framework_{key}_through_a_substituted_key_name": (f"substitutions:\n  key_name: {key}\nesp32:\n"
+                                                             f"  framework:\n    ${{key_name}}: {value}\n"),
+        f"framework_{key}_in_a_merge_key": f"esp32:\n  framework:\n    <<: {{{key}: {value}}}\n",
+        f"framework_{key}_through_an_alias": (f"substitutions:\n  framework_parts: &framework_parts\n"
+                                              f"    {key}: {value}\nesp32:\n  framework: *framework_parts\n"),
+        f"framework_{key}_in_a_merge_key_under_esp32": (f"esp32:\n  <<: {{framework: {{type: esp-idf, "
+                                                        f"{key}: {value}}}}}\n"),
+        f"framework_{key}_under_a_substituted_framework_key": (f"esp32:\n  ${{'frame' ~ 'work'}}:\n"
+                                                               f"    {key}: {value}\n"),
+    }
 
 
 # Planted files of the stove safety check: each breaks one rule once
@@ -196,8 +222,8 @@ PLANTED_BREAKS = {
     **{f"platformio_options_{key}": f"esphome:\n  platformio_options:\n    {key}: someone/something\n"
        for key in STOVE_SAFETY.PLATFORMIO_FETCH_KEYS},
     "framework_components": "esp32:\n  framework:\n    components: [someone/somecomp^1.0.0]\n",
-    "framework_source": "esp32:\n  framework:\n    source: https://example.com/esp-idf.tar.xz\n",
-    "framework_source_in_a_flow_mapping": "esp32:\n  framework: {type: esp-idf, source: https://example.com/x}\n",
+    **{name: text for key in FRAMEWORK_FETCH_KEYS for name, text in framework_fetch_plants(key).items()},
+    "esp32_with_a_space_before_its_colon": "esp32 :\n  board: esp32dev\n",
 }
 # The planted files with two switches, and the line of the switch that breaks the rule
 PLANTED_LINES = {"switch_before_a_good_one": 2, "switch_after_a_good_one": 4}
@@ -224,6 +250,12 @@ PLANTED_MESSAGES = {
     "framework_components": "examples/device.yaml:3: esp32: framework: components: an example fetches no ESP-IDF "
                             "part",
     "framework_source": "examples/device.yaml:3: esp32: framework: source: an example uses ESPHome's own ESP-IDF",
+    "framework_platform_version": "examples/device.yaml:3: esp32: framework: platform_version: an example uses "
+                                  "ESPHome's own PlatformIO platform",
+    "framework_source_in_a_merge_key": "examples/device.yaml:3: under esp32:, only plain keys, one per line, not "
+                                       "<<: {source: https://example.com/x.zip}",
+    "framework_source_through_an_alias": "examples/device.yaml:5: under esp32:, only plain keys, one per line, not "
+                                         "framework: *framework_parts",
 }
 # Planted files the check must pass: forms near a rule that break none
 PLANTED_PASSES = {
@@ -248,6 +280,9 @@ PLANTED_PASSES = {
                                   "    board_build.flash_mode: dio\nesp32:\n  framework:\n    type: esp-idf\n"
                                   "    components: []\n",
     "script": "script:\n  - id: device_script_x\n    then:\n      - logger.log: x\n",
+    "esp32_with_comments_and_deeper_keys": "esp32:  # the board\n  board: esp32dev\n  framework:  # ESP-IDF\n"
+                                           "    type: esp-idf\n    sdkconfig_options:\n"
+                                           "      CONFIG_FREERTOS_HZ: \"1000\"\n",
     "key_in_a_comment": "# captive_portal:\nlogger:\n",
 }
 CLEAN_EXAMPLE = (
@@ -286,6 +321,8 @@ PLANTED_LOADED_PASSES = {
                     "      type: local\n    components:\n      - ceza_modbus\n    refresh: 1d\n",
     "framework_source_esphome_sets": LOADED_API_AND_OTA + "esp32:\n  framework:\n    type: esp-idf\n"
                                      "    source: pioarduino/framework-espidf@https://example.com/esp-idf.zip\n",
+    "framework_platform_version_esphome_sets": LOADED_API_AND_OTA + "esp32:\n  framework:\n    type: esp-idf\n"
+                                               "    platform_version: https://example.com/platform.zip\n",
     "wifi_networks": LOADED_API_AND_OTA + "wifi:\n  networks:\n    - ssid: !secret 'wifi_ssid'\n"
                      "      password: !secret 'wifi_password'\n",
 }
@@ -1062,27 +1099,55 @@ class StatusLedCheckTest(CheckTest):
 class ReleaseLinesCheckTest(CheckTest):
     CHANGELOG = "# Changelog\n\n## v1.1.0 (date of the tag)\n\n## v1.0.0 (2026-01-01)\n"
     SOURCE_LINE = "  - source: github://marco-igomes/esphome-ceza-modbus@{}\n"
-    REF_LINE = "      ref: {}\n"
+    GIT_SOURCE = "  - source:\n      type: git\n      url: https://github.com/{}\n      ref: {}\n    components: [x]\n"
+
+    def git_source(self, ref: str, repository: str = "marco-igomes/esphome-ceza-modbus") -> str:
+        """A git source of `repository` at `ref`; its `ref:` is on line 4."""
+        return self.GIT_SOURCE.format(repository, ref)
 
     def release_folder(self, name: str, release: str) -> Path:
         return files_folder(self.folder(name), {
             "CHANGELOG.md": self.CHANGELOG, "README.md": self.SOURCE_LINE.format("v1.1.0"),
-            "docs/setup.md": self.REF_LINE.format("v1.1.0"), "examples/device.yaml": self.SOURCE_LINE.format(release)})
+            "docs/setup.md": self.git_source("v1.1.0"), "examples/device.yaml": self.SOURCE_LINE.format(release)})
 
     def test_passes_when_every_line_names_the_newest_release(self):
         self.assertEqual(load_check("check-release-lines").problems(self.release_folder("newest", "v1.1.0")), [])
 
     def test_finds_a_source_line_and_a_ref_of_an_older_release(self):
         folder = self.release_folder("older", "v1.0.0")
-        files_folder(folder, {"docs/setup.md": self.REF_LINE.format("v1.0.0")})
+        ref_above_url = ("  - source:\n      type: git\n      ref: 'v1.0.0'\n"
+                         "      url: https://github.com/marco-igomes/esphome-ceza-modbus\n")
+        files_folder(folder, {"docs/setup.md": self.git_source("v1.0.0"), "docs/other.md": ref_above_url})
         self.assertEqual(load_check("check-release-lines").problems(folder),
-                         ["docs/setup.md:1: names v1.0.0, not v1.1.0",
+                         ["docs/other.md:3: names v1.0.0, not v1.1.0",
+                          "docs/setup.md:4: names v1.0.0, not v1.1.0",
                           "examples/device.yaml:1: names v1.0.0, not v1.1.0"])
+
+    def test_passes_the_newest_release_in_other_forms(self):
+        pin = "github://marco-igomes/esphome-ceza-modbus@v1.1.0"
+        plants = {
+            "pin_in_backticks": {"docs/other.md": f"Pin `{pin}` in a device file.\n"},
+            "pin_in_a_link": {"docs/other.md": f"See [the release]({pin}).\n"},
+            "pin_in_quotes": {"examples/other.yaml": f"  - source: \"{pin}\"\n"},
+            "quoted_ref": {"docs/other.md": self.git_source('"v1.1.0"')},
+            "ref_of_another_repository": {"docs/other.md": self.git_source("v0.9.0", "someone/other")},
+            "pre_release_heading": {"CHANGELOG.md": self.CHANGELOG.replace("## v1.1.0 ", "## v1.2.0-rc1 ", 1),
+                                    "README.md": self.SOURCE_LINE.format("v1.2.0-rc1"),
+                                    "docs/setup.md": self.git_source("v1.2.0-rc1"),
+                                    "examples/device.yaml": self.SOURCE_LINE.format("v1.2.0-rc1")},
+        }
+        for name, files in plants.items():
+            with self.subTest(name):
+                folder = files_folder(self.release_folder(name, "v1.1.0"), files)
+                self.assertEqual(load_check("check-release-lines").problems(folder), [])
 
     def test_stops_without_a_release_heading(self):
         folder = files_folder(self.folder("no_heading"), {"CHANGELOG.md": "# Changelog\n"})
-        with self.assertRaisesRegex(SystemExit, "the check cannot run"):
+        with self.assertRaises(SystemExit) as stop, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
             load_check("check-release-lines").problems(folder)
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("no release heading in CHANGELOG.md: the check cannot run", stderr.getvalue())
 
 
 class ExampleSourceTest(CheckTest):

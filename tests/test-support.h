@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -158,6 +159,7 @@ struct SimulatedStove {
   bool is_silent = false;            // answers nothing
   uint8_t silent_function = 0;       // a request with this function code: neither acted on nor answered
   uint8_t unanswered_function = 0;   // a request with this function code: acted on, not answered
+  std::optional<uint16_t> silent_limits_block;  // a limits request of the block that starts here: not answered
   bool refuses_writes = false;       // answers a write with an exception
   bool keeps_writes = true;          // false: confirms a write and keeps its old value
   bool keeps_alarm = false;          // confirms "clear alarm" and keeps the alarm
@@ -209,7 +211,9 @@ struct SimulatedStove {
 
   Frame answer(const Frame &request) {
     requests.push_back(request);
-    if (is_silent || request[1] == silent_function) {
+    const bool is_silent_limits_block =
+        request[1] == 0x41 && silent_limits_block == static_cast<uint16_t>(request[2] << 8 | request[3]);
+    if (is_silent || request[1] == silent_function || is_silent_limits_block) {
       return Frame();
     }
     Frame body = answer_body(request);

@@ -212,6 +212,15 @@ TEST(no_other_code_is_sent_with_the_function_of_the_three) {
   }
 }
 
+// A stove stop drops a waiting stove start only as a bit write of the same register
+TEST(the_stove_power_code_is_one_bit_written_as_a_register) {
+  const CodeRow *row = find_code(code_table(), codes::STOVE_POWER);
+  CHECK(row != nullptr);
+  CHECK(row->type == ValueType::BIT);
+  CHECK(row->location == ValueLocation::HOLDING_REGISTER && row->bit != NO_BIT);
+  CHECK(row->write == WriteMethod::REGISTER);
+}
+
 TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
   const BusProfile &profile = bus_profile();
   for (size_t block = 0; block < profile.poll_block_count; block++) {

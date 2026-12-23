@@ -1,5 +1,5 @@
 # Builds and runs the host tests, then the checks of the folder.
-# Needs a C++20 compiler, python3 (3.9 or newer) and git (2.32 or newer).
+# Needs a C++20 compiler, python3 (3.9 or newer) and, for the checks' own tests, git (2.32 or newer).
 #
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of the component; the tests assert
@@ -12,13 +12,14 @@
 #                                          check on what ESPHome loaded (needs examples/secrets.yaml)
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
 #                                          the hub's options and UART, the refused keys (the seven options of
-#                                          the stove's limits among them) and framework; COMPILE=1 also compiles the build with
-#                                          the test table
+#                                          the stove's limits among them) and framework;
+#                                          COMPILE=1 also compiles the build with the test table
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
 #                                          llvm-cov (LLVM_PROFDATA=, LLVM_COV= to pick them)
-#   make clean                             removes the built programs
+#   make clean                             removes build/: the test programs, the coverage build, and the
+#                                          example copies with their copy of secrets.yaml
 
 CXX ?= c++
 PYTHON ?= python3
@@ -62,7 +63,10 @@ examples:
 	rm -f $(BUILD)/examples/*.yaml $(BUILD)/examples/*.yaml.config
 	$(PYTHON) example-source.py --out $(BUILD)/examples
 	for example in $(BUILD)/examples/*.yaml; do \
-	  case "$$example" in */secrets.yaml) ;; *) $(ESPHOME) config "$$example" > "$$example.config" || { cat "$$example.config"; exit 1; } ;; esac; \
+	  case "$$example" in \
+	    */secrets.yaml) ;; \
+	    *) $(ESPHOME) config "$$example" > "$$example.config" || { cat "$$example.config"; exit 1; } ;; \
+	  esac; \
 	done
 	$(PYTHON) check-stove-safety.py --esphome-config $(BUILD)/examples/*.yaml.config
 
