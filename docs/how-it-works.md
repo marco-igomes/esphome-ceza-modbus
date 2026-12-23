@@ -290,8 +290,7 @@ A number whose range comes from the stove:
   board reads no limits at all: every number whose range comes from the stove and the thermostat are not
   available, and no restart comes.
 
-What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits). A
-kind of stove with no usable `E601` gets no thermostat.
+What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits).
 
 Then start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
 of the table with the value your stove holds.

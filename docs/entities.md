@@ -204,12 +204,11 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - "Stove last command result" says how each command ended, as `<code>=<value> <result>`. See the table below.
 - That entity holds the last result only. The log keeps each result with its source.
 - A command that an automation sends on a new result runs inside the call that publishes that result. Some results
-  come at once, with nothing sent: the board's checks stopped the command, or the stove already held the value. An
-  automation in the device file that sends the same command again on such a result, with no wait, sends it before
-  the first ask has ended, and so on without end. The board does nothing else in that time.
-- For `confirmed: already set` of an on/off setting, such as "Stove" off or "Eco stop" on, each ask first reads the
-  stove once. The asks then follow one another without end, and the board reads no other value.
-- An automation that sends a command again on a result needs a `delay` before it.
+  come at once, with nothing sent: the board's checks stopped the command, or the stove already held the value (for
+  an on/off setting, such as "Stove" off or "Eco stop" on, after one read of the stove). An automation in the device
+  file that sends the same command again on such a result, with no `delay`, sends it before the first command has
+  ended, and so on without end: the board does nothing else in that time, or, for an on/off setting, reads no other
+  value.
 - "Stove request count" is exact for about three weeks without a restart. Past that, a count moves in steps of 2
   or more ([How it works](how-it-works.md#what-the-entities-show)).
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
@@ -266,4 +265,4 @@ translates them.
 | `not sent: the stove's limits are not read yet` | The board has not read the limits since the link came up. Or a device file's automation asked an entity that got no range at boot. | Wait a few seconds, then press again. See [Options](options.md#the-stoves-limits). |
 | `not sent: the stove's limits changed, restart the board` | The stove gives other limits for the setting than at this boot. | Restart the board. |
 | `not sent: not a valid value` | The code cannot take this value. An example is a fraction of a whole step. Another is a value other than 0 or 1 for an on/off code. On the thermostat, it is a target outside its range, or the fan mode or preset `other level`, shown as `0`. The rest of the change still goes, a start too. | Pick another value. |
-| `not sent: the code cannot be written` | The code is read-only, or not in the table, or it is `D012` outside "Clear alarm". Or it is a chrono code (`Z311` to `Z426`) and the board has not read the programs yet. Or the table breaks its own rules, which the Ph2 table does not: a chrono row of a seventh program, or past the program's record; a write method the code does not know; two codes sent as a pair that are not two whole registers next to each other. | Check the code. For a chrono code, wait until the programs are read. |
+| `not sent: the code cannot be written` | The code is read-only, or not in the table, or it is `D012` outside "Clear alarm". Or it is a chrono code (`Z311` to `Z426`) and the board has not read the programs yet. Or the table breaks its own rules, which the table of this repository does not: a chrono row of a seventh program, or past the program's record; a write method the code does not know; two codes sent as a pair that are not two whole registers next to each other. | Check the code. For a chrono code, wait until the programs are read. |

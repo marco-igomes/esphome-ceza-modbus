@@ -55,10 +55,11 @@ maintainers, for what has already run.
     itself. Do not cause an alarm.
 12. "Clear alarm" with no alarm: with the stove off, press it. Expect "D012=0 confirmed: already set" and nothing
     written.
-13. Pellet loading and burner cleaning, with the stove off. Leave 30 s between two "on" commands of the same
-    switch that were sent. A sooner one ends "not sent: repeated too soon". An "on" that was refused does not
-    count. Within 10 s after a run's "on" went out, any other start ends "not sent: pellet loading or burner
-    cleaning is on".
+13. This runs the pellet feeder and the fumes extractor, with the stove off. See
+    [Pellet loading and burner cleaning](safety.md#pellet-loading-and-burner-cleaning). Pellet loading and burner
+    cleaning: leave 30 s between two "on" commands of the same switch that were sent. A sooner one ends "not sent:
+    repeated too soon". An "on" that was refused does not count. Within 10 s after a run's "on" went out, any other
+    start ends "not sent: pellet loading or burner cleaning is on".
     - (a) Turn pellet loading on, then off. Expect "confirmed" both ways, and "Burner cleaning" off while the run
       ends.
     - (b) Turn burner cleaning on, then off. Expect "confirmed" both ways. Turn it off again. Expect "confirmed:
@@ -94,11 +95,12 @@ maintainers, for what has already run.
 18. Service: note "Hours since service" and "Operating hours" (`D004`). Press "Reset service time". Expect
     `D005=0 confirmed` and "Operating hours" unchanged. Write the noted value back with the number "Hours since
     service". Expect "confirmed". Then move "Service interval" one step and back. Expect "confirmed" both ways.
-19. A start that is not refused here lights the stove. Pick the moment. Stove start during a run: with the stove
-    off, turn burner cleaning on. Wait 10 s after its "on", so the refusal comes from the run that shows. Then turn
-    "Stove" on and set the thermostat to heat. Expect "not sent: pellet loading or burner cleaning is on" for each,
-    no command taken in the log, and the cleaning still on. Turn burner cleaning off. Do the same during pellet
-    loading.
+19. A start that is not refused here lights the stove. Pick the moment. It also runs the pellet feeder and the
+    fumes extractor: see [Pellet loading and burner cleaning](safety.md#pellet-loading-and-burner-cleaning). Stove
+    start during a run: with the stove off, turn burner cleaning on. Wait 10 s after its "on", so the refusal
+    comes from the run that shows. Then turn "Stove" on and set the thermostat to heat. Expect "not sent: pellet
+    loading or burner cleaning is on" for each, no command taken in the log, and the cleaning still on. Turn burner
+    cleaning off. Do the same during pellet loading.
 20. This starts the stove. Pick the moment. Run after a stove start: with the stove off, turn "Stove" on. Within
     30 s, turn pellet loading on, then burner cleaning on. Expect "not sent: the stove is turned on or was just
     turned on" for both. Once "Stove state" left "off", expect "not sent: the stove is not off" instead. Expect no
