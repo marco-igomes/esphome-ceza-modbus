@@ -484,7 +484,7 @@ TEST(a_boot_at_the_boards_loop_periods_reads_the_limits_within_the_wait) {
 constexpr uint32_t LATE_STOVE_LOOP_MS = 200;
 
 // Where the wait before a late restart counts from: the ask of the stove start, or its result.
-enum class WaitCountsFrom { THE_ASK, THE_RESULT };
+enum class WaitCountsFrom { ASK, RESULT };
 
 // When a late restart came due after a stove start, and the time it counts from.
 struct RestartAfterAStoveStart {
@@ -504,7 +504,7 @@ static RestartAfterAStoveStart restart_after_a_stove_start(SimulatedBench &bench
   CHECK(bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
   RestartAfterAStoveStart restart;
   const uint32_t asked_ms = bench.now_ms;
-  bool is_wait_start_known = counts_from == WaitCountsFrom::THE_ASK;
+  bool is_wait_start_known = counts_from == WaitCountsFrom::ASK;
   restart.wait_start_ms = asked_ms;
   bool is_stove_loop_held = false;
   uint32_t next_limits_loop_ms = bench.now_ms + limits_loop_offset_ms;
@@ -553,7 +553,7 @@ TEST(a_late_limits_restart_waits_for_the_wait_after_a_stove_start_at_the_boards_
       bench.stove.motor_run_after_stove_start_ms = 2 * bench.stove.start_rate_limit_ms;
       const uint32_t wait_ms = bench.stove.motor_run_after_stove_start_ms;
       check_restart_after_the_wait(
-          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::THE_RESULT, limits_loop_offset_ms), wait_ms);
+          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::RESULT, limits_loop_offset_ms), wait_ms);
     }
   }
 }
@@ -568,7 +568,7 @@ TEST(a_late_limits_restart_waits_for_the_rate_limit_of_the_last_start_at_the_boa
       bench.stove.start_rate_limit_ms = 2 * bench.stove.motor_run_after_stove_start_ms;
       const uint32_t wait_ms = bench.stove.start_rate_limit_ms;
       check_restart_after_the_wait(
-          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::THE_ASK, limits_loop_offset_ms), wait_ms);
+          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::ASK, limits_loop_offset_ms), wait_ms);
     }
   }
 }

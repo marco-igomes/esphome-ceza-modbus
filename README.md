@@ -91,7 +91,8 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
    ```
 
    Install again. Now the controls send commands to the stove.
-5. **Test it.** Run the [live tests](docs/live-tests.md).
+5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 with the stove cold. The others start or
+   stop the stove, wait for an alarm, or need a clone: they are for maintainers.
 
 This device file has only what the steps above use: "Stove connected", the four values to compare with the panel,
 the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only`

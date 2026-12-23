@@ -2,8 +2,9 @@
 
 Run with `python3 check-stove-safety.py`: the examples as written, the component's code and its Python tables.
 Run with `python3 check-stove-safety.py --esphome-config <file>...` on the output of `esphome config` for each
-example (`make examples` does): the example rules that read what ESPHome loads, with its substitutions, aliases,
-merge keys and flow forms applied.
+example (`make examples` does): the example rules on what ESPHome loads, with its substitutions, aliases, merge
+keys and flow forms applied. This read parses the output with PyYAML, which comes with ESPHome, and each rule
+reads a whole value.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
   - a switch or climate of another platform than ceza_modbus without `restore_mode: DISABLED` or
@@ -25,13 +26,14 @@ In the examples (examples/*.yaml but the secrets files), as written and as ESPHo
     read
   - `source:` or `platform_version:` under `esp32: framework:` that is not the address ESPHome itself sets: a
     framework or a PlatformIO platform from elsewhere
-  - spaces before the first key: the rules that read the top-level keys would see none of them
 In the examples as written only:
   - `!include`, the `!include_dir_...` tags and `!env_var`: a part kept in a file the check does not read
   - under `external_components:` anything but this repository's release line
+  - spaces before the first key: the rules that read the top-level keys would see none of them
 In the examples as ESPHome loads them only:
   - under `external_components:` anything but the one local source `make examples` writes, with
     `components: [ceza_modbus]`
+  - an output that is not YAML as `esphome config` prints it: the check stops
 In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
   - the same rules for the start, the alarm, the writes and the members, outside `//` comments
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
@@ -59,6 +61,12 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+# PyYAML comes with ESPHome: only the read of what ESPHome loads needs it
+try:
+    import yaml
+except ImportError:
+    yaml = None
 
 FOLDER = Path(__file__).resolve().parent.parent
 EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "tests" / "example-source.py")
@@ -143,6 +151,15 @@ EXTERNAL_COMPONENTS_LINE = re.compile(r"^external_components:[ \t]*(?:#.*)?$")
 RELEASE_COMPONENTS_LINE = "    components: [ceza_modbus]"
 # The keys of esphome: platformio_options: that fetch a library, a script, a platform or a package
 PLATFORMIO_FETCH_KEYS = ("lib_deps", "extra_scripts", "platform", "platform_packages")
+# Each key path that builds code from outside this repository into the board, with its problem
+FETCH_RULES = (
+    *((("esphome", key), f"{key}: is not allowed in an example") for key in INCLUDE_KEYS),
+    (("esphome", "libraries"), "esphome: libraries: an example fetches no library"),
+    *((("esphome", "platformio_options", key),
+       f"esphome: platformio_options: {key}: an example fetches nothing through PlatformIO")
+      for key in PLATFORMIO_FETCH_KEYS),
+    (("esp32", "framework", "components"), "esp32: framework: components: an example fetches no ESP-IDF part"),
+)
 # The keys of esp32: framework: that fetch the framework or the PlatformIO platform, each with its problem
 FRAMEWORK_FETCH_KEYS = {
     "source": "an example uses ESPHome's own ESP-IDF",
@@ -150,24 +167,39 @@ FRAMEWORK_FETCH_KEYS = {
 }
 # The name of a release in an address: one part of its path, never `.` or `..`
 RELEASE_NAME = r"[0-9A-Za-z][0-9A-Za-z.-]*"
-PIOARDUINO = r"https://github\.com/pioarduino"
+PIOARDUINO_ADDRESS = r"https://github\.com/pioarduino"
 # The address ESPHome itself sets for each key of FRAMEWORK_FETCH_KEYS, whichever release it names
 ESPHOME_FETCH_ADDRESSES = {
-    "source": re.compile(rf"pioarduino/framework-espidf@{PIOARDUINO}/esp-idf/releases/download/v{RELEASE_NAME}"
-                         rf"/esp-idf-v{RELEASE_NAME}\.(?:tar\.xz|zip)"),
-    "platform_version": re.compile(rf"{PIOARDUINO}/platform-espressif32/releases/download/{RELEASE_NAME}"
-                                   rf"/platform-espressif32\.zip|{PIOARDUINO}/platform-espressif32\.git#develop"),
+    "source": re.compile(rf"pioarduino/framework-espidf@{PIOARDUINO_ADDRESS}/esp-idf/releases/download/"
+                         rf"v{RELEASE_NAME}/esp-idf-v{RELEASE_NAME}\.(?:tar\.xz|zip)"),
+    "platform_version": re.compile(rf"{PIOARDUINO_ADDRESS}/platform-espressif32/releases/download/{RELEASE_NAME}"
+                                   rf"/platform-espressif32\.zip"
+                                   rf"|{PIOARDUINO_ADDRESS}/platform-espressif32\.git#develop"),
 }
 EXTERNAL_COMPONENTS = "external_components"
+NOT_RELEASE = "under external_components:, only this repository's release"
+
+# A key of LOCAL_SOURCE that may hold any value, or be absent
+LEFT_OUT = None
 # What `esphome config` prints under `external_components:` for an example's copy
-LOCAL_SOURCE = sorted([
-    ((EXTERNAL_COMPONENTS, ITEM), "source", ""),
-    ((EXTERNAL_COMPONENTS, ITEM, "source"), "type", "local"),
-    ((EXTERNAL_COMPONENTS, ITEM), "components", ""),
-    ((EXTERNAL_COMPONENTS, ITEM, "components", ITEM), "", COMPONENT_NAME),
-])
-# The keys of that item the rule leaves out: a path differs in each clone
-LOCAL_SOURCE_LEFT_OUT = ((EXTERNAL_COMPONENTS, ITEM, "source", "path"), (EXTERNAL_COMPONENTS, ITEM, "refresh"))
+LOCAL_SOURCE = [{"source": {"type": "local", "path": LEFT_OUT}, "components": [COMPONENT_NAME], "refresh": LEFT_OUT}]
+
+YAML_TAG = "tag:yaml.org,2002:"
+STRING_TAG = YAML_TAG + "str"
+NULL_TAG = YAML_TAG + "null"
+LOADED_SECRET_TAG = "!secret"
+LITERAL_TAG = "!literal"
+# The tags `esphome config` prints on a key
+LOADED_KEY_TAGS = frozenset({STRING_TAG, NULL_TAG, YAML_TAG + "int", YAML_TAG + "float", YAML_TAG + "bool",
+                             YAML_TAG + "timestamp", LOADED_SECRET_TAG})
+# The tags it prints on a value, by PyYAML's name of the kind of node
+LOADED_TAGS = {
+    "scalar": LOADED_KEY_TAGS | {"!lambda", LITERAL_TAG},
+    "sequence": frozenset({YAML_TAG + "seq", LITERAL_TAG}),
+    "mapping": frozenset({YAML_TAG + "map", LITERAL_TAG}),
+}
+# PyYAML's style of a text printed as a `|` block: one line of the output per line of the text
+BLOCK_STYLE = "|"
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -175,13 +207,16 @@ RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
 # The component's C++ files the rules read: the hub and the entity classes, one folder per entity type
 CODE_FILES = ("ceza-modbus.*", "*/stove-*")
 RESTORE_CALL = re.compile(r"\b(?:get_initial_state\w*|restore_state_|make_entity_preference)\b|\bESPPreferenceObject\b")
-CLASS_START = re.compile(r"^class (\w+)\s*:([^{]*)\{", re.MULTILINE)
+CLASS_START = re.compile(r"^(?:class|struct) (\w+)(?:\s+final)?\s*:([^{]*)\{", re.MULTILINE)
+# The `};` that closes a class written at the start of a line
+CLASS_END = re.compile(r"^};", re.MULTILINE)
 UPDATE_DECLARED = re.compile(r"\bvoid update\(\) override\b")
 REFRESHED_BASE = re.compile(r"\bpublic RefreshedEntity\b")
 # The polled class that updates at its interval only
 NOT_REFRESHED_CLASSES = {"StoveCounterSensor"}
-LIMITS_LISTENER_BASE = re.compile(r"\bpublic LimitsListener\b")
+LIMITS_LISTENER_BASE = re.compile(r"\bLimitsListener\b")
 LIMITS_REGISTRATION = re.compile(r"\bregister_limits_listener\(\s*this\s*\)")
+LINE_END_COMMENT = re.compile(r"//.*$", re.MULTILINE)
 # A member function defined outside its class: the class's name, then the body up to the brace that starts a line
 MEMBER_DEFINITION = re.compile(r"^(?=[^\s#/])[^\n]*?\b(\w+)::~?\w+\([^;{]*\{(.*?)^\}", re.MULTILINE | re.DOTALL)
 SWITCH_CLASS_FILE = COMPONENT / "switch" / "stove-switch.cpp"
@@ -365,8 +400,8 @@ def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str
     return problems
 
 
-def shared_example_problems(relative: Path, text: str) -> list[str]:
-    """The rules that hold for an example as written and as `esphome config` prints it."""
+def example_problems(relative: Path, text: str) -> list[str]:
+    """Every rule for an example as written."""
     entries = block_entries(text)
     found = restore_mode_problems(relative, text)
     found += motor_run_category_problems(relative, text)
@@ -378,20 +413,26 @@ def shared_example_problems(relative: Path, text: str) -> list[str]:
     found += fetch_problems(relative, entries)
     found += framework_problems(relative, entries)
     found += secret_problems(relative, entries)
-    return found
-
-
-def example_problems(relative: Path, text: str) -> list[str]:
-    """Every rule for an example as written."""
-    found = shared_example_problems(relative, text)
-    found += file_tag_problems(relative, block_entries(text))
+    found += file_tag_problems(relative, entries)
     found += external_component_problems(relative, text)
     return found
 
 
-def loaded_example_problems(relative: Path, text: str) -> list[str]:
-    """Every rule for an example as `esphome config` prints it."""
-    return shared_example_problems(relative, text) + local_source_problems(relative, block_entries(text))
+def loaded_example_problems(path: Path, text: str) -> list[str]:
+    """Every rule for an example as `esphome config` prints it, each on whole values."""
+    root = loaded_document(path, text)
+    found = loaded_restore_mode_problems(path, root)
+    found += loaded_motor_run_category_problems(path, root)
+    found += loaded_command_problems(path, root)
+    found += loaded_setup_call_problems(path, root)
+    found += loaded_key_problems(path, root)
+    found += loaded_ota_problems(path, root)
+    found += loaded_api_problems(path, root)
+    found += loaded_fetch_problems(path, root)
+    found += loaded_framework_problems(path, root)
+    found += loaded_secret_problems(path, root)
+    found += loaded_local_source_problems(path, root)
+    return found
 
 
 def example_key_problems(relative: Path, text: str) -> list[str]:
@@ -467,16 +508,9 @@ def api_problems(relative: Path, entries: list[Entry]) -> list[str]:
 
 
 def fetch_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """Each key that builds code from outside this repository into the board, when it holds something."""
-    rules = [(("esphome", key), f"{key}: is not allowed in an example") for key in INCLUDE_KEYS]
-    rules.append((("esphome", "libraries"), "esphome: libraries: an example fetches no library"))
-    rules += [(("esphome", "platformio_options", key),
-               f"esphome: platformio_options: {key}: an example fetches nothing through PlatformIO")
-              for key in PLATFORMIO_FETCH_KEYS]
-    rules.append((("esp32", "framework", "components"), "esp32: framework: components: an example fetches no "
-                                                        "ESP-IDF part"))
+    """Each key of FETCH_RULES that holds something."""
     return [f"{relative}:{entry.number}: {message}"
-            for path, message in rules for index, entry in at(entries, *path) if holds_something(entries, index)]
+            for path, message in FETCH_RULES for index, entry in at(entries, *path) if holds_something(entries, index)]
 
 
 def file_tag_problems(relative: Path, entries: list[Entry]) -> list[str]:
@@ -497,14 +531,13 @@ def external_component_problems(relative: Path, text: str) -> list[str]:
     """`external_components:` that is not a bare line holding only this repository's release line and its
     `components: [ceza_modbus]`."""
     lines = text.splitlines()
-    not_release = "under external_components:, only this repository's release"
     found = []
     for number, line in enumerate(lines, start=1):
         line_key = EXAMPLE_LINE_KEY.match(line)
-        if line[:1].isspace() or not line_key or unquoted(line_key.group(1)) != "external_components":
+        if line[:1].isspace() or not line_key or unquoted(line_key.group(1)) != EXTERNAL_COMPONENTS:
             continue
         if not EXTERNAL_COMPONENTS_LINE.match(line):
-            found.append(f"{relative}:{number}: {not_release}")
+            found.append(f"{relative}:{number}: {NOT_RELEASE}")
             continue
         release_count, other_line = 0, None
         for block_line_number, block_line in enumerate(lines[number:], start=number + 1):
@@ -518,7 +551,7 @@ def external_component_problems(relative: Path, text: str) -> list[str]:
                 other_line = block_line_number
                 break
         if other_line is not None or release_count != 1:
-            found.append(f"{relative}:{other_line or number}: {not_release}")
+            found.append(f"{relative}:{other_line or number}: {NOT_RELEASE}")
     return found
 
 
@@ -530,15 +563,237 @@ def framework_problems(relative: Path, entries: list[Entry]) -> list[str]:
             if not ESPHOME_FETCH_ADDRESSES[key].fullmatch(unquoted(entry.value))]
 
 
-def local_source_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """`external_components:` in the output of `esphome config` that holds anything but LOCAL_SOURCE."""
-    read = [(entry.parents, entry.key or "", entry.value, entry.number) for entry in entries
-            if entry.parents[:1] == (EXTERNAL_COMPONENTS,)
-            and not any((*entry.parents, entry.key)[:len(path)] == path for path in LOCAL_SOURCE_LEFT_OUT)]
-    if not read or sorted(part[:3] for part in read) == LOCAL_SOURCE:
-        return []
-    others = [part[3] for part in read if part[:3] not in LOCAL_SOURCE]
-    return [f"{relative}:{(others or [read[0][3]])[0]}: under external_components:, only this repository's release"]
+def line_of(node: yaml.Node) -> int:
+    return node.start_mark.line + 1
+
+
+def is_text(node: yaml.Node, text: str | None = None) -> bool:
+    """True for a plain string, not a tag, a list or a mapping; with `text`, only for that string."""
+    return isinstance(node, yaml.ScalarNode) and node.tag == STRING_TAG and (text is None or node.value == text)
+
+
+def holds_a_value(node: yaml.Node) -> bool:
+    """False for null, an empty string, an empty list and an empty mapping."""
+    if isinstance(node, yaml.ScalarNode):
+        return not (node.tag == NULL_TAG or is_text(node, ""))
+    return bool(node.value)
+
+
+def found_at(node: yaml.Node, *path: str) -> list[tuple[yaml.Node | None, yaml.Node]]:
+    """Each key and its value at the key path under `node`."""
+    found = [(None, node)]
+    for part in path:
+        found = [(key, value) for _, parent in found if isinstance(parent, yaml.MappingNode)
+                 for key, value in parent.value if is_text(key, part)]
+    return found
+
+
+def items_of(node: yaml.Node) -> list[yaml.Node]:
+    """The items of a list; a value that is no list is its one item, when it holds a value."""
+    if isinstance(node, yaml.SequenceNode):
+        return node.value
+    return [node] if holds_a_value(node) else []
+
+
+def scalars(node: yaml.Node, key_path: tuple = ()) -> Iterator[tuple[yaml.ScalarNode, tuple | None]]:
+    """Each scalar under `node`, whatever its tag, with its key path; a key comes with None."""
+    if isinstance(node, yaml.ScalarNode):
+        yield node, key_path
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from scalars(item, (*key_path, ITEM))
+    else:
+        for key, value in node.value:
+            yield key, None
+            yield from scalars(value, (*key_path, key.value))
+
+
+def mapping_keys(node: yaml.Node) -> Iterator[yaml.Node]:
+    """Each key of each mapping under `node`."""
+    if isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            yield from mapping_keys(item)
+    elif isinstance(node, yaml.MappingNode):
+        for key, value in node.value:
+            yield key
+            yield from mapping_keys(value)
+
+
+def text_matches(node: yaml.ScalarNode, pattern: re.Pattern) -> list[tuple[int, re.Match]]:
+    """Each match of the pattern in the whole text, with its line: in a `|` block the match's own line, else the
+    line the text starts on."""
+    is_block = node.style == BLOCK_STYLE
+    return [(line_of(node) + (1 + node.value.count("\n", 0, found.start()) if is_block else 0), found)
+            for found in pattern.finditer(node.value)]
+
+
+def unprinted_line(node: yaml.Node, open_nodes: tuple = ()) -> int | None:
+    """The line of the first part under `node` that `esphome config` does not print: a tag outside LOADED_TAGS, a
+    key that is a list, a mapping or of a tag outside LOADED_KEY_TAGS, a key twice in one mapping, or a value
+    inside itself."""
+    if node.tag not in LOADED_TAGS[node.id] or any(node is open_node for open_node in open_nodes):
+        return line_of(node)
+    if isinstance(node, yaml.ScalarNode):
+        return None
+    parts = node.value
+    if isinstance(node, yaml.MappingNode):
+        keys = set()
+        for key, _ in node.value:
+            is_printed = isinstance(key, yaml.ScalarNode) and key.tag in LOADED_KEY_TAGS
+            if not is_printed or (key.tag, key.value) in keys:
+                return line_of(key)
+            keys.add((key.tag, key.value))
+        parts = [part for pair in node.value for part in pair]
+    lines = (unprinted_line(part, (*open_nodes, node)) for part in parts)
+    return next((line for line in lines if line is not None), None)
+
+
+def loaded_document(path: Path, text: str) -> yaml.MappingNode:
+    """The output of `esphome config` as PyYAML's nodes, each value whole. Stops without PyYAML, and on a text that
+    is not one mapping of the forms `esphome config` prints."""
+    if yaml is None:
+        sys.exit("PyYAML is missing: run the check with the Python that has ESPHome (make examples PYTHON=<python>): "
+                 "the check cannot run")
+    not_printed = "not YAML as esphome config prints it: the check cannot run"
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        sys.exit(f"{path}:{mark.line + 1 if mark else 1}: {not_printed}")
+    line = unprinted_line(root) if isinstance(root, yaml.MappingNode) else 1
+    if line is not None:
+        sys.exit(f"{path}:{line}: {not_printed}")
+    return root
+
+
+def loaded_restore_mode_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each entity of another platform, of the domains in RESTORE_MODES, without the restore mode it must have."""
+    return [f"{path}:{line_of(entity)}: a {domain} without restore_mode: {mode}"
+            for domain, mode in RESTORE_MODES.items()
+            for _, entities in found_at(root, domain) for entity in items_of(entities)
+            if not any(is_text(value, COMPONENT_NAME) for _, value in found_at(entity, "platform"))
+            and not any(is_text(value, mode) for _, value in found_at(entity, "restore_mode"))]
+
+
+def loaded_motor_run_category_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each switch that sends D100 or D104 without `entity_category: config`."""
+    return [f"{path}:{line_of(entity)}: a motor-run switch without entity_category: config"
+            for _, entities in found_at(root, "switch") for entity in items_of(entities)
+            if any(MOTOR_RUN_CODE.search(scalar.value) for scalar, _ in scalars(entity))
+            and not any(is_text(value, "config") for _, value in found_at(entity, "entity_category"))]
+
+
+def loaded_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each line of a text that sends F000 = 1 or D012 other than through its own helper, writes past the stove's
+    checks, or names a check of the board. No line is left out: the output holds no YAML comment."""
+    rules = (
+        ((PLAIN_START,), "F000 = 1 sent other than through send_start"),
+        ((ALARM_COMMAND,), "D012 sent other than through send_clear_alarm"),
+        ((BUS_WRITE, STOVE_SEND), "a write to the stove past its checks; only the send_ helpers may"),
+        ((WRITE_CONTROL,), "names a check of the board; only setup_bus and setup_stove may"),
+    )
+    found = {(line, order, message) for scalar, _ in scalars(root) for order, (patterns, message) in enumerate(rules)
+             for pattern in patterns for line, _ in text_matches(scalar, pattern)}
+    return [f"{path}:{line}: {message}" for line, _, message in sorted(found)]
+
+
+def loaded_setup_call_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each call of setup_bus or setup_stove."""
+    return [f"{path}:{line}: {call.group(1)} called other than once in {SETUP_FILE}"
+            for scalar, _ in scalars(root) for line, call in text_matches(scalar, SETUP_CALL)]
+
+
+def loaded_key_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each top-level key that is not in EXAMPLE_KEYS."""
+    return [f"{path}:{line_of(key)}: {key.value} is not a key an example may hold"
+            for key, _ in root.value if not (is_text(key) and key.value in EXAMPLE_KEYS)]
+
+
+def platform_name(node: yaml.Node) -> str:
+    """The text of a scalar that holds a value, else `none`: what a problem of `ota:` names."""
+    return node.value if isinstance(node, yaml.ScalarNode) and holds_a_value(node) else "none"
+
+
+def loaded_ota_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each `ota:` item that is not `platform: esphome`, an esphome item without `encryption:`, and an `ota:` with
+    no item."""
+    found = []
+    not_esphome = f"under ota:, only platform: {OTA_PLATFORM_NAME}, not"
+    for ota_key, ota in found_at(root, "ota"):
+        items = items_of(ota)
+        if not items:
+            found.append(f"{path}:{line_of(ota_key)}: ota: without platform: {OTA_PLATFORM_NAME}")
+        for item in items:
+            platforms = found_at(item, "platform")
+            if not platforms:
+                found.append(f"{path}:{line_of(item)}: {not_esphome} {platform_name(item)}")
+            for key, value in platforms:
+                if not is_text(value, OTA_PLATFORM_NAME):
+                    found.append(f"{path}:{line_of(key)}: {not_esphome} {platform_name(value)}")
+                elif not found_at(item, "encryption"):
+                    found.append(f"{path}:{line_of(item)}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
+    return found
+
+
+def loaded_api_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """`actions:` or `services:` under `api:`, and no `api: encryption: key:` with a value."""
+    found = []
+    api_keys = [key for _, api in found_at(root, "api") for key in mapping_keys(api)]
+    if any(is_text(key) and key.value in API_ACTION_KEYS for key in api_keys):
+        found.append(f"{path}: api: actions: lets a client send commands")
+    if not any(holds_a_value(value) for _, value in found_at(root, "api", "encryption", "key")):
+        found.append(f"{path}: api: without encryption: key")
+    return found
+
+
+def loaded_fetch_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each key of FETCH_RULES that holds a value."""
+    return [f"{path}:{line_of(key)}: {message}"
+            for key_path, message in FETCH_RULES for key, value in found_at(root, *key_path) if holds_a_value(value)]
+
+
+def loaded_framework_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each key of FRAMEWORK_FETCH_KEYS under `esp32: framework:` whose whole value is not ESPHome's own address."""
+    return [f"{path}:{line_of(key)}: esp32: framework: {name}: {message}"
+            for name, message in FRAMEWORK_FETCH_KEYS.items()
+            for key, value in found_at(root, "esp32", "framework", name)
+            if not (is_text(value) and ESPHOME_FETCH_ADDRESSES[name].fullmatch(value.value))]
+
+
+def loaded_secret_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each `!secret` that is not the value at a path of SECRET_PATHS."""
+    return [f"{path}:{line_of(scalar)}: !secret is allowed only on the Wi-Fi ssid and password and the API key"
+            for scalar, key_path in scalars(root) if scalar.tag == LOADED_SECRET_TAG and key_path not in SECRET_PATHS]
+
+
+def other_part(node: yaml.Node, expected: str | list | dict) -> yaml.Node | None:
+    """The first part of `node` that `expected` does not hold, or None: a string for a string, a list item by item,
+    a dict key by key; a key set to LEFT_OUT may hold any value, or be absent."""
+    if isinstance(expected, str):
+        return None if is_text(node, expected) else node
+    if isinstance(expected, list):
+        if not isinstance(node, yaml.SequenceNode) or len(node.value) < len(expected):
+            return node
+        others = (item if index >= len(expected) else other_part(item, expected[index])
+                  for index, item in enumerate(node.value))
+        return next((other for other in others if other is not None), None)
+    if not isinstance(node, yaml.MappingNode):
+        return node
+    for key, value in node.value:
+        if not is_text(key) or key.value not in expected:
+            return key
+        other = None if expected[key.value] is LEFT_OUT else other_part(value, expected[key.value])
+        if other is not None:
+            return other
+    held = {key.value for key, _ in node.value}
+    return node if any(name not in held for name, value in expected.items() if value is not LEFT_OUT) else None
+
+
+def loaded_local_source_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """`external_components:` that holds anything but LOCAL_SOURCE."""
+    others = [other_part(value, LOCAL_SOURCE) for _, value in found_at(root, EXTERNAL_COMPONENTS)
+              if holds_a_value(value)]
+    return [f"{path}:{line_of(other)}: {NOT_RELEASE}" for other in others if other is not None]
 
 
 def code_lines(text: str) -> str:
@@ -547,11 +802,13 @@ def code_lines(text: str) -> str:
 
 
 def classes(text: str) -> Iterator[tuple[str, str, str]]:
-    """Each class of the C++ text that has a base: its name, its bases, and its text up to the next such class."""
+    """Each class of the C++ text that has a base: its name, its bases, and its text up to its own `};` at the start
+    of a line, or up to the next such class."""
     starts = list(CLASS_START.finditer(text))
     for index, found in enumerate(starts):
-        body_end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
-        yield found.group(1), found.group(2), text[found.end():body_end]
+        next_start = starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        own_end = CLASS_END.search(text, found.end(), next_start)
+        yield found.group(1), found.group(2), text[found.end():own_end.start() if own_end else next_start]
 
 
 def refresh_problems(relative: Path, text: str) -> list[str]:
@@ -571,7 +828,8 @@ def limits_listener_problems(texts: dict[Path, str]) -> list[str]:
             "never get the stove's limits"
             for relative, text in texts.items() for name, bases, body in classes(text)
             if LIMITS_LISTENER_BASE.search(bases)
-            and not any(LIMITS_REGISTRATION.search(part) for part in (body, *member_bodies.get(name, [])))]
+            and not any(LIMITS_REGISTRATION.search(LINE_END_COMMENT.sub("", part))
+                        for part in (body, *member_bodies.get(name, [])))]
 
 
 def component_code_problems(folder: Path) -> list[str]:

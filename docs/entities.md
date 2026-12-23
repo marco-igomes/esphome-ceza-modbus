@@ -181,8 +181,7 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - "Current on time" is the hours of a run the board recorded at the last start it saw. When a run ends is in
   [How it works](how-it-works.md#what-the-entities-show), a page for maintainers.
   - While a run is recorded, the value counts only while the stove reads burning (igniting, on or extinguishing).
-    While the stove reads off or failure, it shows the hours up to the last burning read, which is the value the
-    run ends with.
+    While the stove reads off or failure, it shows the hours up to the last burning read.
   - It is unknown while a run is recorded and the stove's state is unread or not listed, the time is not valid, or no
     burning read is known since the board started. It is also unknown while the link is down.
   - With no run recorded, it shows the hours of the last ended run, unknown before the first run.
@@ -193,10 +192,9 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   failure count too. "Current on time" counts only burning time.
 - The stove reports "Service due" (`D402`) only while it is switched on ("Stove" on), failure included. With
   "Stove" off, it reads off, even when the service is due.
-- "Combustion airflow" (`D154`) has no documented unit. The component reads it as cubic feet per minute and shows
-  it in m³/h.
-- "Fumes temperature" (`D507`): a value over 230 °C is alarm 4. The low limit of alarm 2 (no flame) is 30 °C in
-  Ceza's `E152`. The manual says 40 to 45 °C.
+- "Combustion airflow" (`D154`): its unit is a best guess. The component reads it as cubic feet per minute and
+  shows it in m³/h.
+- "Fumes temperature" (`D507`): a value over 230 °C is alarm 4.
 
 ### Command count and last result
 

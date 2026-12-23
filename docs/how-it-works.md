@@ -38,7 +38,7 @@ The files are in `components/ceza_modbus/`:
 | ESPHome side of the stove | `ceza-stove-esphome.h` | the board's one `stove()`, its loop and log lines, the on time kept in NVS, and the `get_` and `send_` helpers an entity class calls; `setup_stove`, which the hub calls once at boot | a check that decides whether a command may go: every command goes through `Stove` |
 | Thermostat | `ceza-stove-climate.h` | the climate entity's presets, fan modes and action, what the thermostat shows (`read_climate_state`) and which commands one thermostat change sends, and the refusal of a target outside the range, a fan mode or a preset the stove's limits do not list, and of its ranged parts while `thermostat_limits_refusal` says why | any other check that decides whether a command may go |
 | Table | `ceza-<family>-registers.h`; the name makes the family | code → register, type, scale, bit, and the values of one controller family, the controller board and its program, as its firmware code `D002` names them. Data only | logic, a value of one stove, the name of another table file |
-| The stove's limits | `ceza-stove-limits.h` | plain C++ above the stove: the codes whose limits set the entities, the read of each, the choice at boot (`LimitsChooser`), whether a ranged command may go now (`limits_refusal`, `thermostat_limits_refusal`, `send_number`), and the one-line text | an ESPHome header or call, a flash read or write, an entity id, a register address |
+| The stove's limits | `ceza-stove-limits.h` | plain C++ above the stove: the codes whose limits set the entities, the read of each, the choice at boot (`LimitsChooser`), whether a ranged command may go now (`limits_refusal`, `thermostat_limits_refusal`, `send_number`), and the texts of the limits and of their problems | an ESPHome header or call, a flash read or write, an entity id, a register address |
 | The hub | `__init__.py`, `ceza-modbus.h`, `ceza-modbus.cpp` | the options, the checks of the `uart:` entry, the list of table files and the pick, the five loops, the wait for the stove's limits at boot, the board info read from Wi-Fi and the time | a value of one controller family (it stays in its table file) or of one stove (it comes from the stove), a check that decides whether a command may go, an entity id |
 | Entities | `<type>/__init__.py`, `<type>/stove-<type>.h` and `.cpp` | Python: which entity keys exist, each key's Ceza code, its default name, unit, icon, class and category. C++: one class per entity type, which ties an entity to a helper of the ESPHome side, by Ceza code | a check that decides whether a command may go, a call of a bus write or of `Stove::send`, a register address, a restore of a state at boot, a board pin |
 | Device file | `examples/` in this repository | `esp32:`, the `uart:` pins, Wi-Fi, API, OTA, the time, the hub's options, the entities it wants, the board's own parts (the LED) | a call that goes around the stove's checks (a bus write, `stove().send`), a `web_server:`, `mqtt:`, `zigbee:` or `api: actions:` |
@@ -146,6 +146,9 @@ D009 = 5 failure ───────┴──▶ action off
   it is writes nothing ("confirmed: already set").
 - Home Assistant's climate entity has no error action. Off is the closest; "Stove alarm" and "Stove state" give the
   reason.
+
+Other values:
+
 - The three counts, "Stove command count", "Stove request count" and "Stove failed request count", are ESPHome
   sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count moves in steps of 2 or more.
   At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there after
@@ -288,8 +291,6 @@ A number whose range comes from the stove:
 
 What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits).
 
-The device file lists the entity keys that apply.
-
 Then start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
 of the table with the value your stove holds.
 
@@ -410,24 +411,17 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
 
 ### The examples' safety check
 
-`tests/check-stove-safety.py` lets the example device files hold only the top-level keys of its list, each at the
-start of its line, with no `api: actions:`, and under `ota:` only `platform: esphome`. It also refuses an example in
-these cases:
-
-- no API key (`api: encryption: key:`), or no `encryption:` under `ota:`;
-- a part from another file: `!include`, the `!include_dir_...` tags, `!env_var`, `includes:` or `includes_c:`
-  under `esphome:`, or `!secret` on any line but the Wi-Fi ssid and password and the API key;
-- code fetched other than through this repository's release line: another item under `external_components:`,
-  `libraries:`, the `platformio_options:` `lib_deps`, `extra_scripts`, `platform` and `platform_packages`,
-  `components:` under `esp32: framework:`, and a `source:` or `platform_version:` there that is not the address
-  ESPHome itself sets.
+`tests/check-stove-safety.py` lets the example device files hold only the top-level keys of `EXAMPLE_KEYS`. Its
+docstring lists every other rule: the ways in, the parts from another file and the code fetched from elsewhere
+that it refuses. It reads the example device files only, not your device file.
 
 It reads each example as written, and as ESPHome loads it (`make -C tests examples`), so a substitution, a merge
-key or a flow form does not hide a line. Two things are read as written only. The release line: the copy ESPHome
-loads names your clone in its place, and there `external_components:` may hold only that one local source. The
-`!include` tags and `!env_var`: ESPHome's output shows the included part, not the tag, so the other rules read
-that part; a tag written in a form the check does not follow is not seen.
-
-So it checks the "ESPHome native API, without the key", "OTA upload", "Web server", "MQTT", "Zigbee", "Firmware
-upload over HTTP" and "Other ESPHome components" rows of [Who can reach it](safety.md#who-can-reach-it), not a
-hotspot under `wifi:`. It reads the example device files only, not your device file.
+key or a flow form does not hide a line. For the second read it parses the output of `esphome config` with PyYAML,
+the library ESPHome prints it with, and judges each value whole, however many lines it takes. It stops with `not
+YAML as esphome config prints it` on an output it cannot read that way. The tests of that read are
+`tests/loaded-example-tests.py`; `make -C tests examples` runs them after the check, since they need PyYAML.
+Three things are read as written only. The spaces before the first key: ESPHome's output starts every top-level
+key at the start of its line. The release line: the copy ESPHome loads names your clone in its place, and there
+`external_components:` may hold only that one local source. The `!include` tags and `!env_var`: ESPHome's output
+shows the included part, not the tag, so the other rules read that part; a tag written in a form the check does
+not follow is not seen.

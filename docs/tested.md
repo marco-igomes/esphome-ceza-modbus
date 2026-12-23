@@ -82,6 +82,21 @@ value and limits, except these:
   `C037`, `D155`, `D156`, `E160`, `E161`, `E201` to `E203`, `E303`, `E304`, `E308`, `E312`, `E324` to `E328`,
   `E333`, `E334`, `E602` to `E604`, `E608`, `E615` to `E618`.
 
+## Writes and values not proven
+
+- Writes no entity sends: the chrono programs (`Z311` to `Z426`), `D004` and the other writable codes of the table
+  are built from recorded frames. A Ceza Wi-Fi board wrote those frames. They have not run on hardware with this
+  board. Every code an entity writes has run (the rows of [On a real stove](#on-a-real-stove)). So have the clock
+  and the board info.
+- What the input registers `0x006E`, `0x006F` and `0x0072` hold. They were logged after a clock write.
+- "Combustion airflow" (`D154`) has no documented unit: cubic feet per minute is a best guess.
+- The low limit of alarm 2 (no flame) is 30 °C in Ceza's `E152`. The manual says 40 to 45 °C.
+- Not decoded:
+  - the board info state value;
+  - the chrono state byte (`01 43 13 02`);
+  - the byte after the six chrono records;
+  - the firmware codes `D001`, `D003` and `D010`.
+
 ## Sources
 
 The docs and comments use these names for their sources. They are "Ceza's tables", "Ceza's manual", "the manual",

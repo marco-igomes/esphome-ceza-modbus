@@ -42,9 +42,9 @@ your ESPHome config folder
 ## Where the code comes from
 
 The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
-Name a release in the `ref`, so a push to a branch changes nothing until you change the `ref`. A fix gets a new
-version. Whoever can push tags can still move a release's tag; name a commit for a build that never changes. The
-releases are listed in the [Changelog](../CHANGELOG.md).
+Name a release or a commit in the `ref`. A fix gets a new version. The releases are listed in the
+[Changelog](../CHANGELOG.md). Who can change the code you build, and what that costs, is in
+[Safety, Who can reach it](safety.md#who-can-reach-it).
 
 For a public repository, use the short form:
 
@@ -74,7 +74,6 @@ How ESPHome fetches the code:
 - The next build fetches the same `ref` again after `refresh` (1 day by default). With no network, ESPHome builds
   from the copy it has.
 - A branch name in place of a release or a commit takes what the branch holds at the next refresh.
-- The fetched code becomes your firmware. See [Safety](safety.md#who-can-reach-it).
 
 ## Compare with the panel
 
@@ -118,7 +117,7 @@ You choose where the time comes from:
   native API, `platform: homeassistant` is the commented alternative there.
 - Any ESPHome time platform with `now()` works. See [ESPHome's time platforms](https://esphome.io/components/time/).
 - `platform: sntp` asks the NTP Pool (`pool.ntp.org`) every 15 minutes on UDP port 123. It does so unless you set
-  `servers:`. Nothing signs the answer. See [Safety](safety.md#who-can-reach-it).
+  `servers:`. Who can answer it is in [Safety, Who can reach it](safety.md#who-can-reach-it).
 
 Without a valid time, the board sends no clock and records no start or end of a run. "Current on time" is unknown while a
 run is recorded.

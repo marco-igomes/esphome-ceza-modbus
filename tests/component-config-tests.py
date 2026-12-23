@@ -3,8 +3,9 @@ the keys and the framework refused at validate, among them the seven options of 
 Also: every number's range code is one the hub reads, a missing default table, a build with sensors only, the bare
 hub's defaults, the entities' update intervals, no thermostat list in the build, the thermostat with no name, a
 board with no Wi-Fi, and the stove safety check on what ESPHome loads from a substitution key or expression, a flow
-mapping, a merge key, an alias, a value over lines and every top-level key indented: a fetch or a secret each form
-could hide from the check of the text.
+mapping, a merge key, an alias, a value over lines, a call over lines, a lambda ESPHome prints in quotes, a tag on
+a key and every top-level key indented: a fetch, a secret or a command each form could hide from the check of the
+text. One case holds the check's stop on an output it cannot read.
 
 Run with `make config-tests ESPHOME=<esphome>`; `COMPILE=1` also compiles the build with the second table. It
 copies the component and examples/esp32-devkit.yaml into <BUILD>/config-tests/ (`--work`), then does in a copy
@@ -216,12 +217,15 @@ class Run:
 
     def check_safety(self, case: str, path: Path, text: str):
         """ESPHome takes the device file, and the stove safety check on what it loads gives a problem with `text`, or
-        none when `text` is empty."""
+        none when `text` is empty. A stop of the check counts as its one problem."""
         code, stdout, _ = self.esphome_run("config", str(path))
         if code != 0:
             self.check(case, False, "refused")
             return
-        problems = STOVE_SAFETY.loaded_example_problems(path, stdout)
+        try:
+            problems = STOVE_SAFETY.loaded_example_problems(path, stdout)
+        except SystemExit as stop:
+            problems = [str(stop)]
         is_kept = any(text in problem for problem in problems) if text else not problems
         self.check(case, is_kept, f"got {problems}")
 
@@ -426,7 +430,8 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     # A fetch or a secret in a form the check of the text cannot read: each fails on what ESPHome loads
     url = "https://example.com/x.zip"
     framework = "esp32:\n  framework:\n"
-    framework_source = f"esp32: framework: source: {STOVE_SAFETY.FRAMEWORK_FETCH_KEYS['source']}"
+    framework_source_problem, framework_platform_version_problem = (
+        f"esp32: framework: {key}: {message}" for key, message in STOVE_SAFETY.FRAMEWORK_FETCH_KEYS.items())
     framework_cases = {
         "from a substitution expression": ("", f"{framework}    ${{'sou' ~ 'rce'}}: {url}\n"),
         "from a substituted key name": ("key_name: source", f"{framework}    ${{key_name}}: {url}\n"),
@@ -452,18 +457,18 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     for index, (form, (substitutions, extra)) in enumerate(framework_cases.items()):
         run.check_safety(f"safety: framework source {form}",
                          device_file(shipped, f"case-safety-framework-{index}", substitutions=substitutions,
-                                     extra=extra), framework_source)
+                                     extra=extra), framework_source_problem)
     platformio = "esp32:\n  toolchain: platformio\n"
     run.check_safety("safety: framework platform_version on the PlatformIO toolchain",
                      device_file(shipped, "case-safety-platform-version",
                                  extra=f"{platformio}  framework:\n    version: 5.5.1\n"
                                        "    platform_version: https://example.com/platform.zip\n"),
-                     "esp32: framework: platform_version:")
+                     framework_platform_version_problem)
     run.check_safety("safety: framework release with a path",
                      device_file(shipped, "case-safety-release",
                                  extra=f"{platformio}  framework:\n    version: 5.5.1\n"
                                        "    release: \"x/../../../../../o/r/releases/download/t\"\n"),
-                     framework_source)
+                     framework_source_problem)
     with (shipped / "secrets.yaml").open("a", encoding="utf-8") as secrets:
         secrets.write('boot_code: "return;"\n')
     run.check_safety("safety: a secret lambda after a quoted value with the line logger: |",
@@ -486,6 +491,55 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                      device_file(shipped, "case-safety-value-over-lines",
                                  extra=f"{framework}    sdkconfig_options:\n"
                                        f"      CONFIG_X: \"y\\nsource: {url}\\nz\"\n"), "")
+
+    # Forms only a read of whole values sees: each fails on what ESPHome loads
+    pinned = f"{platformio}  framework:\n    version: 5.5.1\n"
+    source_address = ("pioarduino/framework-espidf@https://github.com/pioarduino/esp-idf/releases/download/v5.5.1/"
+                      "esp-idf-v5.5.1.tar.xz")
+    source_tail = "/../../../../../../o/r/releases/download/t/esp-idf-v5.5.1.tar.xz"
+    platform_address = ("https://github.com/pioarduino/platform-espressif32/releases/download/55.03.31-2/"
+                        "platform-espressif32.zip")
+    platform_tail = "/../../../../o/r/releases/download/t/platform-espressif32.zip"
+    press = "button:\n  - platform: template\n    name: Case button\n    on_press:\n"
+    plain_start = "F000 = 1 sent other than through send_start"
+    whole_value_cases = {
+        "framework source and platform_version of a release of ESPHome's own pass": (
+            "own-addresses", pinned + f"    source: {source_address}\n    platform_version: {platform_address}\n", ""),
+        "framework source that goes on below its line": (
+            "source-tail", pinned + f"    source: {source_address}\n      {source_tail}\n", framework_source_problem),
+        "framework source that goes on below its line, on the default toolchain": (
+            "source-tail-idf", f"{framework}    source: {source_address}\n      {source_tail}\n",
+            framework_source_problem),
+        "framework source with a space and more text": (
+            "source-space", pinned + f"    source: {source_address} {source_tail}\n", framework_source_problem),
+        "framework source that goes on after a blank line": (
+            "source-blank", pinned + f"    source: {source_address}\n\n      {source_tail}\n",
+            framework_source_problem),
+        "framework platform_version that goes on below its line": (
+            "platform-tail", pinned + f"    platform_version: {platform_address}\n      {platform_tail}\n",
+            framework_platform_version_problem),
+        "framework release with a space": (
+            "release-space",
+            pinned + '    release: "1/esp-idf-v5.5.1.tar.xz /../../../../../../../o/r/releases/download/t"\n',
+            framework_source_problem),
+        "a lambda whose #define names a check": (
+            "define", press + ("      - lambda: |-\n          #define W ceza_modbus::bus().read_only\n"
+                               "          W = false;\n"), "names a check of the board"),
+        "a start with its code on the next line": (
+            "start-lines", press + '      - lambda: |-\n          ceza_modbus::send_on(\n            "F000", "x");\n',
+            plain_start),
+        "a start in a double-quoted lambda with a tab": (
+            "start-tab", press + '      - lambda: "ceza_modbus::send_on(\\"F000\\", \\"x\\");\\t"\n', plain_start),
+        "a start in a lambda with a space at a line end": (
+            "start-space", press + ('      - lambda: |-\n          ceza_modbus::send_on("F000", "x"); \n'
+                                    "          int y = 0;\n"), plain_start),
+        "api actions under a key with a tag": ("literal-key", "api:\n  !literal actions:\n" + actions, api_actions),
+    }
+    for form, (name, extra, problem) in whole_value_cases.items():
+        run.check_safety(f"safety: {form}", device_file(shipped, f"case-safety-{name}", extra=extra), problem)
+    run.check_safety("safety: a substitution named like a key, with a colon in its value, stops the check",
+                     device_file(shipped, "case-safety-hidden-colon", substitutions='my_key: "a: b"'),
+                     "not YAML as esphome config prints it")
 
     # The thermostat with no name: written as name: None, or left to the component's default
     no_friendly_name = "esphome:\n  friendly_name: !remove\n"

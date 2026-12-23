@@ -5,6 +5,12 @@ those wires. The fourth wire carries power. Leave it unconnected.
 
 **Unplug the Ceza Wi-Fi board first.** Two boards cannot both ask on the same wires.
 
+The four wires end at J4, a four-pin header of the stove's adapter board. On the measured stove that board is
+labelled `FSECZ051P0`: see [What was measured](measured.md#the-stove-it-was-measured-on). The drawing shows J4, and
+the cable for a board with a Grove port.
+
+<img src="images/cable-j4-to-grove.svg" alt="The cable from the adapter's J4 header to the board's Grove port" width="640">
+
 ## The four wires
 
 | Wire | Carries | Pin of the adapter's header J4 |
@@ -47,12 +53,15 @@ power  (25 V)      not connected: USB powers the board
 - **Never connect the 25 V wire to the board.** A board takes 5 V at most.
 - A level shifter between 3.3 V and 5 V should also work in place of the resistors. It is not tested.
 
+## If the stove does not answer
+
+Check ground first. Then swap the requests and answers wires at J4. Another adapter board may have its pins in
+another order.
+
 ## The cable, for a board with a Grove port
 
 Use a Grove-to-DuPont cable. Its DuPont ends plug onto the adapter's header J4, and its Grove plug goes into the
-board. Solder the three resistors into its wires, as the table below shows.
-
-<img src="images/cable-j4-to-grove.svg" alt="The cable from the adapter's J4 header to the board's Grove port" width="640">
+board. Solder the three resistors into its wires, as the table below and the drawing at the top of this page show.
 
 | Grove wire | Goes to | In the wire |
 | --- | --- | --- |
@@ -62,9 +71,7 @@ board. Solder the three resistors into its wires, as the table below shows.
 | Red | nothing | 5 V, not used: leave its DuPont end off J4 and insulate it |
 
 - **Go by J4's pin numbers.** The colours in this table are the Grove cable's. Connect each wire to the J4 pin
-  that carries its signal.
-- **If the stove does not answer,** check ground first. Then swap white and yellow at J4. Another adapter board may
-  have its pins in another order.
+  that carries its signal. To swap the requests and answers wires, swap white and yellow at J4.
 
 ## The pins of each board
 

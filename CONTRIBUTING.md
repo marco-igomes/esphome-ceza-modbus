@@ -27,12 +27,15 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
 
    The examples name the latest release, the newest heading of `CHANGELOG.md`; `tests/check-release-lines.py`
    fails when a line of `README.md`, `docs/` or `examples/` names another. This writes copies that build the code
-   of your clone instead, in `tests/build/examples/`, runs `esphome config` on each, and runs
-   `tests/check-stove-safety.py` on what ESPHome loaded. If it answers `!secret is allowed only on ...` for a line
-   you did not write, one of your secrets equals a value of the example: ESPHome prints every such value as
-   `!secret`. A copy of your `secrets.yaml` goes there too;
-   `make -C tests clean` removes it. To build one, run
-   `esphome compile tests/build/examples/esp32-devkit.yaml`.
+   of your clone instead, in `tests/build/examples/`, with a copy of your `secrets.yaml` (`make -C tests clean`
+   removes them), runs `esphome config` on each, and runs `tests/check-stove-safety.py` on what ESPHome loaded.
+   The check parses that output with PyYAML, which comes with ESPHome: when `python3` is not the Python that has
+   ESPHome, add `PYTHON=<python>`, here and for the config tests below. If `tests/check-stove-safety.py` answers
+   `!secret is allowed only on ...` for a line you did not write, one of your secrets equals a value of the
+   example: ESPHome prints every such value as `!secret`. If it stops with `not YAML as esphome config prints it`,
+   look at the line it names: ESPHome hides the value of a substitution whose name ends in `key`, `password`, `psk`
+   or `ssid`, and a hidden value that holds `: ` is no YAML any more. Rename the substitution. To build one copy,
+   run `esphome compile tests/build/examples/esp32-devkit.yaml`.
 
    A change to the component's options or entity keys also runs the config tests:
    `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what
@@ -62,8 +65,10 @@ ESPHome, runs the config tests, lints the YAML, checks the links in the docs, an
 ## Make a release
 
 `tests/check-release-lines.py` makes the examples and docs name the newest heading of `CHANGELOG.md`, tagged or
-not (step 3 of [Change the code](#change-the-code)). ESPHome cannot fetch a release whose tag is not on GitHub, so
-push no commit that names a new release before its tag. Release it in one step:
+not (step 3 of [Change the code](#change-the-code)). The release check finds `@<release>` by pattern. A ref
+written another way is not checked: the person reviewing the change must catch it. Its docstring lists those
+forms. ESPHome cannot fetch a release whose tag is not on GitHub, so push no commit that names a new release
+before its tag. Release it in one step:
 
 1. Put the date in the heading: `## v<x.y.z> (<date>)`.
 2. Commit, and tag that commit `v<x.y.z>`.

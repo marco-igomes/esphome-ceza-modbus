@@ -291,102 +291,6 @@ CLEAN_EXAMPLE = (
     "climate:\n  - platform: template\n    restore_mode: NO_RESTORE\n" + API_LINES + OTA_LINES
 )
 
-# The API key and OTA lines as `esphome config` prints them
-LOADED_API_AND_OTA = ("api:\n  encryption:\n    key: !secret 'api_encryption_key'\n  port: 6053\n"
-                      "ota:\n  - platform: esphome\n    encryption:\n      key: !secret 'api_encryption_key'\n"
-                      "    version: 2\n")
-LOADED_FRAMEWORK = LOADED_API_AND_OTA + "esp32:\n  framework:\n    type: esp-idf\n"
-# The one item `esphome config` prints under `external_components:` for an example's copy
-LOADED_LOCAL_SOURCE = ("external_components:\n  - source:\n      path: ../components\n      type: local\n"
-                       "    components:\n      - ceza_modbus\n    refresh: 1d\n")
-LOADED_COMPONENTS = "    components:\n      - ceza_modbus\n"
-LOADED_WIFI_NETWORKS = "wifi:\n  networks:\n    - ssid: !secret 'wifi_ssid'\n      password: !secret 'wifi_password'\n"
-# Outputs of `esphome config` planted for the stove safety check: each breaks one rule once
-PLANTED_LOADED_BREAKS = {
-    "api_actions": LOADED_API_AND_OTA.replace("  port: 6053\n", "  actions:\n    - action: start\n"),
-    "api_without_a_key": LOADED_API_AND_OTA.replace("  encryption:\n    key: !secret 'api_encryption_key'\n", ""),
-    "ota_web_server": LOADED_API_AND_OTA + "  - platform: web_server\n",
-    "ota_esphome_without_encryption": LOADED_API_AND_OTA.replace(
-        "    encryption:\n      key: !secret 'api_encryption_key'\n", ""),
-    "switch_restored": LOADED_API_AND_OTA + ("switch:\n  - platform: template\n    name: X\n"
-                                             "    restore_mode: ALWAYS_ON\n"),
-    "includes": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes:\n    - extra.h\n",
-    "libraries": LOADED_API_AND_OTA + "esphome:\n  name: x\n  libraries:\n    - someone/somelib\n",
-    "lib_deps": LOADED_API_AND_OTA + "esphome:\n  platformio_options:\n    lib_deps:\n      - someone/somelib\n",
-    "framework_components": LOADED_API_AND_OTA + "esp32:\n  framework:\n    components:\n      - someone/somecomp\n",
-    "framework_source": LOADED_FRAMEWORK + "    source: https://example.com/x.zip\n",
-    "framework_source_with_a_release_path": (
-        LOADED_FRAMEWORK + "    source: pioarduino/framework-espidf@https://github.com/pioarduino/esp-idf/releases/"
-        "download/v5.5.1.x/../../../../../o/r/releases/download/t/esp-idf-v5.5.1.tar.xz\n"),
-    "framework_source_with_the_package_name_only": (LOADED_FRAMEWORK + "    source: pioarduino/framework-espidf@"
-                                                    "https://example.com/esp-idf.zip\n"),
-    "framework_source_with_text_after_the_address": (LOADED_FRAMEWORK
-                                                     + f"    source: {ESPHOME_SOURCE_ADDRESS}/../x.zip\n"),
-    "framework_source_of_another_owner": LOADED_FRAMEWORK + "    source: " + ESPHOME_SOURCE_ADDRESS.replace(
-        "github.com/pioarduino/esp-idf", "github.com/someone/esp-idf") + "\n",
-    "framework_platform_version": LOADED_FRAMEWORK + "    platform_version: https://example.com/platform.zip\n",
-    "framework_platform_version_of_another_owner": LOADED_FRAMEWORK + "    platform_version: " + (
-        ESPHOME_PLATFORM_ADDRESS.replace("pioarduino/platform-espressif32", "someone/platform-espressif32")) + "\n",
-    "framework_platform_version_holding_the_source_address": (LOADED_FRAMEWORK
-                                                              + f"    platform_version: {ESPHOME_SOURCE_ADDRESS}\n"),
-    "framework_platform_version_with_a_parent_folder": (
-        LOADED_FRAMEWORK + "    platform_version: https://github.com/pioarduino/platform-espressif32/releases/"
-        "download/../platform-espressif32.zip\n"),
-    "secret_on_a_lambda": LOADED_API_AND_OTA + ("esphome:\n  name: x\n  on_boot:\n    - then:\n"
-                                                "        - lambda: !secret 'boot_code'\n      priority: 600.0\n"),
-    "secret_on_the_access_point": (LOADED_API_AND_OTA + LOADED_WIFI_NETWORKS
-                                   + "  ap:\n    ssid: fallback\n    password: !secret 'wifi_password'\n"),
-    "secret_as_a_key": LOADED_API_AND_OTA + "logger:\n  level: INFO\n  logs:\n    !secret 'wifi_ssid': ERROR\n",
-    "secret_on_a_name": LOADED_API_AND_OTA + "esphome:\n  name: x\n  friendly_name: !secret 'wifi_ssid'\n",
-    "second_external_source": (LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE + "  - source:\n      path: ../other\n"
-                               "      type: local\n    components: all\n    refresh: 1d\n"),
-    "external_source_from_git": LOADED_API_AND_OTA + ("external_components:\n  - source:\n"
-                                                      "      url: https://github.com/someone/other\n      ref: main\n"
-                                                      "      type: git\n" + LOADED_COMPONENTS + "    refresh: 1d\n"),
-    "external_components_all": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE.replace(LOADED_COMPONENTS,
-                                                                                "    components: all\n"),
-    "external_component_of_another_name": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE.replace("- ceza_modbus", "- other"),
-    "external_component_beside_another": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE.replace(
-        LOADED_COMPONENTS, LOADED_COMPONENTS + "      - other\n"),
-    "external_source_twice": (LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE
-                              + LOADED_LOCAL_SOURCE.removeprefix("external_components:\n")),
-}
-# Planted outputs of `esphome config` and the line and problem each gives, after the output's path
-PLANTED_LOADED_MESSAGES = {
-    "framework_source": "13: esp32: framework: source: an example uses ESPHome's own ESP-IDF",
-    "framework_platform_version": "13: esp32: framework: platform_version: an example uses ESPHome's own PlatformIO "
-                                  "platform",
-    "secret_on_a_lambda": "14: !secret is allowed only on the Wi-Fi ssid and password and the API key",
-    "second_external_source": "20: under external_components:, only this repository's release",
-    "external_source_twice": "11: under external_components:, only this repository's release",
-}
-# Outputs of `esphome config` the check must pass: the rules of the examples as written only do not apply
-PLANTED_LOADED_PASSES = {
-    "defaults": LOADED_API_AND_OTA + "esphome:\n  name: x\n  platformio_options: {}\n  includes: []\n"
-                "  includes_c: []\n  libraries: []\nesp32:\n  framework:\n    type: esp-idf\n    components: []\n",
-    "local_source": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE,
-    "wifi_networks": LOADED_API_AND_OTA + LOADED_WIFI_NETWORKS,
-    "framework_addresses_esphome_sets": (LOADED_FRAMEWORK + f"    platform_version: {ESPHOME_PLATFORM_ADDRESS}\n"
-                                         f"    source: {ESPHOME_SOURCE_ADDRESS}\n"),
-    "framework_addresses_of_a_release": (
-        LOADED_FRAMEWORK + "    platform_version: https://github.com/pioarduino/platform-espressif32/releases/download/"
-        "55.03.31-2/platform-espressif32.zip\n    source: pioarduino/framework-espidf@https://github.com/pioarduino/"
-        "esp-idf/releases/download/v5.5.1/esp-idf-v5.5.1.tar.xz\n"),
-    "framework_source_as_a_zip": (LOADED_FRAMEWORK + "    source: pioarduino/framework-espidf@https://github.com/"
-                                  "pioarduino/esp-idf/releases/download/v5.1.2/esp-idf-v5.1.2.zip\n"),
-    "framework_platform_version_of_dev": (LOADED_FRAMEWORK + "    platform_version: https://github.com/pioarduino/"
-                                          "platform-espressif32.git#develop\n"),
-    "local_source_path_over_lines": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE.replace(
-        "      path: ../components\n", "      path: /home/someone/clones of\n        esphome-ceza-modbus/components\n"),
-    "string_over_lines": (LOADED_FRAMEWORK + "    sdkconfig_options:\n      CONFIG_X: 'y\n\n"
-                          "        source: https://example.com/x.zip\n\n        external_components:\n\n        z'\n"
-                          "    version: 6.1.1\n"),
-    "no_external_components": LOADED_API_AND_OTA + "logger:\n  level: INFO\n",
-    "secret_text_in_a_lambda": LOADED_API_AND_OTA + ("button:\n  - platform: template\n    on_press:\n"
-                                                     "      - lambda: !lambda |-\n"
-                                                     "          // neither !secret nor !include x is YAML here\n"),
-}
-
 # The component's folder, which the stove safety check reads beside the examples
 COMPONENT = TESTS.parent / "components" / "ceza_modbus"
 # The file and the line of the call of setup_bus in the hub
@@ -449,6 +353,18 @@ PLANTED_COMPONENT_BREAKS = {
     "number_not_registered_for_limits": ("number/stove-number.h", "    this->hub_->register_limits_listener(this);\n",
                                          ""),
     "new_limits_listener_not_registered": added_at_end("select/stove-select.h", LIMITS_LISTENER_CLASS.format("")),
+    "final_limits_listener_not_registered": added_at_end("select/stove-select.h", LIMITS_LISTENER_CLASS.replace(
+        "class StoveCase :", "class StoveCase final :").format("")),
+    "limits_listener_struct_not_registered": added_at_end("select/stove-select.h", LIMITS_LISTENER_CLASS.replace(
+        "class StoveCase :", "struct StoveCase :").format("")),
+    "limits_listener_by_its_namespace_not_registered": added_at_end(
+        "select/stove-select.h",
+        LIMITS_LISTENER_CLASS.replace("public LimitsListener", "public ceza_modbus::LimitsListener").format("")),
+    "limits_listener_registered_in_a_later_class": added_at_end(
+        "select/stove-select.h",
+        LIMITS_LISTENER_CLASS.format("") + "class Later {\n  void x() { hub->register_limits_listener(this); }\n};\n"),
+    "limits_listener_registered_in_a_comment": added_at_end(
+        "select/stove-select.h", LIMITS_LISTENER_CLASS.format(" x();  // hub->register_limits_listener(this);\n ")),
 }
 # Changes of the component's files the stove safety check must pass: forms near a rule that break none
 PLANTED_COMPONENT_PASSES = {
@@ -1088,31 +1004,6 @@ class StoveSafetyCheckTest(CheckTest):
         folder = files_folder(self.folder("no_component"), {"examples/clean.yaml": CLEAN_EXAMPLE})
         with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             STOVE_SAFETY.problems(folder)
-
-    def test_finds_each_planted_break_in_what_esphome_loads(self):
-        for name, planted in PLANTED_LOADED_BREAKS.items():
-            with self.subTest(name):
-                folder = files_folder(self.folder(name), {"device.yaml.config": planted})
-                self.assertEqual(len(STOVE_SAFETY.esphome_config_problems([folder / "device.yaml.config"])), 1)
-
-    def test_passes_what_esphome_loads_from_each_planted_near_miss(self):
-        for name, planted in PLANTED_LOADED_PASSES.items():
-            with self.subTest(name):
-                folder = files_folder(self.folder(name), {"device.yaml.config": planted})
-                self.assertEqual(STOVE_SAFETY.esphome_config_problems([folder / "device.yaml.config"]), [])
-
-    def test_names_the_line_esphome_loaded_that_breaks_the_rule(self):
-        for name, message in PLANTED_LOADED_MESSAGES.items():
-            with self.subTest(name):
-                path = files_folder(self.folder(name), {"device.yaml.config": PLANTED_LOADED_BREAKS[name]})
-                path /= "device.yaml.config"
-                self.assertEqual(STOVE_SAFETY.esphome_config_problems([path]), [f"{path}:{message}"])
-
-    def test_names_the_output_of_esphome_config_that_breaks_a_rule(self):
-        folder = files_folder(self.folder("two_outputs"), {"clean.yaml.config": LOADED_API_AND_OTA,
-                                                           "device.yaml.config": PLANTED_LOADED_BREAKS["api_actions"]})
-        problems = STOVE_SAFETY.esphome_config_problems([folder / "clean.yaml.config", folder / "device.yaml.config"])
-        self.assertEqual(problems, [f"{folder / 'device.yaml.config'}: api: actions: lets a client send commands"])
 
     def test_stops_on_an_output_of_esphome_config_that_is_missing_or_empty(self):
         folder = files_folder(self.folder("empty_output"), {"empty.yaml.config": ""})

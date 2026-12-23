@@ -2,6 +2,9 @@
 
 These tests are for the person who installs the firmware. Run them yourself, on a real stove.
 
+Run tests 1 to 6, 8, 12 and 13 with the stove cold. The others start or stop the stove, wait for an alarm, or need
+a clone: they are for maintainers.
+
 Before you start:
 
 - Keep the stove cold and off, unless a test says otherwise. A test that starts or stops the stove, or needs it
@@ -78,9 +81,8 @@ maintainers, for what has already run.
     (`D009`) every 10 s, and note whether the stove relights.
 15. Unknown firmware: the firmware code check is on when `allow_unknown_firmware` is `false`. For this test only,
     use a clone of this repository, and name its `components` folder in `external_components:` with `type: local`.
-    See [Setup](setup.md#where-the-code-comes-from). The table file is the list of the stove's codes in the
-    component's folder. "Ph2" is Ceza's name for the controller family the table of this folder is for; its table
-    file is `components/ceza_modbus/ceza-ph2-registers.h`. Set `FIRMWARE_CODES` in it to a code no stove has, such
+    See [Setup](setup.md#where-the-code-comes-from). The table file is
+    `components/ceza_modbus/ceza-ph2-registers.h`. Set `FIRMWARE_CODES` in it to a code no stove has, such
     as `000000_00`. Install. Move "Target temperature" one step. Expect "not sent:
     unknown controller firmware" and no write in the log, not even the board info and the clock. Then put the file
     back and install again.

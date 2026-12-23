@@ -52,11 +52,6 @@ factory values it holds.
 
 ### Not tested, in detail
 
-- **Writes no entity sends.** The chrono programs (`Z311` to `Z426`), `D004` and the other writable codes of the
-  table are built from recorded frames. A Ceza Wi-Fi board wrote those frames. They have not run on hardware with
-  this board. Every code an entity writes has run (the rows of [What is tested](tested.md#on-a-real-stove)). So have
-  the clock and the board info.
-- What the input registers `0x006E`, `0x006F` and `0x0072` hold. They were logged after a clock write.
 - "Clear alarm" sending nothing during a motor run.
 - Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
@@ -72,9 +67,7 @@ factory values it holds.
 - A motor-run stop asked for while its own start waits and the stove is not off.
 - A pellet loading or burner cleaning "on" with a lost, late or broken answer, or an exception.
 - `esphome clean-all` removing the cached copies of the token (see
-  [How it works](how-it-works.md#build-from-a-private-repository)), on 2026.11.3.
-- Not decoded:
-  - the board info state value;
-  - the chrono state byte (`01 43 13 02`);
-  - the byte after the six chrono records;
-  - the firmware codes `D001`, `D003` and `D010`.
+  [How it works](how-it-works.md#build-from-a-private-repository), a page for maintainers), on 2026.11.3.
+
+The writes no entity sends and the values not decoded are in
+[What is tested](tested.md#writes-and-values-not-proven).

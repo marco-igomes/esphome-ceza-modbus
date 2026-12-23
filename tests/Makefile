@@ -9,10 +9,11 @@
 #   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make examples ESPHOME=<esphome>        copies of the examples that build this clone's component, in
 #                                          build/examples/; runs esphome config on each, then the stove safety
-#                                          check on what ESPHome loaded (needs examples/secrets.yaml)
+#                                          check on what ESPHome loaded and that read's tests (needs
+#                                          examples/secrets.yaml, and PyYAML in PYTHON: ESPHome's own Python has it)
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
 #                                          the hub's options and UART, the refused keys (the seven options of
-#                                          the stove's limits among them) and framework;
+#                                          the stove's limits among them) and framework; needs PyYAML in PYTHON;
 #                                          COMPILE=1 also compiles the build with the test table
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
@@ -69,6 +70,7 @@ examples:
 	  esac; \
 	done
 	$(PYTHON) check-stove-safety.py --esphome-config $(BUILD)/examples/*.yaml.config
+	$(PYTHON) loaded-example-tests.py
 
 # Not part of `test`, which needs no ESPHome
 config-tests:

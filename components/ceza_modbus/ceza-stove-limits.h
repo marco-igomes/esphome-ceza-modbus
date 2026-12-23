@@ -258,8 +258,7 @@ class LimitsChooser {
   // `can_reboot`: false when this boot followed a software restart.
   LimitsChooser(uint32_t wait_ms, bool can_reboot) : wait_ms_(wait_ms), can_reboot_(can_reboot) {}
 
-  // `read`: read_stove_limits now. `elapsed_ms`: time since the boot wait started. `is_idle`: the stove's is_idle()
-  // now.
+  // `read`: read_stove_limits now. `elapsed_ms`: time since the boot wait started. `is_idle`: the stove's is_idle().
   LimitsStep update(const std::optional<StoveLimits> &read, uint32_t elapsed_ms, bool is_idle) {
     LimitsStep step;
     if (this->source_ == LimitsSource::WAITING) {

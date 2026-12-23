@@ -32,8 +32,8 @@ clear a safety alarm, which relights the stove. It can also run the pellet feede
 ## The codes
 
 A Ceza code is a letter and three digits, such as `E001`. A value is written `code` = value, such as `F000` = 1.
-The code ids are Ceza's. Ceza's own code list is not published, so most codes have no meaning written in this
-folder. The names beside them in the comments of the component's code are this project's.
+The code ids are Ceza's. Ceza's own code list is not published, so most codes have no meaning in this project's
+pages. [Entities](entities.md) gives each entity's name and code; the names are this project's.
 
 | Letter | Kind |
 | --- | --- |
@@ -71,8 +71,7 @@ A motor run is pellet loading or burner cleaning.
 
 ## The start checks
 
-The text a refused command shows, and what to do, are in [Command results](entities.md#command-results). This
-section gives each check in full.
+The text a refused command shows, and what to do, are in [Command results](entities.md#command-results).
 
 A start-type command is one that can start the stove or a motor run. These are the paths in the table above, plus
 "Pellet loading" on and "Burner cleaning" on. Each start-type command follows these rules:
@@ -220,7 +219,7 @@ The right column shows what a client such as Home Assistant shows.
 | --- | --- | --- |
 | The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
-| A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests). | The command's result |
+| A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests), a page for maintainers. | The command's result |
 | More than 8 commands waiting | The next command is refused. | "not sent: too many commands waiting" |
 | A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
@@ -257,7 +256,7 @@ the documents named here.
 | ESPHome native API, without the key | Anyone on the network | `api: encryption: key`, set in the example. No command goes without the key. Such a device can find the board by its name on the local network (mDNS). A device on the network can hold the API's connections. ESPHome takes 5 at most and drops one that did not log in after 60 s. The stove's panel still works. |
 | ESPHome native API, with the key | Any client that holds the key: Home Assistant, an app, a script | None past the key. The client can send every command of every entity. No check reads which client asked. The board's checks still apply, among them read only and [the start checks](#the-start-checks). No command can turn any of these checks off. The same key also installs firmware. See "OTA upload". |
 | The board's time | With `platform: homeassistant`: any client that holds the key. With `platform: sntp` (the example): anyone who can answer its request, since nothing signs the answer. That is a device on your network, the path to the time servers, or the servers. | None. With `platform: homeassistant`, ESPHome takes a time from any client that logged in, asked for or not. For a time only your network gives, set the `servers:` of `platform: sntp` to a time server on it, or use `platform: homeassistant`. With `send_board_info: true`, the board writes that time to the stove with the next board info, within 15 min. Otherwise the time only feeds "Current on time". |
-| The source of the code | Whoever can push to the repository you build from, or change the `ref` in your device file | None past your own choice of `ref`. `external_components:` fetches the component at each build. Name a release or a commit: a push to a branch then changes nothing until you change the `ref`. Whoever can push tags can move a release's tag; a commit cannot move. A branch name takes what the branch holds at the next refresh (every day by default). With no network, ESPHome builds from the copy it has. The fetched code becomes your firmware, so it can turn off every check of the board: read a change before you move to a new release or commit. A private repository's token sits in clear text in ESPHome's cache. See [How it works](how-it-works.md#build-from-a-private-repository). |
+| The source of the code | Whoever can push to the repository you build from, or change the `ref` in your device file | None past your own choice of `ref`. `external_components:` fetches the component at each build. Name a release or a commit: a push to a branch then changes nothing until you change the `ref`. Whoever can push tags can move a release's tag; a commit cannot move. How ESPHome fetches it is in [Setup](setup.md#where-the-code-comes-from). The fetched code becomes your firmware, so it can turn off every check of the board: read a change before you move to a new release or commit. A private repository's token sits in clear text in ESPHome's cache. See [How it works](how-it-works.md#build-from-a-private-repository). |
 | OTA upload | Anyone on the network | OTA `encryption:`, set in the example. It uses the API key, so anyone who holds the API key can install any firmware. That firmware can turn off every check of the board. |
 | Home Assistant | Any Home Assistant user | Home Assistant's login. Any user can start the stove. Keep it off voice assistants and HomeKit. |
 | Home Assistant taken over | Whoever controls it | None. It holds the API key, and it gives the time when the device file uses `platform: homeassistant`. So the rows "ESPHome native API, with the key", "The board's time" and "OTA upload" apply. If it also runs the ESPHome Device Builder, the "ESPHome Device Builder" rows apply too. |
@@ -285,9 +284,9 @@ the documents named here.
   `Z426`) and the brand and model texts. ESPHome's own lines log the IP address and the Wi-Fi names it scans. A log
   sent to another host with ESPHome's `syslog:` travels as plain UDP.
 - The examples hold no web server, MQTT, Zigbee, firmware upload over HTTP or other component that takes a
-  command with no API key. Their native API and OTA need the API key, and they fetch no code but this
-  repository's release. A test of this folder, `tests/check-stove-safety.py`, keeps them so. It reads the examples
-  only, not your device file, and it does not check a hotspot under `wifi:`. Its rules are in
-  [How it works, The examples' safety check](how-it-works.md#the-examples-safety-check), a page for maintainers.
+  command with no API key. Their native API and OTA need the API key, and beside ESPHome's own framework they
+  fetch no code but this repository's release. A test of this folder, `tests/check-stove-safety.py`, keeps them
+  so. It reads the examples only, not your device file, and it does not check a hotspot under `wifi:`. Its rules
+  are in [How it works, The examples' safety check](how-it-works.md#the-examples-safety-check).
 - With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
   installed over OTA, USB or the ESPHome Device Builder can turn it off.

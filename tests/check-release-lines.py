@@ -2,14 +2,15 @@
 
 Run with `python3 check-release-lines.py`. The newest release is the first `## v<x.y.z>` heading of CHANGELOG.md.
 The lines are each `github://marco-igomes/esphome-ceza-modbus@<ref>`, and each `ref: <ref>` of a git source, in
-README.md, docs/*.md and examples/*.yaml; a `ref:` is left out only when its own mapping has a `url:` of another
-repository. The owner and the name are compared without case, as GitHub does.
+README.md, docs/*.md and examples/*.yaml; a `ref:` is left out when its own mapping has a `url:` that does not read
+as this repository's. The owner and the name are compared without case, as GitHub does.
+The check finds `@<release>` and `ref:` by pattern. A ref written another way is not checked: the person reviewing
+the change must catch it. A release followed by `/` or `=` reads as the release alone. A `ref:` is not counted when
+its mapping's `url:` is a folded block or a substitution, or when the `ref` key is quoted, has a space before its
+colon or has its value on the next line.
 Exit: 0 every line names the newest release, 1 a line names another, 2 could not run, also when no line names a
 release.
 """
-
-# Keeps the type hints as text, so `str | None` also runs on Python 3.9
-from __future__ import annotations
 
 import re
 import sys
@@ -21,7 +22,7 @@ CHANGELOG = "CHANGELOG.md"
 REPOSITORY = "marco-igomes/esphome-ceza-modbus"
 # A release by its shape; it never ends in a `.`, so a full stop after it is not part of it
 RELEASE = r"v\d+\.\d+\.\d+(?:[\w.+-]*[\w+-])?"
-RELEASE_HEADING = re.compile(rf"^## ({RELEASE})", re.MULTILINE)
+RELEASE_HEADING = re.compile(rf"^## (?P<release>{RELEASE})", re.MULTILINE)
 # A value a line names: a release, or else the text up to a space, a quote, a backtick, a comma or a closing bracket
 NAMED_VALUE = rf"{RELEASE}|[^\s\"'`,)\]}}]+"
 SOURCE_LINE = re.compile(rf"github://{REPOSITORY}@(?P<value>{NAMED_VALUE})", re.IGNORECASE)
@@ -41,7 +42,7 @@ def cannot_run(reason: str) -> NoReturn:
 
 
 def text_column(line: str) -> int:
-    """The column of a line's first sign."""
+    """The column of a line's first character that is not white space."""
     return len(line) - len(line.lstrip())
 
 
@@ -54,17 +55,18 @@ def mapping_urls(lines: list[str], index: int, key_column: int) -> list[str]:
     and below it up to one that starts left of the key, a list item's `- ` line being the mapping's first."""
     urls = []
     is_first_line = text_column(lines[index]) < key_column
-    for step in (1,) if is_first_line else (-1, 1):
-        other = index + step
-        while 0 <= other < len(lines) and not CODE_FENCE.match(lines[other]):
-            line = lines[other]
-            other += step
+    for direction in (1,) if is_first_line else (-1, 1):
+        other_index = index + direction
+        while 0 <= other_index < len(lines) and not CODE_FENCE.match(lines[other_index]):
+            line = lines[other_index]
+            other_index += direction
             if is_blank_or_comment(line) or text_column(line) > key_column:
                 continue
             first_key = GIT_SOURCE_KEY.match(line)
             is_url = first_key is not None and first_key.start("key") == key_column and first_key["key"] == "url"
             starts_a_mapping = text_column(line) < key_column
-            if is_url and not (starts_a_mapping and step == 1):
+            is_this_mappings_url = is_url and not (starts_a_mapping and direction == 1)
+            if is_this_mappings_url:
                 urls.append(first_key["value"])
             if starts_a_mapping:
                 break
@@ -95,7 +97,7 @@ def problems(folder: Path = FOLDER) -> list[str]:
     heading = RELEASE_HEADING.search(changelog.read_text(encoding="utf-8-sig"))
     if heading is None:
         cannot_run(f"no release heading in {CHANGELOG}")
-    newest = heading.group(1)
+    newest = heading["release"]
     found, named_count = [], 0
     for pattern in RELEASE_FILES:
         for path in sorted(folder.glob(pattern)):
