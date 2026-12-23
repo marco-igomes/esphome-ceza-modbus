@@ -3,7 +3,8 @@ the keys and the framework refused at validate, among them the seven options of 
 Also: every number's range code is one the hub reads, a missing default table, a build with sensors only, the bare
 hub's defaults, the entities' update intervals, no thermostat list in the build, the thermostat with no name, a
 board with no Wi-Fi, and the stove safety check on what ESPHome loads from a substitution key or expression, a flow
-mapping and a merge key.
+mapping, a merge key, an alias, a value over lines and every top-level key indented: a fetch or a secret each form
+could hide from the check of the text.
 
 Run with `make config-tests ESPHOME=<esphome>`; `COMPILE=1` also compiles the build with the second table. It
 copies the component and examples/esp32-devkit.yaml into <BUILD>/config-tests/ (`--work`), then does in a copy
@@ -421,6 +422,70 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                      "    restore_mode: ALWAYS_ON\n")
     run.check_safety("safety: a switch from a merge key",
                      device_file(shipped, "case-safety-merge", extra=merged_switch), restored_switch)
+
+    # A fetch or a secret in a form the check of the text cannot read: each fails on what ESPHome loads
+    url = "https://example.com/x.zip"
+    framework = "esp32:\n  framework:\n"
+    framework_source = f"esp32: framework: source: {STOVE_SAFETY.FRAMEWORK_FETCH_KEYS['source']}"
+    framework_cases = {
+        "from a substitution expression": ("", f"{framework}    ${{'sou' ~ 'rce'}}: {url}\n"),
+        "from a substituted key name": ("key_name: source", f"{framework}    ${{key_name}}: {url}\n"),
+        "in a merge key": ("", f"{framework}    <<: {{source: {url}}}\n"),
+        "through an alias": (f"framework_parts: &framework_parts\n  source: {url}",
+                             "esp32:\n  framework: *framework_parts\n"),
+        "in a merge key under esp32": ("", f"esp32:\n  <<: {{framework: {{type: esp-idf, source: {url}}}}}\n"),
+        "under a substituted framework key": ("", f"esp32:\n  ${{'frame' ~ 'work'}}:\n    source: {url}\n"),
+        "in a flow mapping on the framework line": ("", f"esp32:\n  framework: {{type: esp-idf, source: {url}}}\n"),
+        "with esp32 as a flow mapping": ("", f"esp32: {{framework: {{source: {url}}}}}\n"),
+        "with esp32 as an alias": (f"esp32_parts: &esp32_parts\n  framework: {{source: {url}}}",
+                                   "esp32: *esp32_parts\n"),
+        "after a double-quoted value over lines": ("", f"{framework}    sdkconfig_options:\n      CONFIG_X: \"y\n"
+                                                       f"    logger: \"\n    source: {url}\n"),
+        "after a single-quoted value over lines": ("", f"{framework}    sdkconfig_options:\n      CONFIG_X: 'y\n"
+                                                       f"    logger: '\n    source: {url}\n"),
+        "after a flow mapping over lines": ("", f"{framework}    sdkconfig_options: {{CONFIG_X: y,\n"
+                                                f"      CONFIG_Y: z}}\n    source: {url}\n"),
+        "after a quoted value with the line logger: |": ("", f"{framework}    sdkconfig_options:\n"
+                                                             f"      CONFIG_X: \"y\n    logger: |\n    z\"\n"
+                                                             f"    source: {url}\n"),
+    }
+    for index, (form, (substitutions, extra)) in enumerate(framework_cases.items()):
+        run.check_safety(f"safety: framework source {form}",
+                         device_file(shipped, f"case-safety-framework-{index}", substitutions=substitutions,
+                                     extra=extra), framework_source)
+    platformio = "esp32:\n  toolchain: platformio\n"
+    run.check_safety("safety: framework platform_version on the PlatformIO toolchain",
+                     device_file(shipped, "case-safety-platform-version",
+                                 extra=f"{platformio}  framework:\n    version: 5.5.1\n"
+                                       "    platform_version: https://example.com/platform.zip\n"),
+                     "esp32: framework: platform_version:")
+    run.check_safety("safety: framework release with a path",
+                     device_file(shipped, "case-safety-release",
+                                 extra=f"{platformio}  framework:\n    version: 5.5.1\n"
+                                       "    release: \"x/../../../../../o/r/releases/download/t\"\n"),
+                     framework_source)
+    with (shipped / "secrets.yaml").open("a", encoding="utf-8") as secrets:
+        secrets.write('boot_code: "return;"\n')
+    run.check_safety("safety: a secret lambda after a quoted value with the line logger: |",
+                     device_file(shipped, "case-safety-secret-lambda",
+                                 extra=f"{framework}    sdkconfig_options:\n      CONFIG_X: \"y\n    logger: |\n"
+                                       "    z\"\nesphome:\n  on_boot:\n    - lambda: !secret boot_code\n"),
+                     "!secret is allowed only on")
+    empty_components = shipped / "case-empty-components"
+    empty_components.mkdir()
+    second_source = ("external_components:\n  - source:\n      type: local\n"
+                     f"      path: {empty_components.name}\n")
+    indented = device_file(shipped, "case-safety-indented", extra=second_source)
+    indented.write_text("".join(f"  {line}" for line in indented.read_text(encoding="utf-8").splitlines(True)),
+                        encoding="utf-8")
+    run.check_safety("safety: a second source, every top-level key indented", indented,
+                     "under external_components:, only this repository's release")
+    run.check_safety("safety: the PlatformIO toolchain alone passes",
+                     device_file(shipped, "case-safety-platformio", extra=platformio), "")
+    run.check_safety("safety: a value over lines adds no problem",
+                     device_file(shipped, "case-safety-value-over-lines",
+                                 extra=f"{framework}    sdkconfig_options:\n"
+                                       f"      CONFIG_X: \"y\\nsource: {url}\\nz\"\n"), "")
 
     # The thermostat with no name: written as name: None, or left to the component's default
     no_friendly_name = "esphome:\n  friendly_name: !remove\n"

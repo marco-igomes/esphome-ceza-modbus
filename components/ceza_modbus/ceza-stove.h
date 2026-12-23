@@ -944,7 +944,7 @@ class Stove {
       // A stop does not wait for the poll that follows a request with no answer
       const bool is_taken = mark_taken_if(
           bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
-      // A stove start whose write frame has not gone out is not sent after a stop
+      // A stove start whose write frame has not gone out is not sent after a stop, also one the bus refused
       if (is_stove_stop(command)) {
         const uint16_t start_bits = mask;
         bus_.drop_unsent_bit_writes(row.address, mask, start_bits);

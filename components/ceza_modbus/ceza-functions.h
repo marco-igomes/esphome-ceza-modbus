@@ -33,7 +33,7 @@ constexpr uint8_t SET_CLOCK = 0x0A;
 }  // namespace chrono_operations
 
 constexpr size_t LIMITS_BYTES_PER_REGISTER = 5;
-// The most registers a table's limits block may ask for in one request.
+// The most registers a table's limit block may ask for in one request.
 constexpr uint16_t LIMITS_REGISTERS_MAX = 48;
 constexpr size_t CHRONO_PROGRAM_COUNT = 6;
 constexpr size_t CHRONO_RECORD_SIZE = 7;

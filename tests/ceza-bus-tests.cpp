@@ -949,7 +949,7 @@ TEST(the_limits_read_nothing_after_a_link_loss_until_the_stove_gives_them_again)
   CHECK(bench.bus.read_limits(0x0430, limits));
 }
 
-TEST(one_missing_limits_block_is_asked_for_a_round_in_turn) {
+TEST(one_missing_limit_block_is_asked_for_a_round_in_turn) {
   SimulatedBench bench;
   load_stove_off(bench);
   // The stove never gives its limits

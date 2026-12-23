@@ -21,19 +21,24 @@ In the examples (examples/*.yaml but the secrets files), as written and as ESPHo
   - `esphome: includes:` or `includes_c:`, `esphome: libraries:`, `lib_deps`, `extra_scripts`, `platform` or
     `platform_packages` under `esphome: platformio_options:`, or `esp32: framework: components:`: code from
     outside this repository
+  - `!secret` other than on the Wi-Fi ssid and password and the API key: a part kept in a file the check does not
+    read
+  - `source:` or `platform_version:` under `esp32: framework:` that is not the address ESPHome itself sets: a
+    framework or a PlatformIO platform from elsewhere
+  - spaces before the first key: the rules that read the top-level keys would see none of them
 In the examples as written only:
-  - `!include`, the `!include_dir_...` tags and `!env_var`; `!secret` other than on the Wi-Fi ssid and password
-    and the API key: a part kept in a file the check does not read
+  - `!include`, the `!include_dir_...` tags and `!env_var`: a part kept in a file the check does not read
   - under `external_components:` anything but this repository's release line
-  - `source:` or `platform_version:` under `esp32: framework:`, and under `esp32:` and `esp32: framework:` a line
-    that is not a plain key, or a value on the `esp32:` or `framework:` line: a substitution, an alias, a merge key
-    or a flow form there could hide either key
+In the examples as ESPHome loads them only:
+  - under `external_components:` anything but the one local source `make examples` writes, with
+    `components: [ceza_modbus]`
 In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
   - the same rules for the start, the alarm, the writes and the members, outside `//` comments
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
   - a restore of a state at boot (get_initial_state, restore_state_, make_entity_preference, ESPPreferenceObject)
   - the switch class without its stove start through send_start
   - an entity class with an update() that is not a RefreshedEntity, but the counter sensor
+  - a LimitsListener class that does not call register_limits_listener(this): it would never get the stove's limits
 In the component's Python tables, read as text:
   - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, with a
     default restore mode other than DISABLED, or without `block_inverted=True` in its switch schema
@@ -127,8 +132,11 @@ ITEM = "-"
 FILE_TAG = re.compile(r"(?<![\w!])!(include_dir_merge_named|include_dir_merge_list|include_dir_named|include_dir_list"
                       r"|include|env_var)\b")
 SECRET_TAG = re.compile(r"(?<![\w!])!secret\b")
-# The key paths a `!secret` may hold: the Wi-Fi ssid and password and the API key
-SECRET_PATHS = frozenset({("wifi", "ssid"), ("wifi", "password"), ("api", "encryption", "key")})
+# The key paths a `!secret` may hold: the API key, also printed as the OTA key, and the Wi-Fi ssid and password
+SECRET_PATHS = frozenset({
+    ("api", "encryption", "key"), ("ota", ITEM, "encryption", "key"), ("wifi", "ssid"), ("wifi", "password"),
+    ("wifi", "networks", ITEM, "ssid"), ("wifi", "networks", ITEM, "password"),
+})
 INCLUDE_KEYS = ("includes", "includes_c")
 
 EXTERNAL_COMPONENTS_LINE = re.compile(r"^external_components:[ \t]*(?:#.*)?$")
@@ -140,6 +148,26 @@ FRAMEWORK_FETCH_KEYS = {
     "source": "an example uses ESPHome's own ESP-IDF",
     "platform_version": "an example uses ESPHome's own PlatformIO platform",
 }
+# The name of a release in an address: one part of its path, never `.` or `..`
+RELEASE_NAME = r"[0-9A-Za-z][0-9A-Za-z.-]*"
+PIOARDUINO = r"https://github\.com/pioarduino"
+# The address ESPHome itself sets for each key of FRAMEWORK_FETCH_KEYS, whichever release it names
+ESPHOME_FETCH_ADDRESSES = {
+    "source": re.compile(rf"pioarduino/framework-espidf@{PIOARDUINO}/esp-idf/releases/download/v{RELEASE_NAME}"
+                         rf"/esp-idf-v{RELEASE_NAME}\.(?:tar\.xz|zip)"),
+    "platform_version": re.compile(rf"{PIOARDUINO}/platform-espressif32/releases/download/{RELEASE_NAME}"
+                                   rf"/platform-espressif32\.zip|{PIOARDUINO}/platform-espressif32\.git#develop"),
+}
+EXTERNAL_COMPONENTS = "external_components"
+# What `esphome config` prints under `external_components:` for an example's copy
+LOCAL_SOURCE = sorted([
+    ((EXTERNAL_COMPONENTS, ITEM), "source", ""),
+    ((EXTERNAL_COMPONENTS, ITEM, "source"), "type", "local"),
+    ((EXTERNAL_COMPONENTS, ITEM), "components", ""),
+    ((EXTERNAL_COMPONENTS, ITEM, "components", ITEM), "", COMPONENT_NAME),
+])
+# The keys of that item the rule leaves out: a path differs in each clone
+LOCAL_SOURCE_LEFT_OUT = ((EXTERNAL_COMPONENTS, ITEM, "source", "path"), (EXTERNAL_COMPONENTS, ITEM, "refresh"))
 
 # The restore mode each entity domain of another platform must have
 RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
@@ -152,6 +180,10 @@ UPDATE_DECLARED = re.compile(r"\bvoid update\(\) override\b")
 REFRESHED_BASE = re.compile(r"\bpublic RefreshedEntity\b")
 # The polled class that updates at its interval only
 NOT_REFRESHED_CLASSES = {"StoveCounterSensor"}
+LIMITS_LISTENER_BASE = re.compile(r"\bpublic LimitsListener\b")
+LIMITS_REGISTRATION = re.compile(r"\bregister_limits_listener\(\s*this\s*\)")
+# A member function defined outside its class: the class's name, then the body up to the brace that starts a line
+MEMBER_DEFINITION = re.compile(r"^(?=[^\s#/])[^\n]*?\b(\w+)::~?\w+\([^;{]*\{(.*?)^\}", re.MULTILINE | re.DOTALL)
 SWITCH_CLASS_FILE = COMPONENT / "switch" / "stove-switch.cpp"
 STOVE_START = re.compile(r"\bsend_start\s*\(")
 STOVE_POWER_NAME = re.compile(r"\bcodes::STOVE_POWER\b")
@@ -333,7 +365,7 @@ def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str
     return problems
 
 
-def loaded_example_problems(relative: Path, text: str) -> list[str]:
+def shared_example_problems(relative: Path, text: str) -> list[str]:
     """The rules that hold for an example as written and as `esphome config` prints it."""
     entries = block_entries(text)
     found = restore_mode_problems(relative, text)
@@ -344,24 +376,36 @@ def loaded_example_problems(relative: Path, text: str) -> list[str]:
     found += ota_problems(relative, entries)
     found += api_problems(relative, entries)
     found += fetch_problems(relative, entries)
+    found += framework_problems(relative, entries)
+    found += secret_problems(relative, entries)
     return found
 
 
 def example_problems(relative: Path, text: str) -> list[str]:
     """Every rule for an example as written."""
-    entries = block_entries(text)
-    found = loaded_example_problems(relative, text)
-    found += other_file_problems(relative, entries)
+    found = shared_example_problems(relative, text)
+    found += file_tag_problems(relative, block_entries(text))
     found += external_component_problems(relative, text)
-    found += framework_problems(relative, entries)
     return found
 
 
+def loaded_example_problems(relative: Path, text: str) -> list[str]:
+    """Every rule for an example as `esphome config` prints it."""
+    return shared_example_problems(relative, text) + local_source_problems(relative, block_entries(text))
+
+
 def example_key_problems(relative: Path, text: str) -> list[str]:
-    """Each top-level line whose key is not in EXAMPLE_KEYS; comment lines are left out."""
+    """Spaces before the first key, and each top-level line whose key is not in EXAMPLE_KEYS; blank and comment
+    lines are left out."""
     found = []
+    is_first_key = True
     for number, line in enumerate(text.splitlines(), start=1):
-        if not line or line[0].isspace() or line.startswith("#"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if is_first_key and line[0].isspace():
+            found.append(f"{relative}:{number}: spaces before the first key: a top-level key starts its line")
+        is_first_key = False
+        if line[0].isspace():
             continue
         line_key = EXAMPLE_LINE_KEY.match(line)
         key = line_key.group(1) if line_key else line
@@ -435,17 +479,18 @@ def fetch_problems(relative: Path, entries: list[Entry]) -> list[str]:
             for path, message in rules for index, entry in at(entries, *path) if holds_something(entries, index)]
 
 
-def other_file_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """Each tag that reads another file or the environment, and each `!secret` outside SECRET_PATHS."""
-    found = []
-    for entry in entries:
-        found += [f"{relative}:{entry.number}: !{tag} is not allowed in an example"
-                  for tag in FILE_TAG.findall(entry.content)]
-        is_secret_path = entry.is_plain and (*entry.parents, entry.key) in SECRET_PATHS
-        if SECRET_TAG.search(entry.content) and not (is_secret_path and SECRET_TAG.match(entry.value)):
-            found.append(f"{relative}:{entry.number}: !secret is allowed only on the Wi-Fi ssid and password and "
-                         "the API key")
-    return found
+def file_tag_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each tag that reads another file or the environment."""
+    return [f"{relative}:{entry.number}: !{tag} is not allowed in an example"
+            for entry in entries for tag in FILE_TAG.findall(entry.content)]
+
+
+def secret_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each `!secret` outside SECRET_PATHS."""
+    return [f"{relative}:{entry.number}: !secret is allowed only on the Wi-Fi ssid and password and the API key"
+            for entry in entries if SECRET_TAG.search(entry.content)
+            and not (entry.is_plain and (*entry.parents, entry.key) in SECRET_PATHS
+                     and SECRET_TAG.match(entry.value))]
 
 
 def external_component_problems(relative: Path, text: str) -> list[str]:
@@ -478,21 +523,22 @@ def external_component_problems(relative: Path, text: str) -> list[str]:
 
 
 def framework_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """Under `esp32:` and `esp32: framework:`, each line that is not a plain key, a value on the `esp32:` or
-    `framework:` line, and each key of FRAMEWORK_FETCH_KEYS."""
-    found = []
-    for entry in entries:
-        is_esp32 = entry.parents == () and entry.key == "esp32"
-        is_framework = entry.parents == ("esp32",) and entry.key == "framework"
-        is_under = entry.parents in (("esp32",), ("esp32", "framework"))
-        holds_a_value = (is_esp32 or is_framework) and entry.value not in EMPTY_VALUES
-        if (is_esp32 or is_under) and (not entry.is_plain or holds_a_value):
-            found.append(f"{relative}:{entry.number}: under esp32:, only plain keys, one per line, not "
-                         f"{entry.content}")
-        elif entry.parents == ("esp32", "framework") and entry.key in FRAMEWORK_FETCH_KEYS:
-            found.append(f"{relative}:{entry.number}: esp32: framework: {entry.key}: "
-                         f"{FRAMEWORK_FETCH_KEYS[entry.key]}")
-    return found
+    """Each key of FRAMEWORK_FETCH_KEYS under `esp32: framework:` that holds another value than ESPHome's own
+    address."""
+    return [f"{relative}:{entry.number}: esp32: framework: {key}: {message}"
+            for key, message in FRAMEWORK_FETCH_KEYS.items() for _, entry in at(entries, "esp32", "framework", key)
+            if not ESPHOME_FETCH_ADDRESSES[key].fullmatch(unquoted(entry.value))]
+
+
+def local_source_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """`external_components:` in the output of `esphome config` that holds anything but LOCAL_SOURCE."""
+    read = [(entry.parents, entry.key or "", entry.value, entry.number) for entry in entries
+            if entry.parents[:1] == (EXTERNAL_COMPONENTS,)
+            and not any((*entry.parents, entry.key)[:len(path)] == path for path in LOCAL_SOURCE_LEFT_OUT)]
+    if not read or sorted(part[:3] for part in read) == LOCAL_SOURCE:
+        return []
+    others = [part[3] for part in read if part[:3] not in LOCAL_SOURCE]
+    return [f"{relative}:{(others or [read[0][3]])[0]}: under external_components:, only this repository's release"]
 
 
 def code_lines(text: str) -> str:
@@ -500,31 +546,46 @@ def code_lines(text: str) -> str:
     return "\n".join("" if line.lstrip().startswith("//") else line for line in text.splitlines())
 
 
-def refresh_problems(relative: Path, text: str) -> list[str]:
-    """Each class of the file with an update() that is not a RefreshedEntity, but NOT_REFRESHED_CLASSES."""
-    problems = []
+def classes(text: str) -> Iterator[tuple[str, str, str]]:
+    """Each class of the C++ text that has a base: its name, its bases, and its text up to the next such class."""
     starts = list(CLASS_START.finditer(text))
     for index, found in enumerate(starts):
         body_end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
-        name, bases = found.group(1), found.group(2)
-        if (name not in NOT_REFRESHED_CLASSES and UPDATE_DECLARED.search(text, found.end(), body_end)
-                and not REFRESHED_BASE.search(bases)):
-            problems.append(f"{relative}: {name} has an update() but is not a RefreshedEntity: "
-                            "a refresh would not update it")
-    return problems
+        yield found.group(1), found.group(2), text[found.end():body_end]
+
+
+def refresh_problems(relative: Path, text: str) -> list[str]:
+    """Each class of the file with an update() that is not a RefreshedEntity, but NOT_REFRESHED_CLASSES."""
+    return [f"{relative}: {name} has an update() but is not a RefreshedEntity: a refresh would not update it"
+            for name, bases, body in classes(text)
+            if name not in NOT_REFRESHED_CLASSES and UPDATE_DECLARED.search(body) and not REFRESHED_BASE.search(bases)]
+
+
+def limits_listener_problems(texts: dict[Path, str]) -> list[str]:
+    """Each LimitsListener class whose own text and member functions never call register_limits_listener(this)."""
+    member_bodies: dict[str, list[str]] = {}
+    for text in texts.values():
+        for found in MEMBER_DEFINITION.finditer(text):
+            member_bodies.setdefault(found.group(1), []).append(found.group(2))
+    return [f"{relative}: {name} is a LimitsListener that does not call register_limits_listener(this): it would "
+            "never get the stove's limits"
+            for relative, text in texts.items() for name, bases, body in classes(text)
+            if LIMITS_LISTENER_BASE.search(bases)
+            and not any(LIMITS_REGISTRATION.search(part) for part in (body, *member_bodies.get(name, [])))]
 
 
 def component_code_problems(folder: Path) -> list[str]:
-    found, called = [], set()
+    found, called, texts = [], set(), {}
     paths = sorted({path for pattern in CODE_FILES for path in (folder / COMPONENT).glob(pattern)})
     for path in paths:
         relative = path.relative_to(folder)
-        text = code_lines(path.read_text(encoding="utf-8-sig"))
+        text = texts[relative] = code_lines(path.read_text(encoding="utf-8-sig"))
         found += command_problems(relative, text, "//")
         found += setup_call_problems(relative, text, called)
         found += [f"{relative}:{number}: restores a state at boot: a reboot of the board could send a command"
                   for number, line in enumerate(text.splitlines(), start=1) if RESTORE_CALL.search(line)]
         found += refresh_problems(relative, text)
+    found += limits_listener_problems(texts)
     for name in ("setup_bus", "setup_stove"):
         if name not in called:
             found.append(f"{SETUP_FILE}: {name} is not called: the master or the stove never starts")

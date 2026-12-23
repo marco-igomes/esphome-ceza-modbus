@@ -146,6 +146,17 @@ D009 = 5 failure ───────┴──▶ action off
   it is writes nothing ("confirmed: already set").
 - Home Assistant's climate entity has no error action. Off is the closest; "Stove alarm" and "Stove state" give the
   reason.
+- The three counts, "Stove command count", "Stove request count" and "Stove failed request count", are ESPHome
+  sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count moves in steps of 2 or more.
+  At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there after
+  about three weeks without a restart.
+- "Current on time": the run ends at the last read, taken every 1 s, that saw the stove burning (igniting, on or
+  extinguishing), not at the first read of off or failure. A gap that ends with the stove off or in failure does
+  not count: the run ends at the last burning read before it. The gap can be no link to the stove, a stale block
+  of readings, a state the table does not list, or no valid time. A gap that ends with the stove still burning
+  counts, since the run goes on from its start. After a board restart with no burning read since, the run ends at
+  the first read of off or failure, the gap counted. What a user sees is in
+  [Entities](entities.md#values-that-can-be-unknown-or-odd).
 
 ### One command
 
@@ -210,7 +221,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [Who can reach it](safety.md#who-can-reach-it) |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [The examples' safety check](#the-examples-safety-check) |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
@@ -271,11 +282,11 @@ A number whose range comes from the stove:
 
 - names its code in `range_code`, and the code goes in `LIMIT_CODES`;
 - has its register in one of the family's `LIMIT_BLOCKS`;
-- when the stove gives no usable range for the code, only that number is not available;
-- when the code's register is in no limits block, or the stove never answers the limits request of its block, the
+- when the code's register is in no limit block, or the stove never answers the limits request of its block, the
   board reads no limits at all: every number whose range comes from the stove and the thermostat are not
-  available, and no restart comes;
-- a kind whose stove gives no usable `E601` gets no thermostat.
+  available, and no restart comes.
+
+What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits).
 
 The device file lists the entity keys that apply.
 
@@ -336,6 +347,33 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
 - Add its example to the `example` list of `.github/workflows/ci.yml`, so CI validates and builds it.
 
+## Build from a private repository
+
+A private repository needs the long form of `external_components:`, with a GitHub user name and a token that can
+read this one repository. The short form, for a public one, is in
+[Setup, Where the code comes from](setup.md#where-the-code-comes-from).
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/marco-igomes/esphome-ceza-modbus
+      ref: v0.2.0
+      username: <your GitHub user name>
+      password: !secret github_read_token
+    components: [ceza_modbus]
+```
+
+Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in clear text in its cache, in the
+`.git/config` file of each cloned folder under `external_components/` in ESPHome's data folder. That folder is
+`.esphome/` beside your device file, and `/data` in the Home Assistant add-on. Each `ref` has its own cloned folder.
+
+Deleting the token from `secrets.yaml` does not remove the cached copies. Once you use the short form, revoke the
+token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
+too, so the next build is slow.
+
+A build that fetches the component with `github://` fails while the repository is private: use the long form.
+
 ## Tests
 
 From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the checks' own tests, git 2.32
@@ -369,3 +407,27 @@ It builds and runs every test program. Then it runs every `check-*.py` script of
   menu's password and the brand and model names the stove holds were replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
   board's loop periods and the wire's speed. None runs ESPHome's own scheduler.
+
+### The examples' safety check
+
+`tests/check-stove-safety.py` lets the example device files hold only the top-level keys of its list, each at the
+start of its line, with no `api: actions:`, and under `ota:` only `platform: esphome`. It also refuses an example in
+these cases:
+
+- no API key (`api: encryption: key:`), or no `encryption:` under `ota:`;
+- a part from another file: `!include`, the `!include_dir_...` tags, `!env_var`, `includes:` or `includes_c:`
+  under `esphome:`, or `!secret` on any line but the Wi-Fi ssid and password and the API key;
+- code fetched other than through this repository's release line: another item under `external_components:`,
+  `libraries:`, the `platformio_options:` `lib_deps`, `extra_scripts`, `platform` and `platform_packages`,
+  `components:` under `esp32: framework:`, and a `source:` or `platform_version:` there that is not the address
+  ESPHome itself sets.
+
+It reads each example as written, and as ESPHome loads it (`make -C tests examples`), so a substitution, a merge
+key or a flow form does not hide a line. Two things are read as written only. The release line: the copy ESPHome
+loads names your clone in its place, and there `external_components:` may hold only that one local source. The
+`!include` tags and `!env_var`: ESPHome's output shows the included part, not the tag, so the other rules read
+that part; a tag written in a form the check does not follow is not seen.
+
+So it checks the "ESPHome native API, without the key", "OTA upload", "Web server", "MQTT", "Zigbee", "Firmware
+upload over HTTP" and "Other ESPHome components" rows of [Who can reach it](safety.md#who-can-reach-it), not a
+hotspot under `wifi:`. It reads the example device files only, not your device file.

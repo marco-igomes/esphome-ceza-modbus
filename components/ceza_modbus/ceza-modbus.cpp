@@ -15,11 +15,7 @@ namespace ceza_modbus {
 
 static const char *const HUB_TAG = "ceza_modbus";
 
-RefreshedEntity::RefreshedEntity(CezaModbus *hub) {
-  if (hub != nullptr) {
-    hub->register_refreshed_entity(this);
-  }
-}
+RefreshedEntity::RefreshedEntity(CezaModbus *hub) { hub->register_refreshed_entity(this); }
 
 CezaModbus::CezaModbus() : limits_chooser_(LIMITS_WAIT_MS, esp_reset_reason() != ESP_RST_SW) {}
 

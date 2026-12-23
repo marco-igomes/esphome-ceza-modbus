@@ -72,7 +72,7 @@ The pins are the `tx_pin` and `rx_pin` of the `uart:` block in the device file. 
 
 | Board | Example file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
 | --- | --- | --- | --- | --- | --- |
-| M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | G26 | G32 | The LED shows Wi-Fi and the stove link. |
+| M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | GPIO26 | GPIO32 | The LED shows Wi-Fi and the stove link. |
 | Plain ESP32 development board | `examples/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | Nothing shows on the board. |
 
 The M5Stack Atom Lite has an LED. This table shows what it means:

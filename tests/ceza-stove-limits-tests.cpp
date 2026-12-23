@@ -25,8 +25,8 @@ constexpr uint16_t COMBUSTION_AIR_OFFSET_REGISTER = 0x0020;
 constexpr uint16_t COMBUSTION_AIR_OFFSET_STARTING_REGISTER = 0x001F;
 constexpr uint16_t SERVICE_INTERVAL_REGISTER = 0x013F;
 constexpr uint16_t HOURS_SINCE_SERVICE_REGISTER = 0x0140;
-// The first register of the limits block that holds E001.
-constexpr uint16_t TARGET_TEMPERATURE_LIMITS_BLOCK = 0x0000;
+// The first register of the limit block that holds E001.
+constexpr uint16_t TARGET_TEMPERATURE_LIMIT_BLOCK = 0x0000;
 
 // A bench whose stand-in stove holds the recorded limits, with the master not yet asked for them.
 static void load_limits(SimulatedBench &bench) {
@@ -480,31 +480,34 @@ TEST(a_boot_at_the_boards_loop_periods_reads_the_limits_within_the_wait) {
   }
 }
 
-// The stove loop due at the end of the wait a late restart waits for runs this late.
+// The stove loop due when the wait ends runs this late.
 constexpr uint32_t LATE_STOVE_LOOP_MS = 200;
 
+// Where the wait before a late restart counts from: the ask of the stove start, or its result.
+enum class WaitCountsFrom { THE_ASK, THE_RESULT };
+
 // When a late restart came due after a stove start, and the time it counts from.
-struct RestartAfterAStart {
+struct RestartAfterAStoveStart {
   uint32_t wait_start_ms = 0;
   uint32_t due_ms = 0;
   bool is_reboot_due = false;
 };
 
 // Sends a stove start while a late limits choice waits for the board to be idle, and runs the hub's limits loop at
-// its board period until the restart is due. The wait of `wait_ms` counts from the ask, or from the start's result
-// when `counts_from_the_result`; the stove loop due at its end runs LATE_STOVE_LOOP_MS late.
-static RestartAfterAStart restart_after_a_stove_start(SimulatedBench &bench, uint32_t wait_ms,
-                                                      bool counts_from_the_result) {
+// its board period, from `limits_loop_offset_ms` after the ask, until the restart is due. The wait of `wait_ms`
+// counts from `counts_from`; the stove loop due at its end runs LATE_STOVE_LOOP_MS late.
+static RestartAfterAStoveStart restart_after_a_stove_start(SimulatedBench &bench, uint32_t wait_ms,
+                                                           WaitCountsFrom counts_from, uint32_t limits_loop_offset_ms) {
   LimitsChooser chooser(LIMITS_WAIT_MS, true);
   chooser.update(std::nullopt, LIMITS_WAIT_MS, true);
   const size_t results_before = bench.results.size();
   CHECK(bench.stove.send_command(codes::STOVE_POWER, 1.0f, bench.now_ms, "test"));
-  RestartAfterAStart restart;
+  RestartAfterAStoveStart restart;
   const uint32_t asked_ms = bench.now_ms;
-  bool is_wait_start_known = !counts_from_the_result;
+  bool is_wait_start_known = counts_from == WaitCountsFrom::THE_ASK;
   restart.wait_start_ms = asked_ms;
   bool is_stove_loop_held = false;
-  uint32_t next_limits_loop_ms = bench.now_ms;
+  uint32_t next_limits_loop_ms = bench.now_ms + limits_loop_offset_ms;
   while (!restart.is_reboot_due && bench.now_ms - asked_ms < 4 * wait_ms) {
     if (is_wait_start_known && !is_stove_loop_held &&
         bench.now_ms + BOARD_BUS_LOOP_INTERVAL_MS >= restart.wait_start_ms + wait_ms) {
@@ -530,31 +533,44 @@ static RestartAfterAStart restart_after_a_stove_start(SimulatedBench &bench, uin
 }
 
 // The restart came no sooner than the end of the wait, and within the late stove loop and one limits loop after it.
-static void check_restart_after_the_wait(const RestartAfterAStart &restart, uint32_t wait_ms) {
+static void check_restart_after_the_wait(const RestartAfterAStoveStart &restart, uint32_t wait_ms) {
   CHECK(restart.is_reboot_due);
   CHECK(restart.due_ms - restart.wait_start_ms >= wait_ms);
   CHECK(restart.due_ms - restart.wait_start_ms <=
         wait_ms + BOARD_STOVE_LOOP_INTERVAL_MS + LATE_STOVE_LOOP_MS + BOARD_LIMITS_LOOP_INTERVAL_MS);
 }
 
+// The start offsets of the hub's limits loop after the ask: none, and half its period.
+constexpr uint32_t LIMITS_LOOP_OFFSETS_MS[] = {0, BOARD_LIMITS_LOOP_INTERVAL_MS / 2};
+
 TEST(a_late_limits_restart_waits_for_the_wait_after_a_stove_start_at_the_boards_loop_periods) {
-  SimulatedBench bench;
-  bench.use_board_loop_timing(BOARD_STOVE_LOOP_INTERVAL_MS, false);
-  start(bench);
-  // A wait longer than the rate limit: only the wait holds the restart at its end
-  bench.stove.motor_run_after_stove_start_ms = 2 * bench.stove.start_rate_limit_ms;
-  const uint32_t wait_ms = bench.stove.motor_run_after_stove_start_ms;
-  check_restart_after_the_wait(restart_after_a_stove_start(bench, wait_ms, true), wait_ms);
+  for (const uint32_t phase_ms : {BOARD_BUS_LOOP_INTERVAL_MS, BOARD_STOVE_LOOP_INTERVAL_MS}) {
+    for (const uint32_t limits_loop_offset_ms : LIMITS_LOOP_OFFSETS_MS) {
+      SimulatedBench bench;
+      bench.use_board_loop_timing(phase_ms, false);
+      start(bench);
+      // A wait longer than the rate limit: only the wait holds the restart at its end
+      bench.stove.motor_run_after_stove_start_ms = 2 * bench.stove.start_rate_limit_ms;
+      const uint32_t wait_ms = bench.stove.motor_run_after_stove_start_ms;
+      check_restart_after_the_wait(
+          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::THE_RESULT, limits_loop_offset_ms), wait_ms);
+    }
+  }
 }
 
 TEST(a_late_limits_restart_waits_for_the_rate_limit_of_the_last_start_at_the_boards_loop_periods) {
-  SimulatedBench bench;
-  bench.use_board_loop_timing(BOARD_STOVE_LOOP_INTERVAL_MS, false);
-  start(bench);
-  // A rate limit longer than the wait after a stove start: only the rate limit holds the restart at its end
-  bench.stove.start_rate_limit_ms = 2 * bench.stove.motor_run_after_stove_start_ms;
-  const uint32_t wait_ms = bench.stove.start_rate_limit_ms;
-  check_restart_after_the_wait(restart_after_a_stove_start(bench, wait_ms, false), wait_ms);
+  for (const uint32_t phase_ms : {BOARD_BUS_LOOP_INTERVAL_MS, BOARD_STOVE_LOOP_INTERVAL_MS}) {
+    for (const uint32_t limits_loop_offset_ms : LIMITS_LOOP_OFFSETS_MS) {
+      SimulatedBench bench;
+      bench.use_board_loop_timing(phase_ms, false);
+      start(bench);
+      // A rate limit longer than the wait after a stove start: only the rate limit holds the restart at its end
+      bench.stove.start_rate_limit_ms = 2 * bench.stove.motor_run_after_stove_start_ms;
+      const uint32_t wait_ms = bench.stove.start_rate_limit_ms;
+      check_restart_after_the_wait(
+          restart_after_a_stove_start(bench, wait_ms, WaitCountsFrom::THE_ASK, limits_loop_offset_ms), wait_ms);
+    }
+  }
 }
 
 // RANGED COMMANDS
@@ -660,14 +676,14 @@ TEST(a_changed_thermostat_range_wins_over_one_unread) {
   CHECK(is_part_read);
   CHECK(thermostat_limits_refusal(bench.bus, code_table(), &boot_limits) == CommandResult::LIMITS_CHANGED);
 
-  // E001 unread, its limits block not answered; E600 read and changed, E601 read and the same
+  // E001 unread, its limit block not answered; E600 read and changed, E601 read and the same
   SimulatedBench recorded;
   start(recorded);
   StoveLimits power_level_changed = read_bench_limits(recorded);
   range_of(power_level_changed, codes::POWER_LEVEL).maximum += 1;
   SimulatedBench first_block_silent;
   load_limits(first_block_silent);
-  first_block_silent.wire.silent_limits_block = TARGET_TEMPERATURE_LIMITS_BLOCK;
+  first_block_silent.wire.silent_limit_block = TARGET_TEMPERATURE_LIMIT_BLOCK;
   const size_t codes_after_the_first = THERMOSTAT_LIMIT_CODES.size() - 1;
   for (int steps = 0;
        steps < RESULT_WAIT_STEPS_MAX && read_codes(first_block_silent, THERMOSTAT_LIMIT_CODES) < codes_after_the_first;

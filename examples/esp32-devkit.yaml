@@ -23,7 +23,7 @@ esp32:
 
 logger:
   # INFO: each command and its result. VERBOSE adds each request and its answer; a poll logs no answer, and a
-  # board info write only its result.
+  # board info write logs only its result.
   level: INFO
 
 api:

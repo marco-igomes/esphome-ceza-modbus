@@ -18,8 +18,8 @@
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
 #                                          llvm-cov (LLVM_PROFDATA=, LLVM_COV= to pick them)
-#   make clean                             removes build/: the test programs, the coverage build, and the
-#                                          example copies with their copy of secrets.yaml
+#   make clean                             removes build/: the test programs, the coverage build, the example
+#                                          copies with their copy of secrets.yaml, and the config tests' copies
 
 CXX ?= c++
 PYTHON ?= python3

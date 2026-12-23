@@ -110,7 +110,7 @@ TEST(every_register_of_every_row_is_inside_a_poll_block) {
   }
 }
 
-TEST(every_setting_written_as_a_number_is_inside_a_limits_block) {
+TEST(every_setting_written_as_a_number_is_inside_a_limit_block) {
   const CodeTable &table = code_table();
   const BusProfile &profile = bus_profile();
   for (size_t index = 0; index < table.row_count; index++) {
@@ -221,7 +221,7 @@ TEST(the_stove_power_code_is_one_bit_written_as_a_register) {
   CHECK(row->write == WriteMethod::REGISTER);
 }
 
-TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
+TEST(the_poll_blocks_and_limit_blocks_fit_one_request_each) {
   const BusProfile &profile = bus_profile();
   for (size_t block = 0; block < profile.poll_block_count; block++) {
     CHECK(profile.poll_blocks[block].count <= READ_REGISTERS_MAX);

@@ -53,7 +53,7 @@ struct LimitRange {
 // Why a code's limits, or the thermostat's, are not used.
 enum class LimitsProblem {
   NONE,
-  NOT_READ,              // the bus has no answer yet for the code's limits block
+  NOT_READ,              // the bus has no answer yet for the code's limit block
   NO_THERMOSTAT_RANGE,   // one of the thermostat's three codes has no usable range
   NOT_IN_TABLE,
   WHOLE_RANGE,
@@ -258,9 +258,8 @@ class LimitsChooser {
   // `can_reboot`: false when this boot followed a software restart.
   LimitsChooser(uint32_t wait_ms, bool can_reboot) : wait_ms_(wait_ms), can_reboot_(can_reboot) {}
 
-  // `read`: read_stove_limits now. `elapsed_ms`: time since the boot wait started. `is_idle`: no command is
-  // unfinished, D006 is read and shows no motor run on or starting, and no start's rate limit or wait after a stove
-  // start runs.
+  // `read`: read_stove_limits now. `elapsed_ms`: time since the boot wait started. `is_idle`: the stove's is_idle()
+  // now.
   LimitsStep update(const std::optional<StoveLimits> &read, uint32_t elapsed_ms, bool is_idle) {
     LimitsStep step;
     if (this->source_ == LimitsSource::WAITING) {

@@ -1102,7 +1102,7 @@ class Bus {
   bool is_poll_after_no_answer_due_ = false;
   bool has_polled_input_block_ = false;
   uint32_t input_poll_sent_ms_ = 0;
-  // The limits block a poll round asks for first when it is missing
+  // The limit block a poll round asks for first when it is missing
   size_t next_limits_index_ = 0;
 
   // Writes, their read-backs and the limits requests: sent before the poll round goes on.

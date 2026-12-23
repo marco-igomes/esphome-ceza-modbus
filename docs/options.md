@@ -77,8 +77,8 @@ boot ──▶ read the limits from the stove (up to 10 s, before Wi-Fi starts)
 - The restart once the stove gives its limits late, with at least one usable range, waits until no command is
   unfinished, the logic state (`D006`) is read, no motor run is on or starting, and 30 s have passed since the last
   start the board took. The board does not restart when this boot followed a restart by software (its own,
-  ESPHome's restart button (`button: - platform: restart`), a flash over the air, or one ESPHome does by itself):
-  the log says "restart the board to get the thermostat and the numbers".
+  ESPHome's restart button (`platform: restart`, see [Live tests](live-tests.md)), a flash over the air, or one
+  ESPHome does by itself): the log says "restart the board to get the thermostat and the numbers".
 - The entities keep the ranges of the boot. A command of the thermostat or of a number in the table above goes only
   while the stove gives the same range:
   - its limits unread, as after a link loss: "not sent: the stove's limits are not read yet";

@@ -19,7 +19,7 @@ which `esphome config` refuses a device file, and the known limits.
 | The board's clock is not the one you meant | The device file has two `time:` entries. Set `time_id` under `ceza_modbus:`. See [Setup](setup.md#the-boards-time). |
 | The panel's date and time do not follow the board's clock | Set them on the panel. See [Entities](entities.md#chrono-programs-and-the-clock). |
 | `esphome config` or a build stops with a text of the next section | Follow the fix of that text. |
-| A build that fetches the component with `github://` fails | The repository is private: use the long form of `external_components:`. See [Setup](setup.md#where-the-code-comes-from). |
+| A build that fetches the component with `github://` fails | The repository is private: use the long form of `external_components:`. See [How it works](how-it-works.md#build-from-a-private-repository), a page for maintainers. |
 
 ## ESPHome config refuses the device file
 
@@ -38,7 +38,7 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 | `Component ceza_modbus requires component wifi.` | Add `wifi:`. The component reads the board's Wi-Fi. A board with Ethernet only is not supported. A file with `time: platform: sntp` or `api:` and no `wifi:` first gets `Component time.sntp requires component network.` or `Component api requires component network.` |
 | `This component requires at least ESPHome version 2026.11.3.` | Update ESPHome. |
 | `This feature is only available on [<Platform.ESP32: 'esp32'>].` | Use an ESP32 board. |
-| ``This component needs the ESP-IDF framework: set `framework: type: esp-idf`.`` | Set `framework: type: esp-idf` under `esp32:`. The firmware is built and tested with ESP-IDF only. |
+| ``This component needs the ESP-IDF framework: set `framework: type: esp-idf`.`` | Set `framework: type: esp-idf` under `esp32:`. |
 | `Platform missing. You must include one of the available platform keys: …` | Add the `esp32:` block with your board. The component sets no board and no framework. |
 | `a stove switch sends no command at boot: remove restore_mode.` (also `remove initial_state.`, `remove restore_state.`) | Remove that key from the switch. |
 | `Inverted is not supported for this platform!.` (under a switch, with `inverted: true` or `inverted: false`) | Remove `inverted:` from the switch. With it, "off" would send the "on" command: a start, for "Stove". |
@@ -62,5 +62,5 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 - The date and time on the stove's panel do not follow the clock the board sends. See
   [Entities](entities.md#chrono-programs-and-the-clock).
 - Only boards with Wi-Fi work. The component reads the board's Wi-Fi, so a board on Ethernet is refused.
-- Only the ESP-IDF framework is accepted: `esphome config` refuses any other. The firmware is built and tested with
-  ESP-IDF only. It needs ESPHome 2026.11.3 or newer.
+- Only the ESP-IDF framework and ESPHome 2026.11.3 or newer work. See
+  [What you need](../README.md#what-you-need).

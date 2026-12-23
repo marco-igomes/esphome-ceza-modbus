@@ -3580,6 +3580,7 @@ TEST(a_stove_stop_refused_while_8_writes_wait_still_drops_the_waiting_stove_star
   const size_t sent_before = bench.sent.size();
   const size_t results_before = bench.results.size();
   bench.stove.send_start(bench.now_ms, "switch Stove");
+  // The waiting stove start is one of the 8
   for (size_t index = 1; index < bench.bus.max_waiting_writes; index++) {
     bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
   }

@@ -15,4 +15,3 @@ install one and when to turn writes on.
   [Entities](../docs/entities.md#entity-keys).
 - For another board, see [Setup, Install](../docs/setup.md#install) and
   [Wiring, The pins of each board](../docs/wiring.md#the-pins-of-each-board).
-- To check the examples against the code of a clone, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).

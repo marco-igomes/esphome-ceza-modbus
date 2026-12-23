@@ -9,7 +9,8 @@ Before you start:
 - Keep the stove's panel within reach.
 - Keep the log open.
 
-See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md) for what has already run.
+See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md), a page for
+maintainers, for what has already run.
 
 1. Validate and compile the device file. Run `esphome config <file>`, then `esphome compile <file>`. Expect no
    error.
@@ -77,9 +78,10 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     (`D009`) every 10 s, and note whether the stove relights.
 15. Unknown firmware: the firmware code check is on when `allow_unknown_firmware` is `false`. For this test only,
     use a clone of this repository, and name its `components` folder in `external_components:` with `type: local`.
-    See [Setup](setup.md#where-the-code-comes-from). Set `FIRMWARE_CODES` in your table file to a code no stove
-    has, such as `000000_00`. On a Ph2 controller, the table file is
-    `components/ceza_modbus/ceza-ph2-registers.h`. Install. Move "Target temperature" one step. Expect "not sent:
+    See [Setup](setup.md#where-the-code-comes-from). The table file is the list of the stove's codes in the
+    component's folder. "Ph2" is Ceza's name for the controller family the table of this folder is for; its table
+    file is `components/ceza_modbus/ceza-ph2-registers.h`. Set `FIRMWARE_CODES` in it to a code no stove has, such
+    as `000000_00`. Install. Move "Target temperature" one step. Expect "not sent:
     unknown controller firmware" and no write in the log, not even the board info and the clock. Then put the file
     back and install again.
 16. This starts the stove. Pick the moment. Thermostat heat with a target in one call: with the stove off, send one
@@ -107,10 +109,12 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     go off. It may show something else, if your device file says so. Expect the stove to go on as it was.
 22. Limits at boot, stove off: press "Restart". Expect the log line "stove limits read <n> ms after boot" with
     `<n>` under 10000, "Limits from stove" on, and "Stove limits" the line of your stove. "Restart" is ESPHome's
-    restart button. The examples do not have it: for tests 22 and 23, add it as one more item of `button:`:
+    restart button. The examples do not have it: for tests 22 and 23, add it as one more item of the `button:`
+    list your device file already has:
 
     ```yaml
     button:
+      # the items already there, then:
       - platform: restart
         name: Restart
     ```

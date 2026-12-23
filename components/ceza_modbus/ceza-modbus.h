@@ -35,7 +35,7 @@ class RefreshedEntity {
   virtual void update() = 0;
 };
 
-// An entity whose ranges or lists come from the stove's limits; it registers with the hub where it knows it needs them.
+// An entity whose ranges or lists come from the stove's limits. Each one calls register_limits_listener(this) itself.
 class LimitsListener {
  public:
   virtual ~LimitsListener() = default;

@@ -60,8 +60,11 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 ## What you need
 
 - A pellet stove with a Ceza controller.
-- An ESP32 board with Wi-Fi. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
-- Three resistors and three wires. See [Wiring](docs/wiring.md) for where they go.
+- An ESP32 board with Wi-Fi, and the USB cable that powers it. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
+- Three resistors (two of 1 kΩ, one of 2 kΩ) and three wires. The stove's Ceza Wi-Fi board connects with four
+  wires, at the header J4 of the stove's adapter board; the ESP32 board takes three of them. For a board with a
+  Grove port: a Grove-to-DuPont cable and a soldering iron. See [Wiring](docs/wiring.md) for where they go.
+- A meter, to check each wire before you connect anything.
 - ESPHome 2026.11.3 or newer, with the ESP-IDF framework. The firmware is built and tested with ESP-IDF only, so
   `esphome config` refuses any other framework.
 
@@ -70,22 +73,35 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 1. **Wire it.** Unplug the Ceza Wi-Fi module first. Two devices cannot share the same wires. Then join the board
    to the stove with three wires and three resistors. [Wiring](docs/wiring.md) shows how.
 2. **Install it read-only.** Write the device file below, or copy the example for your board from
-   [examples](examples/README.md). Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. The
-   steps are in [Setup](docs/setup.md#install).
+   [examples](examples/README.md). Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. Plug
+   the board into your computer with a USB cable and run `esphome run <your device file>`: the first install goes
+   over USB. The steps are in [Setup](docs/setup.md#install).
 3. **Compare.** Check that "Stove connected" is on. Check that the readings in your ESPHome client match the
    stove's own panel. See [Setup](docs/setup.md#compare-with-the-panel).
 4. **Turn writes on.** Set `read_only: false` under `ceza_modbus:`, and list the controls you want. See
-   [Entities](docs/entities.md#entity-keys). Install again. Now the controls send commands to the stove.
+   [Entities](docs/entities.md#entity-keys). For the "Stove" switch and the thermostat, add:
+
+   ```yaml
+   switch:
+     - platform: ceza_modbus
+       stove:
+
+   climate:
+     - platform: ceza_modbus
+   ```
+
+   Install again. Now the controls send commands to the stove.
 5. **Test it.** Run the [live tests](docs/live-tests.md).
 
 This device file has only what the steps above use: "Stove connected", the four values to compare with the panel,
 the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only`
 at its default, `true`, the two numbers send nothing. Its `external_components:` source is for a public repository.
-[Setup](docs/setup.md#where-the-code-comes-from) has the form for a private one.
+The `friendly_name:` names the device. The thermostat of step 4 is the device's main entity, so it needs that name.
 
 ```yaml
 esphome:
-  name: stove
+  name: fireplace
+  friendly_name: Fireplace
 
 esp32:
   board: esp32dev
@@ -178,10 +194,16 @@ you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 | [Safety](docs/safety.md) | The commands the firmware refuses, and what it does on each fault |
 | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
 | [What was measured](docs/measured.md) | The stove it was measured on, and what has not run on a real stove |
-| [What is tested](docs/tested.md) | How each fact is known: what ran on a real stove, and the sources |
-| [How it works](docs/how-it-works.md) | The layers of the component, and how to add an entity, a kind of stove, a controller family or a board |
 | [Examples](examples/README.md) | The two example device files and their secrets file |
 | [Changelog](CHANGELOG.md) | What changed in each release |
+
+Pages for maintainers, who change the code:
+
+| Page | What is in it |
+| --- | --- |
+| [What is tested](docs/tested.md) | How each fact is known: what ran on a real stove, and the sources |
+| [How it works](docs/how-it-works.md) | The layers of the component, how to add an entity, a kind of stove, a controller family or a board, and the tests |
+| [Contributing](CONTRIBUTING.md) | How to change the code, test it and make a release |
 
 ## Help and contributing
 

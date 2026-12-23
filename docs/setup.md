@@ -21,16 +21,21 @@ page gives the detail of each step. See [Options](options.md) for every option o
    - OTA uploads use the same key. OTA means "over the air", an upload over Wi-Fi. ESPHome refuses an OTA key that
      differs from the API key.
    - Anyone who holds the key can install any firmware. See [Safety](safety.md#who-can-reach-it).
-3. Keep `read_only: true`. Then check two things:
+3. Keep `read_only: true`. Plug the board into your computer with a USB cable and run `esphome run <your device
+   file>`. ESPHome builds the firmware, installs it and shows the log. The first install has to go over USB; later
+   ones can go over Wi-Fi. ESPHome's own steps are in
+   [Getting started](https://esphome.io/install/getting-started/). Then check two things:
    - ESPHome shows the device online.
-   - The log over USB shows "master started, read only" at boot. A log over Wi-Fi does not show it, because the
-     board logs it before Wi-Fi is up.
+   - The log over USB shows "master started, read only" at boot. The master is the board: it sends the requests
+     on the wire, and the stove answers. To read that log again, run
+     `esphome logs <your device file> --device <the USB port>`. A log over Wi-Fi does not show the line, because
+     the board logs it before Wi-Fi is up.
 
 Your config folder now holds this:
 
 ```
 your ESPHome config folder
-  ├── stove.yaml           your device file, from an example in examples/
+  ├── fireplace.yaml       your device file, from an example in examples/
   └── secrets.yaml
 ```
 
@@ -49,26 +54,9 @@ external_components:
     components: [ceza_modbus]
 ```
 
-For a private repository, use the long form, with a GitHub user name and a token that can read this one repository:
-
-```yaml
-external_components:
-  - source:
-      type: git
-      url: https://github.com/marco-igomes/esphome-ceza-modbus
-      ref: v0.2.0
-      username: <your GitHub user name>
-      password: !secret github_read_token
-    components: [ceza_modbus]
-```
-
-Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in clear text in its cache, in the
-`.git/config` file of each cloned folder under `external_components/` in ESPHome's data folder. That folder is
-`.esphome/` beside your device file, and `/data` in the Home Assistant add-on. Each `ref` has its own cloned folder.
-
-Deleting the token from `secrets.yaml` does not remove the cached copies. Once you use the short form, revoke the
-token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
-too, so the next build is slow.
+For a private repository, see
+[How it works, Build from a private repository](how-it-works.md#build-from-a-private-repository), a page for
+maintainers.
 
 A clone of this repository can use its own `components` folder, with a path from the device file's own folder. For
 a device file in the clone's `examples/` folder:
@@ -108,8 +96,9 @@ technical menu. The log shows "not logged: private" for them.
 If your stove has a code that the table does not list, do two things when you turn writes on:
 
 1. Set `allow_unknown_firmware: true`.
-2. Send the firmware code (`D002`) upstream. Add the readings you compared with the panel. Then the code can join
-   `FIRMWARE_CODES` in the table.
+2. Send the firmware code (`D002`) with the **My stove** form of
+   [Help and contributing](../README.md#help-and-contributing). Add the readings you compared with the panel. Then
+   the code can join the list of known firmware codes.
 
 Read the log before you share it. See [Safety, Who can reach it](safety.md#who-can-reach-it).
 

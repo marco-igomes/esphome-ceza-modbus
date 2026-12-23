@@ -28,7 +28,9 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    The examples name the latest release, the newest heading of `CHANGELOG.md`; `tests/check-release-lines.py`
    fails when a line of `README.md`, `docs/` or `examples/` names another. This writes copies that build the code
    of your clone instead, in `tests/build/examples/`, runs `esphome config` on each, and runs
-   `tests/check-stove-safety.py` on what ESPHome loaded. A copy of your `secrets.yaml` goes there too;
+   `tests/check-stove-safety.py` on what ESPHome loaded. If it answers `!secret is allowed only on ...` for a line
+   you did not write, one of your secrets equals a value of the example: ESPHome prints every such value as
+   `!secret`. A copy of your `secrets.yaml` goes there too;
    `make -C tests clean` removes it. To build one, run
    `esphome compile tests/build/examples/esp32-devkit.yaml`.
 
@@ -59,8 +61,9 @@ ESPHome, runs the config tests, lints the YAML, checks the links in the docs, an
 
 ## Make a release
 
-The examples and docs name the newest heading of `CHANGELOG.md`, tagged or not. ESPHome cannot fetch a release
-whose tag is not on GitHub, so push no commit that names a new release before its tag. Release it in one step:
+`tests/check-release-lines.py` makes the examples and docs name the newest heading of `CHANGELOG.md`, tagged or
+not (step 3 of [Change the code](#change-the-code)). ESPHome cannot fetch a release whose tag is not on GitHub, so
+push no commit that names a new release before its tag. Release it in one step:
 
 1. Put the date in the heading: `## v<x.y.z> (<date>)`.
 2. Commit, and tag that commit `v<x.y.z>`.
