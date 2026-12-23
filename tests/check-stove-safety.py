@@ -40,7 +40,9 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - a restore of a state at boot (get_initial_state, restore_state_, make_entity_preference, ESPPreferenceObject)
   - the switch class without its stove start through send_start
   - an entity class with an update() that is not a RefreshedEntity, but the counter sensor
-  - a LimitsListener class that does not call register_limits_listener(this): it would never get the stove's limits
+  - a LimitsListener class that does not call register_limits_listener(this): it would never get the stove's limits.
+    It finds a class by a one-line header at the start of a line, and the call by its text outside `//` comments. A
+    class or a call written another way is not checked: the review must catch it
 In the component's Python tables, read as text:
   - switch/__init__.py without its refusal of `restore_mode`, `initial_state` and `restore_state`, with a
     default restore mode other than DISABLED, or without `block_inverted=True` in its switch schema
@@ -48,9 +50,12 @@ In the component's Python tables, read as text:
   - climate/__init__.py that names a restore
   - the F001 select with its options in another order than manual, automatic: its index 1 sends F001 = 1
   - F000 in a command row other than the stove switch, or D012 in any command row
+
+The rules on lambdas and on the component's code find a call by its text. A call written another way (a space before
+`(`, a macro, a variable that holds the code) is not checked.
 """
 
-# Keeps the type hints as text, so `str | None` also runs on Python 3.9
+# Keeps the type hints as text: `str | None` runs on Python 3.9, and a `yaml.Node` hint loads with no PyYAML
 from __future__ import annotations
 
 import argparse
@@ -208,7 +213,7 @@ RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
 CODE_FILES = ("ceza-modbus.*", "*/stove-*")
 RESTORE_CALL = re.compile(r"\b(?:get_initial_state\w*|restore_state_|make_entity_preference)\b|\bESPPreferenceObject\b")
 CLASS_START = re.compile(r"^(?:class|struct) (\w+)(?:\s+final)?\s*:([^{]*)\{", re.MULTILINE)
-# The `};` that closes a class written at the start of a line
+# The `};` at the start of a line that closes a class
 CLASS_END = re.compile(r"^};", re.MULTILINE)
 UPDATE_DECLARED = re.compile(r"\bvoid update\(\) override\b")
 REFRESHED_BASE = re.compile(r"\bpublic RefreshedEntity\b")
@@ -314,13 +319,13 @@ def holds_something(entries: list[Entry], index: int) -> bool:
     entry = entries[index]
     if entry.value:
         return entry.value not in EMPTY_VALUES
-    path = (*entry.parents, entry.key)
-    return index + 1 < len(entries) and entries[index + 1].parents[:len(path)] == path
+    key_path = (*entry.parents, entry.key)
+    return index + 1 < len(entries) and entries[index + 1].parents[:len(key_path)] == key_path
 
 
-def at(entries: list[Entry], *path: str) -> Iterator[tuple[int, Entry]]:
-    """Each entry whose key path is `path`, with its index."""
-    return ((index, entry) for index, entry in enumerate(entries) if (*entry.parents, entry.key) == path)
+def at(entries: list[Entry], *key_path: str) -> Iterator[tuple[int, Entry]]:
+    """Each entry whose key path is `key_path`, with its index."""
+    return ((index, entry) for index, entry in enumerate(entries) if (*entry.parents, entry.key) == key_path)
 
 
 def entities(text: str) -> Iterator[tuple[str | None, int, list[str]]]:
@@ -510,7 +515,8 @@ def api_problems(relative: Path, entries: list[Entry]) -> list[str]:
 def fetch_problems(relative: Path, entries: list[Entry]) -> list[str]:
     """Each key of FETCH_RULES that holds something."""
     return [f"{relative}:{entry.number}: {message}"
-            for path, message in FETCH_RULES for index, entry in at(entries, *path) if holds_something(entries, index)]
+            for key_path, message in FETCH_RULES for index, entry in at(entries, *key_path)
+            if holds_something(entries, index)]
 
 
 def file_tag_problems(relative: Path, entries: list[Entry]) -> list[str]:
@@ -579,10 +585,10 @@ def holds_a_value(node: yaml.Node) -> bool:
     return bool(node.value)
 
 
-def found_at(node: yaml.Node, *path: str) -> list[tuple[yaml.Node | None, yaml.Node]]:
-    """Each key and its value at the key path under `node`."""
+def found_at(node: yaml.Node, *key_path: str) -> list[tuple[yaml.Node | None, yaml.Node]]:
+    """Each key and its value at `key_path` under `node`."""
     found = [(None, node)]
-    for part in path:
+    for part in key_path:
         found = [(key, value) for _, parent in found if isinstance(parent, yaml.MappingNode)
                  for key, value in parent.value if is_text(key, part)]
     return found
@@ -657,6 +663,10 @@ def loaded_document(path: Path, text: str) -> yaml.MappingNode:
     not_printed = "not YAML as esphome config prints it: the check cannot run"
     try:
         root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.reader.ReaderError as error:
+        # A character YAML refuses has no mark, only its place in the text
+        character_line = text.count("\n", 0, error.position) + 1
+        sys.exit(f"{path}:{character_line}: {not_printed}")
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
         sys.exit(f"{path}:{mark.line + 1 if mark else 1}: {not_printed}")
@@ -698,9 +708,9 @@ def loaded_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
 
 
 def loaded_setup_call_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each call of setup_bus or setup_stove."""
-    return [f"{path}:{line}: {call.group(1)} called other than once in {SETUP_FILE}"
-            for scalar, _ in scalars(root) for line, call in text_matches(scalar, SETUP_CALL)]
+    """Each line that calls setup_bus or setup_stove, once for each name."""
+    found = {(line, call.group(1)) for scalar, _ in scalars(root) for line, call in text_matches(scalar, SETUP_CALL)}
+    return [f"{path}:{line}: {name} called other than once in {SETUP_FILE}" for line, name in sorted(found)]
 
 
 def loaded_key_problems(path: Path, root: yaml.MappingNode) -> list[str]:

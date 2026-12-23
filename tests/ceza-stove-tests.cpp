@@ -1712,7 +1712,7 @@ TEST(a_start_with_the_logic_state_0_or_a_stove_state_outside_1_to_5_is_sent) {
   CHECK_TEXT(send(logic_state_0, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
 }
 
-TEST(a_stop_is_refused_while_8_writes_wait) {
+TEST(a_stop_is_refused_while_max_waiting_writes_wait) {
   SimulatedBench bench;
   start(bench, "poll-round-on.txt");
   for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
@@ -3574,7 +3574,7 @@ TEST(a_stove_stop_drops_no_other_bit_write_of_its_register) {
   CHECK_TEXT(bench.result(results_before + 1), "F000=0 confirmed: already set");
 }
 
-TEST(a_stove_stop_refused_while_8_writes_wait_still_drops_the_waiting_stove_start) {
+TEST(a_stove_stop_refused_while_max_waiting_writes_wait_still_drops_the_waiting_stove_start) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
   const size_t sent_before = bench.sent.size();

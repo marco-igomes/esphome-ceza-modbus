@@ -52,6 +52,8 @@ power  (25 V)      not connected: USB powers the board
 - **Always connect ground.** Do this even when USB powers the board.
 - **Never connect the 25 V wire to the board.** A board takes 5 V at most.
 - A level shifter between 3.3 V and 5 V should also work in place of the resistors. It is not tested.
+- On a board with pins and no Grove port, the three wires run from J4 pins 2, 3 and 4 to the board's send pin,
+  receive pin and GND, with the three resistors placed as the drawing above shows.
 
 ## If the stove does not answer
 
@@ -77,7 +79,7 @@ board. Solder the three resistors into its wires, as the table below and the dra
 
 The pins are the `tx_pin` and `rx_pin` of the `uart:` block in the device file. The examples set them as below.
 
-| Board | Example file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
+| Board | Example file | Port | Sends on (Grove: yellow) | Receives on (Grove: white) | While the stove does not answer |
 | --- | --- | --- | --- | --- | --- |
 | M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | GPIO26 | GPIO32 | The LED shows Wi-Fi and the stove link. |
 | Plain ESP32 development board | `examples/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | Nothing shows on the board. |

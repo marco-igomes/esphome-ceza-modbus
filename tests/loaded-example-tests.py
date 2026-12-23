@@ -4,9 +4,6 @@ a rule and stops on a text `esphome config` does not print.
 Run with `python3 loaded-example-tests.py`, with the Python that has ESPHome; `make examples` runs it after the check.
 """
 
-# Keeps the type hints as text, so `str | None` also runs on Python 3.9
-from __future__ import annotations
-
 import importlib.util
 import sys
 import tempfile
@@ -35,7 +32,7 @@ ESPHOME_SOURCE_ADDRESS = ("pioarduino/framework-espidf@https://github.com/pioard
                           "esp-idf-v6.1.1.tar.xz")
 ESPHOME_PLATFORM_ADDRESS = ("https://github.com/pioarduino/platform-espressif32/releases/download/61.04.00/"
                             "platform-espressif32.zip")
-# A path that leaves the address, as a planted value adds it after ESPHome's own
+# `..` parts that lead out of ESPHome's address; a plant puts them after it
 ADDRESS_TAIL = "/../../../../../../o/r/releases/download/t/esp-idf-v6.1.1.tar.xz"
 
 # The API key and OTA lines as `esphome config` prints them
@@ -43,7 +40,6 @@ LOADED_API_AND_OTA = ("api:\n  encryption:\n    key: !secret 'api_encryption_key
                       "ota:\n  - platform: esphome\n    encryption:\n      key: !secret 'api_encryption_key'\n"
                       "    version: 2\n")
 LOADED_API = LOADED_API_AND_OTA[:LOADED_API_AND_OTA.index("ota:")]
-LOADED_OTA = LOADED_API_AND_OTA[len(LOADED_API):]
 LOADED_FRAMEWORK = LOADED_API_AND_OTA + "esp32:\n  framework:\n    type: esp-idf\n"
 # The one item `esphome config` prints under `external_components:` for an example's copy
 LOADED_LOCAL_SOURCE = ("external_components:\n  - source:\n      path: ../components\n      type: local\n"
@@ -111,6 +107,9 @@ PLANTED_LOADED_BREAKS = {
     "write_control_in_a_define": loaded_lambda("int y = 0;\n#define W ceza_modbus::bus().read_only"),
     "setup_bus_call": loaded_lambda("ceza_modbus::setup_bus(id(device_uart_stove), false, true);"),
     "setup_stove_call": loaded_lambda("ceza_modbus::setup_stove(true, nullptr);"),
+    "setup_stove_call_in_a_list_used_twice": LOADED_API_AND_OTA + (
+        "esphome:\n  name: x\n  on_boot: &actions\n    - lambda: !lambda 'ceza_modbus::setup_stove(true, nullptr);'\n"
+        "  on_shutdown: *actions\n"),
     "web_server": LOADED_API_AND_OTA + "web_server:\n  port: 80\n",
     "includes": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes:\n    - extra.h\n",
     "includes_c": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes_c:\n    - extra.c\n",
@@ -268,6 +267,7 @@ PLANTED_LOADED_STOPS = {
     "text_at_the_root": ("logger\n", 1),
     "comments_only": ("# nothing\n", 1),
     "not_yaml": ("logger:\n  logs: [\n", 3),
+    "raw_control_character": ("logger:\n  level: \x1b[8mINFO\n", 2),
     "hidden_value_with_a_colon": ("substitutions:\n  my_key: \\033[8m'a: b'\\033[28m\n", 2),
 }
 

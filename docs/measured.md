@@ -66,8 +66,8 @@ factory values it holds.
 - "Burner cleaning" staying off while a pellet loading "on" of the board waits, and for 5 s after.
 - A motor-run stop asked for while its own start waits and the stove is not off.
 - A pellet loading or burner cleaning "on" with a lost, late or broken answer, or an exception.
-- `esphome clean-all` removing the cached copies of the token (see
-  [How it works](how-it-works.md#build-from-a-private-repository), a page for maintainers), on 2026.11.3.
+- `esphome clean-all` removing the cached copies of the token, on 2026.11.3. See
+  [How it works](how-it-works.md#build-from-a-private-repository), a page for maintainers.
 
 The writes no entity sends and the values not decoded are in
 [What is tested](tested.md#writes-and-values-not-proven).

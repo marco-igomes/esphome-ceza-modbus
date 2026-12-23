@@ -430,8 +430,9 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     # A fetch or a secret in a form the check of the text cannot read: each fails on what ESPHome loads
     url = "https://example.com/x.zip"
     framework = "esp32:\n  framework:\n"
-    framework_source_problem, framework_platform_version_problem = (
-        f"esp32: framework: {key}: {message}" for key, message in STOVE_SAFETY.FRAMEWORK_FETCH_KEYS.items())
+    framework_source_problem = f"esp32: framework: source: {STOVE_SAFETY.FRAMEWORK_FETCH_KEYS['source']}"
+    framework_platform_version_problem = ("esp32: framework: platform_version: "
+                                          f"{STOVE_SAFETY.FRAMEWORK_FETCH_KEYS['platform_version']}")
     framework_cases = {
         "from a substitution expression": ("", f"{framework}    ${{'sou' ~ 'rce'}}: {url}\n"),
         "from a substituted key name": ("key_name: source", f"{framework}    ${{key_name}}: {url}\n"),
@@ -492,7 +493,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                                  extra=f"{framework}    sdkconfig_options:\n"
                                        f"      CONFIG_X: \"y\\nsource: {url}\\nz\"\n"), "")
 
-    # Forms only a read of whole values sees: each fails on what ESPHome loads
+    # Forms only a read of whole values sees, each failing on what ESPHome loads; ESPHome's own addresses pass
     pinned = f"{platformio}  framework:\n    version: 5.5.1\n"
     source_address = ("pioarduino/framework-espidf@https://github.com/pioarduino/esp-idf/releases/download/v5.5.1/"
                       "esp-idf-v5.5.1.tar.xz")

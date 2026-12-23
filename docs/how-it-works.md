@@ -385,7 +385,8 @@ make -C tests
 ```
 
 It builds and runs every test program. Then it runs every `check-*.py` script of the folder and their tests
-(`checks-tests.py`). It sends nothing to a stove.
+(`checks-tests.py`). It sends nothing to a stove. The tests of the stove safety check's read of what ESPHome
+loads (`tests/loaded-example-tests.py`) need PyYAML, so only `make -C tests examples` runs them.
 
 - One test program runs one test by its name. It lists its tests with `--list`, such as
   `tests/build/ceza-stove-tests --list`.

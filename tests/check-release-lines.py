@@ -74,7 +74,7 @@ def mapping_urls(lines: list[str], index: int, key_column: int) -> list[str]:
 
 
 def git_source_refs(lines: list[str]) -> list[tuple[int, str]]:
-    """The line number and value of each `ref:` whose mapping has no `url:` of another repository."""
+    """The line number and value of each `ref:` whose mapping has no `url:`, or one that reads as this repository's."""
     refs = []
     for index, line in enumerate(lines):
         keys = list(GIT_SOURCE_KEY.finditer(line))

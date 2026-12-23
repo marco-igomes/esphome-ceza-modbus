@@ -29,17 +29,19 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    fails when a line of `README.md`, `docs/` or `examples/` names another. This writes copies that build the code
    of your clone instead, in `tests/build/examples/`, with a copy of your `secrets.yaml` (`make -C tests clean`
    removes them), runs `esphome config` on each, and runs `tests/check-stove-safety.py` on what ESPHome loaded.
-   The check parses that output with PyYAML, which comes with ESPHome: when `python3` is not the Python that has
-   ESPHome, add `PYTHON=<python>`, here and for the config tests below. If `tests/check-stove-safety.py` answers
-   `!secret is allowed only on ...` for a line you did not write, one of your secrets equals a value of the
-   example: ESPHome prints every such value as `!secret`. If it stops with `not YAML as esphome config prints it`,
-   look at the line it names: ESPHome hides the value of a substitution whose name ends in `key`, `password`, `psk`
-   or `ssid`, and a hidden value that holds `: ` is no YAML any more. Rename the substitution. To build one copy,
-   run `esphome compile tests/build/examples/esp32-devkit.yaml`.
+   To build one copy, run `esphome compile tests/build/examples/esp32-devkit.yaml`.
+
+   - The check parses that output with PyYAML, which comes with ESPHome: when `python3` is not the Python that has
+     ESPHome, add `PYTHON=<python>`, here and for the config tests below.
+   - If `tests/check-stove-safety.py` answers `!secret is allowed only on ...` for a line you did not write, one of
+     your secrets equals a value of the example: ESPHome prints every such value as `!secret`. If it stops with
+     `not YAML as esphome config prints it`, look at the line it names: ESPHome hides the value of a substitution
+     whose name ends in `key`, `password`, `psk` or `ssid`, and a hidden value that holds `: ` is no YAML any more.
+     Rename the substitution.
 
    A change to the component's options or entity keys also runs the config tests:
    `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what
-  they check.
+   they check.
 
 4. Test on a real stove only what you can watch, and say in the pull request what you tested. [Live
    tests](docs/live-tests.md) lists the tests.

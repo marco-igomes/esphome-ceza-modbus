@@ -1,9 +1,8 @@
 # Live tests
 
-These tests are for the person who installs the firmware. Run them yourself, on a real stove.
-
-Run tests 1 to 6, 8, 12 and 13 with the stove cold. The others start or stop the stove, wait for an alarm, or need
-a clone: they are for maintainers.
+Run tests 1 to 6, 8, 12 and 13 (a) to (e) yourself, on a real stove, with the stove cold. The others start or stop
+the stove, need it burning, wait for an alarm, change the presets or the service count, cut the Wi-Fi, or need a
+clone of this repository or a restart button: they are for maintainers.
 
 Before you start:
 

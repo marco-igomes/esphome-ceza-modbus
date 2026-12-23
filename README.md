@@ -90,11 +90,15 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
      - platform: ceza_modbus
    ```
 
-   Install again. Now the controls send commands to the stove.
-5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 with the stove cold. The others start or
-   stop the stove, wait for an alarm, or need a clone: they are for maintainers.
+   If you copied an example, these blocks are already there: only set `read_only: false`. Install again. Now the
+   controls send commands to the stove.
+5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 (a) to (e) with the stove cold. The
+   others start or stop the stove, need it burning, wait for an alarm, change the presets or the service count, cut
+   the Wi-Fi, or need a clone of this repository or a restart button: they are for maintainers. The tests use six
+   entities the device file below does not have: add the keys `stove_parameters_code`, `stove_alarm`,
+   `pellet_recipe`, `clear_alarm`, `pellet_loading` and `burner_cleaning`, or start from an example file.
 
-This device file has only what the steps above use: "Stove connected", the four values to compare with the panel,
+This device file has only what steps 1 to 4 use: "Stove connected", the four values to compare with the panel,
 the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only`
 at its default, `true`, the two numbers send nothing. Its `external_components:` source is for a public repository.
 The `friendly_name:` names the device. The thermostat of step 4 is the device's main entity, so it needs that name.
@@ -163,6 +167,9 @@ button:
   - platform: ceza_modbus
     log_stove_values:
 ```
+
+This file is for a plain ESP32 board. For another board, take `board:` and the pins from the example for your
+board: see [Wiring, The pins of each board](docs/wiring.md#the-pins-of-each-board).
 
 [examples/m5stack-atom-lite.yaml](examples/m5stack-atom-lite.yaml) and
 [examples/esp32-devkit.yaml](examples/esp32-devkit.yaml) list every entity and every option.
