@@ -101,7 +101,7 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 
 This device file has only what steps 1 to 4 use: "Stove connected", the four values to compare with the panel,
 the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only`
-at its default, `true`, the two numbers send nothing. Its `external_components:` source is for a public repository.
+at its default, `true`, the two numbers send nothing.
 The `friendly_name:` names the device. The thermostat of step 4 is the device's main entity, so it needs that name.
 
 ```yaml

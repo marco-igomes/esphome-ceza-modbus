@@ -9,8 +9,8 @@ page gives the detail of steps 2 and 3. See [Options](options.md) for every opti
 1. Pick the example for your board in `examples/`: `m5stack-atom-lite.yaml` or `esp32-devkit.yaml`. Copy it into
    your ESPHome config folder as your device file. Then change these things in the copy:
    - Set `name` and `friendly_name`.
-   - Keep the `external_components:` source: it names the latest release. Change it only to build from a clone or
-     a private repository. See [Where the code comes from](#where-the-code-comes-from).
+   - Keep the `external_components:` source: it names the latest release. Change it only to build from a clone.
+     See [Where the code comes from](#where-the-code-comes-from).
    - Check the pins in `uart:` against your wiring. See [Wiring](wiring.md#the-pins-of-each-board).
    - Delete the keys of the entities you do not want. See [Entities](entities.md#entity-keys).
    - Check the `time:` entry. See [The board's time](#the-boards-time).
@@ -47,17 +47,13 @@ Name a release or a commit in the `ref`. A fix gets a new version. The releases 
 [Changelog](../CHANGELOG.md). Who can change the code you build, and what that costs, is in
 [Safety, Who can reach it](safety.md#who-can-reach-it).
 
-For a public repository, use the short form:
+The examples fetch a release from GitHub:
 
 ```yaml
 external_components:
   - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
     components: [ceza_modbus]
 ```
-
-For a private repository, see
-[How it works, Build from a private repository](how-it-works.md#build-from-a-private-repository), a page for
-maintainers.
 
 A clone of this repository can use its own `components` folder, with a path from the device file's own folder. For
 a device file in the clone's `examples/` folder:

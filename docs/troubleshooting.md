@@ -21,7 +21,6 @@ which `esphome config` refuses a device file, and the known limits.
 | The board's clock is not the one you meant | The device file has two `time:` entries. Set `time_id` under `ceza_modbus:`. See [Setup](setup.md#the-boards-time). |
 | The panel's date and time do not follow the board's clock | Set them on the panel. See [Entities](entities.md#chrono-programs-and-the-clock). |
 | `esphome config` or a build stops with a text of the next section | Follow the fix of that text. |
-| A build that fetches the component with `github://` fails | The repository is private: use the long form of `external_components:`. See [How it works](how-it-works.md#build-from-a-private-repository), a page for maintainers. |
 
 ## ESPHome config refuses the device file
 

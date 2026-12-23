@@ -349,33 +349,6 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
 - Add its example to the `example` list of `.github/workflows/ci.yml`, so CI validates and builds it.
 
-## Build from a private repository
-
-A private repository needs the long form of `external_components:`, with a GitHub user name and a token that can
-read this one repository. The short form, for a public one, is in
-[Setup, Where the code comes from](setup.md#where-the-code-comes-from).
-
-```yaml
-external_components:
-  - source:
-      type: git
-      url: https://github.com/marco-igomes/esphome-ceza-modbus
-      ref: v0.2.0
-      username: <your GitHub user name>
-      password: !secret github_read_token
-    components: [ceza_modbus]
-```
-
-Put the token in your `secrets.yaml` as `github_read_token`. ESPHome keeps it in clear text in its cache, in the
-`.git/config` file of each cloned folder under `external_components/` in ESPHome's data folder. That folder is
-`.esphome/` beside your device file, and `/data` in the Home Assistant add-on. Each `ref` has its own cloned folder.
-
-Deleting the token from `secrets.yaml` does not remove the cached copies. Once you use the short form, revoke the
-token on GitHub, then run `esphome clean-all <your config folder>`. It removes every build and the toolchain cache
-too, so the next build is slow.
-
-A build that fetches the component with `github://` fails while the repository is private: use the long form.
-
 ## Tests
 
 From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the checks' own tests, git 2.32
