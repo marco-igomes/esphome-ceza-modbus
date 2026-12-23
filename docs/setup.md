@@ -2,7 +2,7 @@
 
 This page is for the person who installs the firmware. Read [Safety](safety.md) first. Then wire the board as
 [Wiring](wiring.md) shows. The [README quick start](../README.md#quick-start) lists the steps and their checks. This
-page gives the detail of steps 2 and 3, and of the options they leave out. See [Options](options.md) for every option of `ceza_modbus:`.
+page gives the detail of steps 2 and 3. See [Options](options.md) for every option of `ceza_modbus:`.
 
 ## Install
 

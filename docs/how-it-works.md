@@ -291,8 +291,7 @@ A number whose range comes from the stove:
   available, and no restart comes.
 
 What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits). A
-kind of stove with no usable `E601` (no room fan) gets no thermostat, since the thermostat needs `E001`, `E600` and
-`E601`.
+kind of stove with no usable `E601` gets no thermostat.
 
 Then start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
 of the table with the value your stove holds.

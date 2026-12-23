@@ -177,7 +177,8 @@ board: see [Wiring, The pins of each board](docs/wiring.md#the-pins-of-each-boar
 
 ## What you get
 
-- A thermostat. Set it to `heat` to start the stove. Set it to `off` to stop it.
+- A thermostat. Set it to `heat` to start the stove. Set it to `off` to stop it. Its heat, off, target and fan
+  modes have not run on a stove yet: see [What was measured](docs/measured.md#not-tested).
 - A "Clear alarm" button.
 - A sensor or a control for every other reading and setting of the stove.
 
