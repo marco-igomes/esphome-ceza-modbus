@@ -52,8 +52,8 @@ power  (25 V)      not connected: USB powers the board
 - **Always connect ground.** Do this even when USB powers the board.
 - **Never connect the 25 V wire to the board.** A board takes 5 V at most.
 - A level shifter between 3.3 V and 5 V should also work in place of the resistors. It is not tested.
-- On a board with pins and no Grove port, the three wires run from J4 pins 2, 3 and 4 to the board's send pin,
-  receive pin and GND, with the three resistors placed as the drawing above shows.
+- On a board with pins and no Grove port, the three wires run from J4 pins 2, 3 and 4 to the board's send pin
+  (`tx_pin`), receive pin (`rx_pin`) and GND, with the three resistors placed as the drawing above shows.
 
 ## If the stove does not answer
 

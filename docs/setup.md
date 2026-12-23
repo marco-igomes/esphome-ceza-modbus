@@ -2,14 +2,15 @@
 
 This page is for the person who installs the firmware. Read [Safety](safety.md) first. Then wire the board as
 [Wiring](wiring.md) shows. The [README quick start](../README.md#quick-start) lists the steps and their checks. This
-page gives the detail of steps 2 and 3. See [Options](options.md) for every option of `ceza_modbus:`.
+page gives the detail of steps 2 and 3, and of the options they leave out. See [Options](options.md) for every option of `ceza_modbus:`.
 
 ## Install
 
 1. Pick the example for your board in `examples/`: `m5stack-atom-lite.yaml` or `esp32-devkit.yaml`. Copy it into
    your ESPHome config folder as your device file. Then change these things in the copy:
    - Set `name` and `friendly_name`.
-   - Replace the `external_components:` source. See [Where the code comes from](#where-the-code-comes-from).
+   - Keep the `external_components:` source: it names the latest release. Change it only to build from a clone or
+     a private repository. See [Where the code comes from](#where-the-code-comes-from).
    - Check the pins in `uart:` against your wiring. See [Wiring](wiring.md#the-pins-of-each-board).
    - Delete the keys of the entities you do not want. See [Entities](entities.md#entity-keys).
    - Check the `time:` entry. See [The board's time](#the-boards-time).

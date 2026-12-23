@@ -213,7 +213,8 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | Writable code, read only, link up, firmware code read and known | `Stove::is_sendable`, `Stove::is_write_allowed` (set on `Bus` as the wire's own refusal) |
 | Alarm and stove state read recently enough for a start | `Stove::is_start_state_fresh`, `Stove::is_start_state_read`, `Stove::start_state_max_age_ms` |
 | No start with an alarm | `Stove::is_free_of_alarm` |
-| No start during or just after a motor run; no motor run around a stove start | `Stove::is_free_of_motor_run` |
+| No start during or just after a motor run | `Stove::is_free_of_motor_run` |
+| No motor run around a stove start | `Stove::is_motor_run_start_sendable` |
 | The same start not repeated | `Stove::is_rate_limited`, `Stove::start_rate_limit_ms` |
 | A stop is never refused by a start check | `is_start_command` (a stop is not start-type) and the order in `Stove::send` |
 | A stop drops a "Stove" on whose write frame has not gone out | `Stove::send_register_write`, `ceza-stove.h`; `Bus::drop_unsent_bit_writes`, `Bus::finish_in_flight_request`, `ceza-bus.h` |
@@ -289,7 +290,9 @@ A number whose range comes from the stove:
   board reads no limits at all: every number whose range comes from the stove and the thermostat are not
   available, and no restart comes.
 
-What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits).
+What a stove that gives no usable range does is in [Options, The stove's limits](options.md#the-stoves-limits). A
+kind of stove with no usable `E601` (no room fan) gets no thermostat, since the thermostat needs `E001`, `E600` and
+`E601`.
 
 Then start read-only and compare every reading with the stove's panel. Press "Log stove values" to log every code
 of the table with the value your stove holds.
@@ -385,8 +388,8 @@ make -C tests
 ```
 
 It builds and runs every test program. Then it runs every `check-*.py` script of the folder and their tests
-(`checks-tests.py`). It sends nothing to a stove. The tests of the stove safety check's read of what ESPHome
-loads (`tests/loaded-example-tests.py`) need PyYAML, so only `make -C tests examples` runs them.
+(`checks-tests.py`). It sends nothing to a stove. The tests of the examples' safety check that need PyYAML run
+only in `make -C tests examples`: see [The examples' safety check](#the-examples-safety-check).
 
 - One test program runs one test by its name. It lists its tests with `--list`, such as
   `tests/build/ceza-stove-tests --list`.
@@ -406,7 +409,7 @@ loads (`tests/loaded-example-tests.py`) need PyYAML, so only `make -C tests exam
   publishes those too. A value that an earlier commit holds stays in the history after a later commit removes it:
   change the value before you publish (a key, a password), or publish a history that never held it.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
-  menu's password and the brand and model names the stove holds were replaced.
+  menu's password and the brand and model names the stove holds are replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
   board's loop periods and the wire's speed. None runs ESPHome's own scheduler.
 

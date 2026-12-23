@@ -95,10 +95,6 @@ boot ──▶ read the limits from the stove (up to 10 s, before Wi-Fi starts)
 - The board also checks each command against the limits the stove gives at that moment. The board refuses a value
   outside them. The result is "not sent: outside the stove's limits".
 
-A device file from v0.1.0 that still has `highest_power_level`, `room_fan_automatic_level`,
-`target_temperature_min`, `target_temperature_max`, `steps_min`, `steps_max` or `service_interval_max_hours` is
-refused. Delete those lines.
-
 No key picks the kind of stove or the controller family, and no key names a register table. The firmware has one
 table, and reads the rest from the stove.
 

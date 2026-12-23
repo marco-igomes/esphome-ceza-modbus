@@ -28,7 +28,8 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    The examples name the latest release, the newest heading of `CHANGELOG.md`; `tests/check-release-lines.py`
    fails when a line of `README.md`, `docs/` or `examples/` names another. This writes copies that build the code
    of your clone instead, in `tests/build/examples/`, with a copy of your `secrets.yaml` (`make -C tests clean`
-   removes them), runs `esphome config` on each, and runs `tests/check-stove-safety.py` on what ESPHome loaded.
+   removes them), runs `esphome config` on each, runs `tests/check-stove-safety.py` on what ESPHome loaded, and
+   runs the tests of that read, `tests/loaded-example-tests.py`.
    To build one copy, run `esphome compile tests/build/examples/esp32-devkit.yaml`.
 
    - The check parses that output with PyYAML, which comes with ESPHome: when `python3` is not the Python that has

@@ -4,12 +4,11 @@
 
 - The board reads the ranges, the thermostat's presets and its fan modes from the stove itself, at boot, before
   Wi-Fi starts. It waits up to 10 s, and saves nothing. The thermostat and each number whose range comes from the
-  stove are not available at a boot where the stove gives no usable range for them; once the stove gives its
-  limits, the board restarts once, when it is idle. It does not after a restart by software, and the first boot
-  after an upgrade over the air is one: if the stove answered late then, restart the board once by hand. A
-  command of those entities goes only while the stove gives the range of the boot: else it ends "not sent: the
-  stove's limits changed, restart the board" or "not sent: the stove's limits are not read yet". See
-  [Options](docs/options.md#the-stoves-limits).
+  stove are not available at a boot where the stove gives no usable range for them. After an upgrade over the air,
+  if the stove answered late at the first boot, restart the board once by hand. A command of those entities goes
+  only while the stove gives the range of the boot: else it ends "not sent: the stove's limits changed, restart the
+  board" or "not sent: the stove's limits are not read yet". See [Options](docs/options.md#the-stoves-limits) for
+  when the board restarts by itself.
 - New entities: the binary sensor `limits_from_stove` and the text sensor `stove_limits`.
 - The thermostat has one more preset and one more fan mode, `other level`. It shows them while the stove holds a
   level the other presets or fan modes do not list. Picking it sends nothing.

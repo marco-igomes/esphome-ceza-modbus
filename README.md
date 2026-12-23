@@ -95,8 +95,9 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 (a) to (e) with the stove cold. The
    others start or stop the stove, need it burning, wait for an alarm, change the presets or the service count, cut
    the Wi-Fi, or need a clone of this repository or a restart button: they are for maintainers. The tests use six
-   entities the device file below does not have: add the keys `stove_parameters_code`, `stove_alarm`,
-   `pellet_recipe`, `clear_alarm`, `pellet_loading` and `burner_cleaning`, or start from an example file.
+   entities the device file below does not have: add the keys `stove_parameters_code` (`text_sensor:`),
+   `stove_alarm` (`binary_sensor:`), `pellet_recipe` (`number:`), `clear_alarm` (`button:`), `pellet_loading` and
+   `burner_cleaning` (`switch:`), or start from an example file. See [Entities](docs/entities.md#entity-keys).
 
 This device file has only what steps 1 to 4 use: "Stove connected", the four values to compare with the panel,
 the firmware code, the command result, the stove's limits and "Log stove values". It only reads: with `read_only`
