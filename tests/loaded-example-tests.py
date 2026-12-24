@@ -46,10 +46,6 @@ LOADED_LOCAL_SOURCE = ("external_components:\n  - source:\n      path: ../compon
                        "    components:\n      - ceza_modbus\n    refresh: 1d\n")
 LOADED_COMPONENTS = "    components:\n      - ceza_modbus\n"
 LOADED_WIFI_NETWORKS = "wifi:\n  networks:\n    - ssid: !secret 'wifi_ssid'\n      password: !secret 'wifi_password'\n"
-LOADED_SWITCH = "switch:\n  - platform: template\n    name: X\n"
-# A button's press up to its lambda, as `esphome config` prints it
-LOADED_BUTTON = ("button:\n  - platform: template\n    name: X\n    on_press:\n      - then:\n"
-                 "          - lambda: !lambda ")
 # The scripts of the Atom Lite example, as `esphome config` prints them
 LOADED_ATOM_LITE_SCRIPT = """script:
   - id: device_script_show_status
@@ -103,15 +99,21 @@ LOADED_ATOM_LITE_SCRIPT = """script:
 """
 
 
+def loaded_boot_step(step: str) -> str:
+    """LOADED_API_AND_OTA and a `step` that runs at boot, as `esphome config` prints it."""
+    return (LOADED_API_AND_OTA
+            + f"esphome:\n  name: x\n  on_boot:\n    - then:\n        - {step}\n      priority: 600.0\n")
+
+
 def loaded_lambda(code: str) -> str:
-    """LOADED_API_AND_OTA and a button whose press runs `code`, printed as a `|-` block."""
-    return LOADED_API_AND_OTA + LOADED_BUTTON + "|-\n" + "".join(f"              {line}\n" for line in code.split("\n"))
+    """The same with a lambda that runs `code`, printed as a `|-` block."""
+    return loaded_boot_step(f"lambda: !lambda |-\n            {code}")
 
 
 def quoted_lambda(code: str) -> str:
-    """The same button with `code` printed on one line in double quotes, as ESPHome prints a lambda that holds a tab
-    or a space before a line break; `code` is the text between the quotes."""
-    return LOADED_API_AND_OTA + LOADED_BUTTON + f'"{code}"\n'
+    """The same with `code` printed on one line in double quotes, as ESPHome prints a lambda that holds a tab or a
+    space before a line break; `code` is the text between the quotes."""
+    return loaded_boot_step(f'lambda: !lambda "{code}"')
 
 
 # Outputs of `esphome config` planted for the stove safety check: each breaks one rule once
@@ -132,51 +134,38 @@ PLANTED_LOADED_BREAKS = {
     "ota_item_without_a_platform": LOADED_API + "ota:\n  - port: 3232\n",
     "ota_http_request_as_a_mapping": LOADED_API + "ota:\n  platform: http_request\n",
     "ota_platform_with_a_tag": LOADED_API + "ota:\n  - platform: !literal 'esphome'\n    encryption:\n",
-    "switch_restored": LOADED_API_AND_OTA + LOADED_SWITCH + "    restore_mode: ALWAYS_ON\n",
-    "switch_without_restore_mode": LOADED_API_AND_OTA + LOADED_SWITCH,
     "switch_as_a_mapping": LOADED_API_AND_OTA + "switch:\n  platform: template\n  name: X\n",
-    "switch_restore_mode_with_a_tag": LOADED_API_AND_OTA + LOADED_SWITCH + "    restore_mode: !literal 'DISABLED'\n",
-    "climate_restored": LOADED_API_AND_OTA + ("climate:\n  - platform: thermostat\n"
-                                              "    restore_mode: RESTORE_DEFAULT_OFF\n"),
-    "motor_run_without_category": LOADED_API_AND_OTA + LOADED_SWITCH + (
-        "    restore_mode: DISABLED\n    turn_on_action:\n      then:\n        - lambda: !lambda |-\n"
-        "            send_on(\"D100\", \"x\");\n"),
-    "motor_run_over_lines": LOADED_API_AND_OTA + LOADED_SWITCH + (
-        "    restore_mode: DISABLED\n    turn_on_action:\n      then:\n        - lambda: !lambda |-\n"
-        "            send_on(\n              codes::BURNER_CLEANING, \"x\");\n"),
-    "plain_start": loaded_lambda('send_on("F000", "x");'),
-    "plain_start_as_a_number": loaded_lambda('send_command("F000", 1.0f, "x");'),
-    "plain_start_over_lines": loaded_lambda('send_on(\n  "F000", "x");'),
-    "plain_start_in_a_quoted_lambda": quoted_lambda('send_on(\\"F000\\", \\"x\\");\\t'),
-    "plain_start_in_a_quoted_lambda_over_lines": quoted_lambda('send_on(\\n\\t\\"F000\\", \\"x\\");'),
-    "plain_start_before_a_space_at_a_line_end": quoted_lambda('send_on(\\"F000\\", \\"x\\"); \\nint y = 0;'),
-    "alarm_command": loaded_lambda('send_command("D012", 0, "x");'),
-    "bus_write": loaded_lambda("bus().write_registers(0x0008, {21}, millis(), nullptr);"),
-    "stove_send": loaded_lambda("stove().send({});"),
-    "write_control": loaded_lambda("stove().allow_unknown_firmware = true;"),
-    "write_control_in_a_define": loaded_lambda("int y = 0;\n#define W bus().read_only"),
-    "setup_bus_call": loaded_lambda("setup_bus(id(device_uart_stove), false, true);"),
-    "setup_stove_call": loaded_lambda("setup_stove(true, nullptr);"),
-    "setup_stove_call_in_a_list_used_twice": LOADED_API_AND_OTA + (
-        "esphome:\n  name: x\n  on_boot: &actions\n    - lambda: !lambda 'setup_stove(true, nullptr);'\n"
-        "  on_shutdown: *actions\n"),
+    "template_switch_that_restores_nothing": LOADED_API_AND_OTA + ("switch:\n  - platform: template\n    name: X\n"
+                                                                   "    restore_mode: DISABLED\n"),
+    "uart_button": LOADED_API_AND_OTA + ("button:\n  - platform: uart\n    uart_id: device_uart_stove\n    data:\n"
+                                         "      - 1\n      - 6\n"),
+    "sensor_without_an_item": LOADED_API_AND_OTA + "sensor: []\n",
+    "platform_under_uart": LOADED_API_AND_OTA + "uart:\n  - id: device_uart_stove\n    platform: other\n",
+    "platform_under_a_mapping": LOADED_API_AND_OTA + "logger:\n  level: INFO\n  platform: other\n",
     "switch_turn_on_at_connect": LOADED_API_AND_OTA + ("wifi:\n  on_connect:\n    then:\n      - switch.turn_on:\n"
                                                        "          id: x\n"),
-    "id_on_a_key_under_the_item": LOADED_API_AND_OTA + ("switch:\n  - platform: ceza_modbus\n    stove:\n"
-                                                        "      id: device_switch_stove\n      name: Stove\n"),
-    "id_on_the_item": LOADED_API_AND_OTA + ("climate:\n  - platform: ceza_modbus\n    id: device_climate_stove\n"
-                                            "    name: Stove\n"),
-    "helper_in_a_block_lambda": loaded_lambda('ceza_modbus::send_start("x");'),
-    "helper_in_a_quoted_lambda": quoted_lambda('ceza_modbus::send_start(\\"x\\");\\t'),
-    "application_object": loaded_lambda("for (auto *one : App.get_switches()) one->turn_on();"),
-    "uart_write": loaded_lambda("id(device_uart_stove).write_array({1, 6});"),
+    "homeassistant_action_at_boot": loaded_boot_step("homeassistant.action:\n            action: switch.turn_on"),
+    "logger_log_at_boot": loaded_boot_step("logger.log:\n            format: x"),
+    "top_level_key_with_a_dot": LOADED_API_AND_OTA + "switch.turn_on: x\n",
+    "key_with_another_character": LOADED_API_AND_OTA + "logger:\n  logs:\n    switch.gpio-fast: WARN\n",
+    "lambda_by_a_made_up_variable": loaded_lambda("ceza_modbus_stoveswitch_id->turn_on();"),
+    "lambda_uart_write_bytes": loaded_lambda('uart_write_bytes(UART_NUM_1, "\\x01", 1);'),
+    "lambda_set_read_only": loaded_lambda("id(device_ceza_modbus).set_read_only(false);"),
+    "listed_lambda_with_a_sign_changed": quoted_lambda("return !ceza_modbus::is_connected();"),
+    "lambda_tag_on_a_delay": loaded_boot_step("delay: !lambda |-\n            return 1000;"),
+    "script_parameter": LOADED_API_AND_OTA + ("script:\n  - id: device_script_x\n    parameters:\n      wait_ms: int\n"
+                                              "    then:\n      - delay: 1s\n    mode: single\n"),
     "web_server": LOADED_API_AND_OTA + "web_server:\n  port: 80\n",
     "includes": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes:\n    - extra.h\n",
     "includes_c": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes_c:\n    - extra.c\n",
     "libraries": LOADED_API_AND_OTA + "esphome:\n  name: x\n  libraries:\n    - someone/somelib\n",
-    **{f"platformio_options_{key}": (LOADED_API_AND_OTA
-                                     + f"esphome:\n  platformio_options:\n    {key}:\n      - someone/something\n")
-       for key in STOVE_SAFETY.PLATFORMIO_FETCH_KEYS},
+    "platformio_options_lib_deps": (LOADED_API_AND_OTA
+                                    + "esphome:\n  platformio_options:\n    lib_deps:\n      - someone/something\n"),
+    "platformio_options_holding_an_option": (LOADED_API_AND_OTA
+                                             + "esphome:\n  platformio_options:\n    upload_speed: 115200\n"),
+    "build_flags": LOADED_API_AND_OTA + "esphome:\n  name: x\n  build_flags:\n    - -DX=1\n",
+    "environment_variables": (LOADED_API_AND_OTA + "esphome:\n  name: x\n  environment_variables:\n"
+                              "    PLATFORMIO_BUILD_FLAGS: -DX=1\n"),
     "framework_components": LOADED_API_AND_OTA + "esp32:\n  framework:\n    components:\n      - someone/somecomp\n",
     "framework_source": LOADED_FRAMEWORK + "    source: https://example.com/x.zip\n",
     "framework_source_with_a_release_path": (
@@ -240,38 +229,39 @@ PLANTED_LOADED_MESSAGES = {
     "second_external_source": "17: under external_components:, only this repository's release",
     "external_source_twice": "17: under external_components:, only this repository's release",
     "external_source_without_a_type": "12: under external_components:, only this repository's release",
-    "plain_start_over_lines": "16: F000 = 1 sent other than through send_start",
-    "plain_start_in_a_quoted_lambda_over_lines": "15: F000 = 1 sent other than through send_start",
-    "write_control_in_a_define": "17: names a check of the board; only setup_bus and setup_stove may",
     "web_server": "10: web_server is not a key an example may hold",
     "ota_as_a_text": "5: under ota:, only platform: esphome, not web_server",
     "ota_item_without_a_platform": "6: under ota:, only platform: esphome, not none",
     "ota_platform_with_a_tag": "6: under ota:, only platform: esphome, not esphome",
-    "switch_as_a_mapping": "11: a switch without restore_mode: DISABLED",
-    "switch_turn_on_at_connect": "13: switch.turn_on is not a key an example may hold: an example sends no stove "
-                                 "command",
-    "id_on_a_key_under_the_item": "13: an id on a switch: an example names no entity that sends to the stove",
-    "helper_in_a_block_lambda": "16: names ceza_modbus:: other than is_connected(): an example sends no stove command",
-    "application_object": "16: names ESPHome's App object: an example sends no stove command",
-    "uart_write": "16: a write to the stove past its checks; only the send_ helpers may",
+    "switch_as_a_mapping": "11: under switch:, only platform: ceza_modbus, not template",
+    "sensor_without_an_item": "10: sensor: without platform: ceza_modbus",
+    "platform_under_uart": "12: under uart:, an example holds no platform",
+    "switch_turn_on_at_connect": "13: switch.turn_on is not a key an example may hold",
+    "lambda_uart_write_bytes": "14: not a lambda an example may hold: its text is not in EXAMPLE_LAMBDAS",
+    "script_parameter": "12: script: parameters: an example's script takes no parameter",
+    "platformio_options_lib_deps": "11: esphome: platformio_options: an example sets no PlatformIO option",
+    "build_flags": "12: esphome: build_flags: an example sets no compiler flag",
+    "environment_variables": "12: esphome: environment_variables: an example sets no variable of the build",
 }
 # The planted breaks the read of the example as written reads too: both reads give the same problem
 PLANTED_ON_BOTH_READS = (
     "api_actions", "api_services", "api_actions_under_a_list", "api_without_a_key", "api_with_an_empty_key",
     "ota_web_server", "ota_esphome_without_encryption", "ota_as_a_text", "ota_without_an_item", "ota_item_as_a_text",
-    "ota_item_without_a_platform", "ota_http_request_as_a_mapping", "switch_restored", "switch_without_restore_mode",
-    "climate_restored", "motor_run_without_category", "plain_start", "plain_start_as_a_number", "alarm_command",
-    "bus_write", "stove_send", "write_control", "setup_bus_call", "setup_stove_call", "web_server", "includes",
-    "includes_c", "libraries", *(f"platformio_options_{key}" for key in STOVE_SAFETY.PLATFORMIO_FETCH_KEYS),
-    "framework_components", "framework_source", "framework_platform_version", "secret_on_a_lambda",
-    "secret_on_the_access_point", "secret_as_a_key", "secret_on_a_name", "switch_turn_on_at_connect",
-    "id_on_a_key_under_the_item", "id_on_the_item", "helper_in_a_block_lambda", "helper_in_a_quoted_lambda",
-    "application_object", "uart_write",
+    "ota_item_without_a_platform", "ota_http_request_as_a_mapping", "template_switch_that_restores_nothing",
+    "uart_button", "sensor_without_an_item", "platform_under_uart", "platform_under_a_mapping",
+    "switch_turn_on_at_connect", "homeassistant_action_at_boot", "logger_log_at_boot", "top_level_key_with_a_dot",
+    "key_with_another_character", "lambda_by_a_made_up_variable", "lambda_uart_write_bytes",
+    "lambda_set_read_only", "listed_lambda_with_a_sign_changed", "lambda_tag_on_a_delay", "script_parameter",
+    "web_server", "includes", "includes_c", "libraries", "platformio_options_lib_deps",
+    "platformio_options_holding_an_option", "build_flags", "environment_variables", "framework_components",
+    "framework_source", "framework_platform_version", "secret_on_the_access_point", "secret_as_a_key",
+    "secret_on_a_name",
 )
 # Outputs of `esphome config` the check must pass: forms near a rule that break none
 PLANTED_LOADED_PASSES = {
     "defaults": LOADED_API_AND_OTA + "esphome:\n  name: x\n  platformio_options: {}\n  includes: []\n"
-                "  includes_c: []\n  libraries: []\nesp32:\n  framework:\n    type: esp-idf\n    components: []\n",
+                "  includes_c: []\n  libraries: []\n  build_flags: []\n  environment_variables: {}\n"
+                "esp32:\n  framework:\n    type: esp-idf\n    components: []\n",
     "local_source": LOADED_API_AND_OTA + LOADED_LOCAL_SOURCE,
     "wifi_networks": LOADED_API_AND_OTA + LOADED_WIFI_NETWORKS,
     "framework_addresses_esphome_sets": (LOADED_FRAMEWORK + f"    platform_version: {ESPHOME_PLATFORM_ADDRESS}\n"
@@ -293,21 +283,20 @@ PLANTED_LOADED_PASSES = {
     "fetch_key_holding_null": LOADED_API_AND_OTA + "esphome:\n  name: x\n  libraries: null\n",
     "no_external_components": LOADED_API_AND_OTA + "logger:\n  level: INFO\n",
     "external_components_holding_nothing": LOADED_API_AND_OTA + "external_components: []\n",
-    "secret_text_in_a_lambda": loaded_lambda("// neither !secret nor !include x is YAML here"),
+    "tag_words_in_a_block_text": (LOADED_API_AND_OTA + "esphome:\n  name: x\n  comment: |-\n"
+                                  "    // neither !secret nor !include x is YAML here\n"),
     "secret_words_in_a_string": LOADED_API_AND_OTA + "esphome:\n  name: x\n  comment: see !secret wifi_ssid\n",
     "component_entities_without_restore_mode": LOADED_API_AND_OTA + (
         "switch:\n  - platform: ceza_modbus\n    stove:\n      name: Stove\n"
         "climate:\n  - platform: ceza_modbus\n    name: ''\n"),
-    "motor_run_with_category": LOADED_API_AND_OTA + LOADED_SWITCH + (
-        "    restore_mode: DISABLED\n    entity_category: config\n    turn_on_action:\n      then:\n"
-        "        - lambda: !lambda |-\n            send_on(\"D100\", \"x\");\n"),
-    "stop_and_clear_alarm_helpers": loaded_lambda('send_command("F000", 0, "x");\nsend_clear_alarm("x");'),
+    "listed_lambda_in_a_clip_block": loaded_boot_step(
+        "lambda: !lambda |\n            return ceza_modbus::is_connected();"),
     "ota_esphome_as_a_mapping": LOADED_API + "ota:\n  platform: esphome\n  encryption:\n",
     "no_ota": LOADED_API,
-    "alias_of_a_list": LOADED_API_AND_OTA + ("esphome:\n  name: x\n  on_boot: &actions\n    - logger.log: x\n"
+    "alias_of_a_list": LOADED_API_AND_OTA + ("esphome:\n  name: x\n  on_boot: &actions\n    - delay: 1s\n"
                                              "  on_shutdown: *actions\n"),
     "literal_tag_on_each_kind": LOADED_API_AND_OTA + (
-        "esphome:\n  name: x\n  comment: !literal 'x ${name}'\n  on_boot: !literal\n    - logger.log: x\n"
+        "esphome:\n  name: x\n  comment: !literal 'x ${name}'\n  on_boot: !literal\n    - delay: 1s\n"
         "  project: !literal\n    name: a.b\n    version: '1'\n"),
     "each_kind_of_value": LOADED_API_AND_OTA + (
         "substitutions:\n  built: 2026-12-23\nlogger:\n  level: INFO\n  baud_rate: 115200\n"
@@ -315,8 +304,6 @@ PLANTED_LOADED_PASSES = {
     "hidden_value": LOADED_API_AND_OTA + LOADED_WIFI_NETWORKS + "  ap:\n    ssid: \\033[8mfallback\\033[28m\n",
     "two_keys_an_int_and_its_text": LOADED_API_AND_OTA + "logger:\n  logs:\n    1: INFO\n    '1': ERROR\n",
     "atom_lite_script": LOADED_API_AND_OTA + LOADED_ATOM_LITE_SCRIPT,
-    "key_with_another_character": LOADED_API_AND_OTA + "logger:\n  logs:\n    switch.gpio-fast: WARN\n",
-    "application_as_part_of_a_word": LOADED_API_AND_OTA + "esphome:\n  name: x\n  comment: Apple Application app\n",
 }
 # Texts `esphome config` does not print, and the line the check stops at
 PLANTED_LOADED_STOPS = {
@@ -365,6 +352,11 @@ class LoadedExampleTest(unittest.TestCase):
                 planted = PLANTED_LOADED_BREAKS[name]
                 self.assertEqual(STOVE_SAFETY.loaded_example_problems(OUTPUT, planted),
                                  STOVE_SAFETY.example_problems(OUTPUT, planted))
+
+    def test_a_secret_on_a_lambda_also_breaks_the_lambda_rule_as_written(self):
+        self.assertEqual(STOVE_SAFETY.example_problems(OUTPUT, PLANTED_LOADED_BREAKS["secret_on_a_lambda"]),
+                         [f"{OUTPUT}:14: not a lambda an example may hold: its text is not in EXAMPLE_LAMBDAS",
+                          f"{OUTPUT}:{PLANTED_LOADED_MESSAGES['secret_on_a_lambda']}"])
 
     def test_names_the_output_of_esphome_config_that_breaks_a_rule(self):
         with tempfile.TemporaryDirectory() as temporary:

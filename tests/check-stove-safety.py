@@ -7,26 +7,18 @@ keys and flow forms applied. This read parses the output with PyYAML, which come
 reads a whole value.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
-  - a switch or climate of another platform than ceza_modbus without `restore_mode: DISABLED` or
-    `restore_mode: NO_RESTORE`: a reboot of the board would send a command
-  - a lambda that starts the stove (F000 = 1) other than through send_start, or sends D012 other than through
-    send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
-  - a lambda that calls a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
-    write_chrono_program) or of a UART (write_array, write_byte, write_str), or stove().send: each skips every
-    check of the stove
-  - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit
-    of the bus or the stove, or a hook of its log, or calls setup_bus or setup_stove: each would undo a check
-  - a switch of another platform than ceza_modbus that sends D100 or D104 without `entity_category: config`
   - a top-level key not in EXAMPLE_KEYS, `actions:` (or the older `services:`) under `api:`, or an `ota:` item
     that does not read as `platform: esphome`: a way in that sends commands or installs firmware
-  - a stove command, wherever it sits (a trigger, a script, a template entity): a key of an action or a condition
-    of a switch, button, number, select, climate or uart; an `id:` on a switch, button, number, select or climate;
-    a text that names ceza_modbus:: other than is_connected(), or ESPHome's App object. The check reads no list of
-    triggers
+  - under a key of EXAMPLE_PLATFORMS, an item that does not read as the key's one platform, or no item; a
+    `platform:` under any other top-level key
+  - a key with a dot, below the top-level keys, that is not in EXAMPLE_ACTION_KEYS: ESPHome names each action and
+    condition of a component so. A log tag with a dot fails too
+  - a lambda whose whole text is not in EXAMPLE_LAMBDAS: the check does not read what a lambda does
+  - a script with `parameters:`: ESPHome compiles the value given to one as C++
   - no `api: encryption: key:`, or an `ota:` item of platform esphome without `encryption:`
-  - `esphome: includes:` or `includes_c:`, `esphome: libraries:`, `lib_deps`, `extra_scripts`, `platform` or
-    `platform_packages` under `esphome: platformio_options:`, or `esp32: framework: components:`: code from
-    outside this repository
+  - `esphome: includes:` or `includes_c:`, `libraries:`, `platformio_options:`, `build_flags:` or
+    `environment_variables:`, or `esp32: framework: components:`: code from outside this repository, or a change
+    to how the code is built
   - `!secret` other than on the Wi-Fi ssid and password and the API key: a part kept in a file the check does not
     read
   - `source:` or `platform_version:` under `esp32: framework:` that is not the address ESPHome itself sets: a
@@ -39,8 +31,14 @@ In the examples as ESPHome loads them only:
   - under `external_components:` anything but the one local source `make examples` writes, with
     `components: [ceza_modbus]`
   - an output that is not YAML as `esphome config` prints it: the check stops
-In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*):
-  - the same rules for the start, the alarm, the writes and the members, outside `//` comments
+In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity type>/stove-*), outside `//` comments:
+  - a start of the stove (F000 = 1) other than through send_start, or D012 sent other than through
+    send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
+  - a call of a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
+    write_chrono_program) or of a UART (write_array, write_byte, write_str), or of stove().send: each skips every
+    check of the stove
+  - the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit of the bus or the
+    stove, or a hook of its log, by name: each would undo a check
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
   - a restore of a state at boot (get_initial_state, restore_state_, make_entity_preference, ESPPreferenceObject)
   - the switch class without its stove start through send_start
@@ -55,10 +53,9 @@ In the component's Python tables, read as text:
   - climate/__init__.py that names a restore
   - the F001 select with its options in another order than manual, automatic: its index 1 sends F001 = 1
   - F000 in a command row other than the stove switch, or D012 in any command row
-  - an entity folder of the component in neither COMMAND_DOMAINS nor READ_DOMAINS
 
-The rules on lambdas and on the component's code find a call by its text. A call written another way (a space before
-`(`, a macro, a variable that holds the code) is not checked.
+The rules on the component's code find a call by its text. A call written another way (a space before `(`, a macro,
+a variable that holds the code) is not checked.
 """
 
 # Keeps the type hints as text: `str | None` runs on Python 3.9, and a `yaml.Node` hint loads with no PyYAML
@@ -90,11 +87,6 @@ SECRETS_FILES = frozenset({"secrets.yaml", "secrets.example.yaml"})
 COMPONENT = Path("components") / "ceza_modbus"
 COMPONENT_NAME = "ceza_modbus"
 
-TOP_LEVEL_KEY = re.compile(r"^(\w[\w ]*):")
-# Any list item of a top-level key starts an entity, whichever key comes first
-ENTITY_START = re.compile(r"^  - ")
-RESTORE_MODE = re.compile(r"^    restore_mode: (\w+)")
-PLATFORM = re.compile(r"^  (?:- |  )platform: (\w+)")
 # F000 as text or as its name in codes::
 STOVE_POWER = r"(?:\"F000\"|(?:\w+::)*codes::STOVE_POWER\b)"
 # A start sent as a plain on/off or number command, such as send_on("F000", ...) or send_command("F000", 1, ...)
@@ -115,15 +107,13 @@ BOARD_CHECK_MEMBERS = (
     "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result", "on_exchange", "on_clock_result",
     "on_stove_clock_read",
 )
-# One of those members, named in a lambda or in the component's code
+# One of those members, named in the component's code
 WRITE_CONTROL = re.compile(rf"(?:\.|->)(?:{'|'.join(BOARD_CHECK_MEMBERS)})\b")
 SETUP_CALL = re.compile(r"\b(setup_bus|setup_stove)\s*\(")
 # The one file that may call each setup function, once
 SETUP_FILE = COMPONENT / "ceza-modbus.cpp"
-# The two motor-run codes, as text or as their names in codes::
+# The two motor-run codes
 MOTOR_RUN_CODES = ("D100", "D104")
-MOTOR_RUN_CODE = re.compile(r"send_\w+\(\s*(?:\"D10[04]\"|(?:\w+::)*codes::(?:PELLET_LOADING|BURNER_CLEANING)\b)")
-ENTITY_CATEGORY = re.compile(r"^    entity_category: (\w+)")
 # The only top-level keys an example may hold: any other may be a way in with no API key
 EXAMPLE_KEYS = frozenset({
     "substitutions", "esphome", "external_components", "esp32", "logger", "api", "ota", "wifi", "time", "uart",
@@ -133,27 +123,42 @@ EXAMPLE_KEYS = frozenset({
 # A line's key up to its colon, or the whole line when it holds none
 EXAMPLE_LINE_KEY = re.compile(r"^(.+?)[ \t]*:(?:\s|$)")
 OTA_PLATFORM_NAME = "esphome"
+# The one platform an example may hold under each top-level key that lists platforms. Before adding one, check that it
+# takes no UART and no entity id, and restores no state at boot
+EXAMPLE_PLATFORMS = {
+    "sensor": COMPONENT_NAME, "binary_sensor": COMPONENT_NAME, "text_sensor": COMPONENT_NAME,
+    "switch": COMPONENT_NAME, "number": COMPONENT_NAME, "select": COMPONENT_NAME, "button": COMPONENT_NAME,
+    "climate": COMPONENT_NAME, "light": "esp32_rmt_led_strip", "time": "sntp", "ota": OTA_PLATFORM_NAME,
+}
+# The keys with a dot an example may hold: ESPHome names each action and condition of a component so. Before adding
+# one, check that it cannot act on a stove entity, and takes no value ESPHome compiles as C++
+EXAMPLE_ACTION_KEYS = frozenset({
+    "script.execute", "script.wait", "script.stop", "script.is_running", "light.turn_on", "light.turn_off",
+    "wifi.connected",
+})
+# The lambdas an example may hold, each as its whole text. Before adding one, read it whole: the check does not
+EXAMPLE_LAMBDAS = frozenset({
+    "return ceza_modbus::is_connected();",
+    """\
+const bool is_wifi_connected = wifi::global_wifi_component->is_connected();
+const bool is_showing_wifi_connected = id(device_script_show_wifi_connected).is_running();
+const bool is_stove_connected = ceza_modbus::is_connected();
+if (!is_wifi_connected) {
+  id(device_status_led).turn_on().set_effect("Blink blue").perform();
+} else if (!is_showing_wifi_connected) {
+  if (!is_stove_connected) {
+    id(device_status_led).turn_on().set_effect("Blink yellow").perform();
+  } else {
+    id(device_status_led).turn_on().set_effect("none").perform();
+    id(device_script_show_when_connected).execute();
+  }
+}""",
+})
+NOT_AN_EXAMPLE_KEY = "is not a key an example may hold"
+NOT_AN_EXAMPLE_LAMBDA = "not a lambda an example may hold: its text is not in EXAMPLE_LAMBDAS"
+NO_SCRIPT_PARAMETER = "script: parameters: an example's script takes no parameter"
 # The keys under `api:` that let a client send commands
 API_ACTION_KEYS = ("actions", "services")
-# The entity domains of the component whose entities send to the stove
-COMMAND_DOMAINS = ("switch", "button", "number", "select", "climate")
-# The entity domains of the component whose entities only read
-READ_DOMAINS = ("sensor", "binary_sensor", "text_sensor")
-# A key of an action or a condition of those entities or of the stove's wire, such as switch.turn_on or uart.write
-COMMAND_KEY = re.compile(rf"(?:{'|'.join((*COMMAND_DOMAINS, 'uart'))})\.[\w.]+")
-# The same key in a line as written: plain, quoted or inside a flow form
-WRITTEN_COMMAND_KEY = re.compile(rf"(?<![\w./-])({COMMAND_KEY.pattern})[\"']?[ \t]*:(?:\s|$)")
-# The one name of the component's namespace a lambda of an example may hold
-EXAMPLE_HELPER = "is_connected"
-# The component's namespace in a text, followed by another name or opened whole
-COMPONENT_NAMESPACE = re.compile(rf"\b{COMPONENT_NAME}\s*(?:;|::\s*(?!{EXAMPLE_HELPER}\b))")
-NO_STOVE_COMMAND = "an example sends no stove command"
-NOT_A_COMMAND_KEY = f"is not a key an example may hold: {NO_STOVE_COMMAND}"
-NAMESPACE_NAMED = f"names {COMPONENT_NAME}:: other than {EXAMPLE_HELPER}(): {NO_STOVE_COMMAND}"
-ID_ON_AN_ENTITY = "an example names no entity that sends to the stove"
-# ESPHome's object that holds every entity of the board, named in a text
-APPLICATION_OBJECT = re.compile(r"\bApp\b")
-APPLICATION_NAMED = f"names ESPHome's App object: {NO_STOVE_COMMAND}"
 
 # A key, the spaces before its colon, and its value; a key starts with none of the signs of a flow, tag or alias
 BLOCK_KEY = re.compile(r"^(?P<key>\"[^\"]*\"|'[^']*'|<<|[^\s\"'{\[!&*#|>][^:#]*?)(?P<space>[ \t]*):"
@@ -166,6 +171,12 @@ BLOCK_SCALAR = re.compile(r"^(?:!\S+[ \t]+)?[|>][-+0-9]*$")
 EMPTY_VALUES = frozenset({"", "[]", "{}", "''", '""', "null", "~"})
 # The mark of a list item in a key path
 ITEM = "-"
+# A key inside a flow form as written, plain or quoted
+WRITTEN_FLOW_KEY = re.compile(r"[{,\[][ \t]*[\"']?([^\s\"'{}\[\],:]+)[\"']?[ \t]*:")
+LAMBDA_KEY = "lambda"
+LAMBDA_TAG = "!lambda"
+# The key `lambda` or the tag !lambda, anywhere in a line as written
+WRITTEN_LAMBDA = re.compile(r"(?<![\w!.-])(?:!lambda\b|[\"']?lambda[\"']?[ \t]*:)")
 
 # The tags that bring a part from another file or the environment
 FILE_TAG = re.compile(r"(?<![\w!])!(include_dir_merge_named|include_dir_merge_list|include_dir_named|include_dir_list"
@@ -180,15 +191,15 @@ INCLUDE_KEYS = ("includes", "includes_c")
 
 EXTERNAL_COMPONENTS_LINE = re.compile(r"^external_components:[ \t]*(?:#.*)?$")
 RELEASE_COMPONENTS_LINE = "    components: [ceza_modbus]"
-# The keys of esphome: platformio_options: that fetch a library, a script, a platform or a package
-PLATFORMIO_FETCH_KEYS = ("lib_deps", "extra_scripts", "platform", "platform_packages")
-# Each key path that builds code from outside this repository into the board, with its problem
+# Each key path that builds code from outside this repository into the board, or changes how the code is built, with
+# its problem
 FETCH_RULES = (
     *((("esphome", key), f"{key}: is not allowed in an example") for key in INCLUDE_KEYS),
     (("esphome", "libraries"), "esphome: libraries: an example fetches no library"),
-    *((("esphome", "platformio_options", key),
-       f"esphome: platformio_options: {key}: an example fetches nothing through PlatformIO")
-      for key in PLATFORMIO_FETCH_KEYS),
+    (("esphome", "platformio_options"), "esphome: platformio_options: an example sets no PlatformIO option"),
+    (("esphome", "build_flags"), "esphome: build_flags: an example sets no compiler flag"),
+    (("esphome", "environment_variables"),
+     "esphome: environment_variables: an example sets no variable of the build"),
     (("esp32", "framework", "components"), "esp32: framework: components: an example fetches no ESP-IDF part"),
 )
 # The keys of esp32: framework: that fetch the framework or the PlatformIO platform, each with its problem
@@ -225,15 +236,10 @@ LOADED_KEY_TAGS = frozenset({STRING_TAG, NULL_TAG, YAML_TAG + "int", YAML_TAG + 
                              YAML_TAG + "timestamp", LOADED_SECRET_TAG})
 # The tags it prints on a value, by PyYAML's name of the kind of node
 LOADED_TAGS = {
-    "scalar": LOADED_KEY_TAGS | {"!lambda", LITERAL_TAG},
+    "scalar": LOADED_KEY_TAGS | {LAMBDA_TAG, LITERAL_TAG},
     "sequence": frozenset({YAML_TAG + "seq", LITERAL_TAG}),
     "mapping": frozenset({YAML_TAG + "map", LITERAL_TAG}),
 }
-# PyYAML's style of a text printed as a `|` block: one line of the output per line of the text
-BLOCK_STYLE = "|"
-
-# The restore mode each entity domain of another platform must have
-RESTORE_MODES = {"switch": "DISABLED", "climate": "NO_RESTORE"}
 
 # The component's C++ files the rules read: the hub and the entity classes, one folder per entity type
 CODE_FILES = ("ceza-modbus.*", "*/stove-*")
@@ -288,6 +294,8 @@ class Entry:
     is_item: bool
     # The line after its indent and its `- `, without a comment at its end
     content: str
+    # The column the content starts at
+    column: int
 
 
 def unquoted(text: str) -> str:
@@ -328,12 +336,12 @@ def block_entries(text: str) -> list[Entry]:
         parents = tuple(part for _, part, _ in open_parts)
         found = BLOCK_KEY.match(content)
         if found is None:
-            entries.append(Entry(number, parents, None, False, content, is_item, content))
+            entries.append(Entry(number, parents, None, False, content, is_item, content, column))
         else:
             raw_key = found["key"].strip()
             value = (found["value"] or "").strip()
             is_plain = PLAIN_KEY.fullmatch(raw_key) is not None and not found["space"]
-            entries.append(Entry(number, parents, unquoted(raw_key), is_plain, value, is_item, content))
+            entries.append(Entry(number, parents, unquoted(raw_key), is_plain, value, is_item, content, column))
             open_parts.append((column, unquoted(raw_key), value == ""))
         if BLOCK_SCALAR.match(entries[-1].value):
             scalar_column = column
@@ -354,58 +362,9 @@ def at(entries: list[Entry], *key_path: str) -> Iterator[tuple[int, Entry]]:
     return ((index, entry) for index, entry in enumerate(entries) if (*entry.parents, entry.key) == key_path)
 
 
-def entities(text: str) -> Iterator[tuple[str | None, int, list[str]]]:
-    """Each list item of a top-level key: its domain, the number of its first line, and its lines."""
-    domain, entity_line, lines = None, None, []
-    for number, line in enumerate(text.splitlines(), start=1):
-        top_level = TOP_LEVEL_KEY.match(line)
-        entity_start = ENTITY_START.match(line)
-        if top_level or entity_start:
-            if entity_line is not None:
-                yield domain, entity_line, lines
-            entity_line, lines = None, []
-        if top_level:
-            domain = top_level.group(1)
-        elif entity_start:
-            entity_line = number
-        lines.append(line)
-    if entity_line is not None:
-        yield domain, entity_line, lines
-
-
-def last_value(pattern: re.Pattern, lines: list[str]) -> str | None:
-    """The first group of the last line the pattern matches, or None."""
-    values = [found.group(1) for found in map(pattern.match, lines) if found]
-    return values[-1] if values else None
-
-
-def is_component_entity(lines: list[str]) -> bool:
-    return last_value(PLATFORM, lines) == COMPONENT_NAME
-
-
-def restore_mode_problems(relative: Path, text: str) -> list[str]:
-    """Each entity of another platform, of the domains in RESTORE_MODES, without the restore mode it must have."""
-    return [f"{relative}:{entity_line}: a {domain} without restore_mode: {RESTORE_MODES[domain]}"
-            for domain, entity_line, lines in entities(text)
-            if domain in RESTORE_MODES and not is_component_entity(lines)
-            and last_value(RESTORE_MODE, lines) != RESTORE_MODES[domain]]
-
-
-def motor_run_category_problems(relative: Path, text: str) -> list[str]:
-    """Each switch that sends D100 or D104 without `entity_category: config`."""
-    return [f"{relative}:{entity_line}: a motor-run switch without entity_category: config"
-            for domain, entity_line, lines in entities(text)
-            if domain == "switch" and any(MOTOR_RUN_CODE.search(line) for line in lines)
-            and last_value(ENTITY_CATEGORY, lines) != "config"]
-
-
-def command_problems(relative: Path, text: str, comment: str) -> list[str]:
+def command_problems(relative: Path, text: str) -> list[str]:
     """Each line that sends F000 = 1 or D012 other than through its own helper, writes past the stove's checks, or
-    names a check of the board.
-
-    A line that starts with `comment` counts for every rule but the last: in YAML, `#` inside a `|-` lambda is C++
-    text, such as `#define`.
-    """
+    names a check of the board."""
     problems = []
     for number, line in enumerate(text.splitlines(), start=1):
         if PLAIN_START.search(line):
@@ -414,25 +373,9 @@ def command_problems(relative: Path, text: str, comment: str) -> list[str]:
             problems.append(f"{relative}:{number}: D012 sent other than through send_clear_alarm")
         if BUS_WRITE.search(line) or STOVE_SEND.search(line):
             problems.append(f"{relative}:{number}: a write to the stove past its checks; only the send_ helpers may")
-        if not line.lstrip().startswith(comment) and WRITE_CONTROL.search(line):
+        if WRITE_CONTROL.search(line):
             problems.append(f"{relative}:{number}: names a check of the board; only setup_bus and setup_stove may")
     return problems
-
-
-def stove_command_problems(relative: Path, text: str, entries: list[Entry]) -> list[str]:
-    """Each key of COMMAND_KEY, each `id:` of an entity of COMMAND_DOMAINS, and each line that names the component's
-    namespace other than for EXAMPLE_HELPER, or APPLICATION_OBJECT."""
-    found = [f"{relative}:{entry.number}: {key} {NOT_A_COMMAND_KEY}"
-             for entry in entries for key in WRITTEN_COMMAND_KEY.findall(entry.content)]
-    for entry in entries:
-        key_path = [part for part in entry.parents if part != ITEM]
-        if entry.key == "id" and key_path and key_path[0] in COMMAND_DOMAINS and len(key_path) <= 2:
-            found.append(f"{relative}:{entry.number}: an id on a {key_path[0]}: {ID_ON_AN_ENTITY}")
-    found += [f"{relative}:{number}: {NAMESPACE_NAMED}"
-              for number, line in enumerate(text.splitlines(), start=1) if COMPONENT_NAMESPACE.search(line)]
-    found += [f"{relative}:{number}: {APPLICATION_NAMED}"
-              for number, line in enumerate(text.splitlines(), start=1) if APPLICATION_OBJECT.search(line)]
-    return found
 
 
 def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str]:
@@ -450,12 +393,11 @@ def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str
 def example_problems(relative: Path, text: str) -> list[str]:
     """Every rule for an example as written."""
     entries = block_entries(text)
-    found = restore_mode_problems(relative, text)
-    found += motor_run_category_problems(relative, text)
-    found += command_problems(relative, text, "#")
-    found += setup_call_problems(relative, text, set())
-    found += stove_command_problems(relative, text, entries)
-    found += example_key_problems(relative, text)
+    found = example_key_problems(relative, text)
+    found += platform_problems(relative, entries)
+    found += action_key_problems(relative, entries)
+    found += lambda_problems(relative, text, entries)
+    found += script_parameter_problems(relative, entries)
     found += ota_problems(relative, entries)
     found += api_problems(relative, entries)
     found += fetch_problems(relative, entries)
@@ -469,12 +411,11 @@ def example_problems(relative: Path, text: str) -> list[str]:
 def loaded_example_problems(path: Path, text: str) -> list[str]:
     """Every rule for an example as `esphome config` prints it, each on whole values."""
     root = loaded_document(path, text)
-    found = loaded_restore_mode_problems(path, root)
-    found += loaded_motor_run_category_problems(path, root)
-    found += loaded_command_problems(path, root)
-    found += loaded_setup_call_problems(path, root)
-    found += loaded_stove_command_problems(path, root)
-    found += loaded_key_problems(path, root)
+    found = loaded_key_problems(path, root)
+    found += loaded_platform_problems(path, root)
+    found += loaded_action_key_problems(path, root)
+    found += loaded_lambda_problems(path, root)
+    found += loaded_script_parameter_problems(path, root)
     found += loaded_ota_problems(path, root)
     found += loaded_api_problems(path, root)
     found += loaded_fetch_problems(path, root)
@@ -500,48 +441,122 @@ def example_key_problems(relative: Path, text: str) -> list[str]:
         line_key = EXAMPLE_LINE_KEY.match(line)
         key = line_key.group(1) if line_key else line
         if key not in EXAMPLE_KEYS:
-            found.append(f"{relative}:{number}: {key} is not a key an example may hold")
+            found.append(f"{relative}:{number}: {key} {NOT_AN_EXAMPLE_KEY}")
     return found
 
 
-def ota_items(entries: list[Entry], index: int) -> list[list[Entry]]:
-    """The items of the `ota:` at entries[index], each as its entries; a mapping under it is one item."""
+def platform_items(entries: list[Entry], index: int, key: str) -> list[list[Entry]]:
+    """The own entries of each item of the top-level `key` at entries[index]; a mapping under it is one item."""
     items: list[list[Entry]] = []
     for entry in entries[index + 1:]:
-        if entry.parents[:1] != ("ota",):
+        if entry.parents[:1] != (key,):
             break
-        if entry.parents == ("ota", ITEM) and entry.is_item or not items:
+        if entry.parents == (key, ITEM) and entry.is_item or not items:
             items.append([])
-        items[-1].append(entry)
+        if not items[-1] or entry.parents == items[-1][0].parents:
+            items[-1].append(entry)
     return items
 
 
-def ota_problems(relative: Path, entries: list[Entry]) -> list[str]:
-    """Each `ota:` item that does not read as `platform: esphome`, an esphome item without `encryption:`, and an
-    `ota:` with no item."""
+def platform_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each item of a key of EXAMPLE_PLATFORMS that does not read as the key's platform, such a key with no item, and
+    a `platform` under any other top-level key."""
     found = []
-    for index, ota_entry in at(entries, "ota"):
-        not_esphome = f"under ota:, only platform: {OTA_PLATFORM_NAME}, not"
-        if ota_entry.value not in EMPTY_VALUES:
-            found.append(f"{relative}:{ota_entry.number}: {not_esphome} {ota_entry.value}")
-            continue
-        items = ota_items(entries, index)
-        if not items:
-            found.append(f"{relative}:{ota_entry.number}: ota: without platform: {OTA_PLATFORM_NAME}")
-        for item in items:
-            item_parents = item[0].parents
-            own = [entry for entry in item if entry.parents == item_parents]
-            unread = [entry for entry in own if not entry.is_plain]
-            found += [f"{relative}:{entry.number}: {not_esphome} {entry.content}" for entry in unread]
-            if unread:
+    for key, name in EXAMPLE_PLATFORMS.items():
+        only_platform = f"under {key}:, only platform: {name}, not"
+        for index, key_entry in at(entries, key):
+            if key_entry.value not in EMPTY_VALUES:
+                found.append(f"{relative}:{key_entry.number}: {only_platform} {key_entry.value}")
                 continue
-            platforms = [entry for entry in own if entry.key == "platform"]
-            found += [f"{relative}:{entry.number}: {not_esphome} {unquoted(entry.value) or 'none'}"
-                      for entry in platforms if unquoted(entry.value) != OTA_PLATFORM_NAME]
-            if not platforms:
-                found.append(f"{relative}:{item[0].number}: {not_esphome} none")
-            elif all(unquoted(entry.value) == OTA_PLATFORM_NAME for entry in platforms) and \
-                    not any(entry.key == "encryption" for entry in own):
+            items = platform_items(entries, index, key)
+            if not items:
+                found.append(f"{relative}:{key_entry.number}: {key}: without platform: {name}")
+            for item in items:
+                unread = [entry for entry in item if not entry.is_plain]
+                found += [f"{relative}:{entry.number}: {only_platform} {entry.content}" for entry in unread]
+                if unread:
+                    continue
+                platforms = [entry for entry in item if entry.key == "platform"]
+                found += [f"{relative}:{entry.number}: {only_platform} {unquoted(entry.value) or 'none'}"
+                          for entry in platforms if unquoted(entry.value) != name]
+                if not platforms:
+                    found.append(f"{relative}:{item[0].number}: {only_platform} none")
+    found += [f"{relative}:{entry.number}: under {entry.parents[0]}:, an example holds no platform"
+              for entry in entries if entry.key == "platform" and entry.parents
+              and entry.parents[0] not in EXAMPLE_PLATFORMS and entry.parents[1:] in ((), (ITEM,))]
+    return found
+
+
+def written_keys(entry: Entry) -> list[str]:
+    """The keys of a line as written, but a top-level key: the line's own key and each key of a flow form."""
+    own = [entry.key] if entry.key is not None and entry.parents else []
+    return own + WRITTEN_FLOW_KEY.findall(entry.value)
+
+
+def action_key_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each key with a dot, below the top-level keys, that is not in EXAMPLE_ACTION_KEYS."""
+    return [f"{relative}:{entry.number}: {key} {NOT_AN_EXAMPLE_KEY}"
+            for entry in entries for key in written_keys(entry) if "." in key and key not in EXAMPLE_ACTION_KEYS]
+
+
+def lines_under(lines: list[str], number: int, column: int) -> list[str]:
+    """The lines below line `number` up to the first one that is not blank and starts at `column` or left of it."""
+    under = []
+    for line in lines[number:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= column:
+            break
+        under.append(line)
+    while under and not under[-1].strip():
+        under.pop()
+    return under
+
+
+def block_text(under: list[str]) -> str:
+    """The text of a `|` block: its lines without the indent of the first one."""
+    first = next((line for line in under if line.strip()), "")
+    indent = len(first) - len(first.lstrip(" "))
+    return "\n".join(line[indent:] if not line[:indent].strip() else line.lstrip() for line in under)
+
+
+def lambda_problems(relative: Path, text: str, entries: list[Entry]) -> list[str]:
+    """Each lambda whose whole text is not in EXAMPLE_LAMBDAS: the value of a key `lambda` or after the tag !lambda,
+    as a `|` block or on its line. A lambda in a flow form, or one that goes on below its line, fails."""
+    lines = text.splitlines()
+    found = []
+    for entry in entries:
+        value = entry.value
+        is_tagged = value == LAMBDA_TAG or value.startswith(LAMBDA_TAG + " ")
+        if entry.key != LAMBDA_KEY and not is_tagged:
+            if WRITTEN_LAMBDA.search(entry.content):
+                found.append(f"{relative}:{entry.number}: {NOT_AN_EXAMPLE_LAMBDA}")
+            continue
+        if is_tagged:
+            value = value[len(LAMBDA_TAG):].strip()
+        under = lines_under(lines, entry.number, entry.column)
+        if BLOCK_SCALAR.match(value):
+            lambda_text = block_text(under)
+        else:
+            lambda_text = None if under else unquoted(value)
+        if lambda_text is None or lambda_text.strip() not in EXAMPLE_LAMBDAS:
+            found.append(f"{relative}:{entry.number}: {NOT_AN_EXAMPLE_LAMBDA}")
+    return found
+
+
+def script_parameter_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each `parameters:` of a script that holds something."""
+    return [f"{relative}:{entry.number}: {NO_SCRIPT_PARAMETER}"
+            for key_path in (("script", ITEM, "parameters"), ("script", "parameters"))
+            for index, entry in at(entries, *key_path) if holds_something(entries, index)]
+
+
+def ota_problems(relative: Path, entries: list[Entry]) -> list[str]:
+    """Each `ota:` item that reads as `platform: esphome`, without `encryption:`."""
+    found = []
+    for index, _ in at(entries, "ota"):
+        for item in platform_items(entries, index, "ota"):
+            platforms = [unquoted(entry.value) for entry in item if entry.key == "platform"]
+            is_esphome = all(entry.is_plain for entry in item) and platforms == [OTA_PLATFORM_NAME]
+            if is_esphome and not any(entry.key == "encryption" for entry in item):
                 found.append(f"{relative}:{item[0].number}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
     return found
 
@@ -669,14 +684,6 @@ def mapping_keys(node: yaml.Node) -> Iterator[yaml.Node]:
             yield from mapping_keys(value)
 
 
-def text_matches(node: yaml.ScalarNode, pattern: re.Pattern) -> list[tuple[int, re.Match]]:
-    """Each match of the pattern in the whole text, with its line: in a `|` block the match's own line, else the
-    line the text starts on."""
-    is_block = node.style == BLOCK_STYLE
-    return [(line_of(node) + (1 + node.value.count("\n", 0, found.start()) if is_block else 0), found)
-            for found in pattern.finditer(node.value)]
-
-
 def unprinted_line(node: yaml.Node, open_nodes: tuple = ()) -> int | None:
     """The line of the first part under `node` that `esphome config` does not print: a tag outside LOADED_TAGS, a
     key that is a list, a mapping or of a tag outside LOADED_KEY_TAGS, a key twice in one mapping, or a value
@@ -720,96 +727,69 @@ def loaded_document(path: Path, text: str) -> yaml.MappingNode:
     return root
 
 
-def loaded_restore_mode_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each entity of another platform, of the domains in RESTORE_MODES, without the restore mode it must have."""
-    return [f"{path}:{line_of(entity)}: a {domain} without restore_mode: {mode}"
-            for domain, mode in RESTORE_MODES.items()
-            for _, entities in found_at(root, domain) for entity in items_of(entities)
-            if not any(is_text(value, COMPONENT_NAME) for _, value in found_at(entity, "platform"))
-            and not any(is_text(value, mode) for _, value in found_at(entity, "restore_mode"))]
-
-
-def loaded_motor_run_category_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each switch that sends D100 or D104 without `entity_category: config`."""
-    return [f"{path}:{line_of(entity)}: a motor-run switch without entity_category: config"
-            for _, entities in found_at(root, "switch") for entity in items_of(entities)
-            if any(MOTOR_RUN_CODE.search(scalar.value) for scalar, _ in scalars(entity))
-            and not any(is_text(value, "config") for _, value in found_at(entity, "entity_category"))]
-
-
-def loaded_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each line of a text that sends F000 = 1 or D012 other than through its own helper, writes past the stove's
-    checks, or names a check of the board. No line is left out: the output holds no YAML comment."""
-    rules = (
-        ((PLAIN_START,), "F000 = 1 sent other than through send_start"),
-        ((ALARM_COMMAND,), "D012 sent other than through send_clear_alarm"),
-        ((BUS_WRITE, STOVE_SEND), "a write to the stove past its checks; only the send_ helpers may"),
-        ((WRITE_CONTROL,), "names a check of the board; only setup_bus and setup_stove may"),
-    )
-    found = {(line, order, message) for scalar, _ in scalars(root) for order, (patterns, message) in enumerate(rules)
-             for pattern in patterns for line, _ in text_matches(scalar, pattern)}
-    return [f"{path}:{line}: {message}" for line, _, message in sorted(found)]
-
-
-def entity_id_keys(entity: yaml.Node) -> list[tuple[yaml.Node | None, yaml.Node]]:
-    """The `id` key of an entity and of each mapping one key under it, each with its value."""
-    own = found_at(entity, "id")
-    if not isinstance(entity, yaml.MappingNode):
-        return own
-    return own + [pair for _, value in entity.value for pair in found_at(value, "id")]
-
-
-def loaded_stove_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each key of COMMAND_KEY, each `id` of an entity of COMMAND_DOMAINS, and each line of a text that names the
-    component's namespace other than for EXAMPLE_HELPER, or APPLICATION_OBJECT."""
-    found = {(line_of(key), 0, f"{key.value} {NOT_A_COMMAND_KEY}")
-             for key in mapping_keys(root) if is_text(key) and COMMAND_KEY.fullmatch(key.value)}
-    found |= {(line_of(key), 1, f"an id on a {domain}: {ID_ON_AN_ENTITY}")
-              for domain in COMMAND_DOMAINS for _, entities in found_at(root, domain)
-              for entity in items_of(entities) for key, _ in entity_id_keys(entity)}
-    found |= {(line, 2, NAMESPACE_NAMED) for scalar, _ in scalars(root)
-              for line, _ in text_matches(scalar, COMPONENT_NAMESPACE)}
-    found |= {(line, 3, APPLICATION_NAMED) for scalar, _ in scalars(root)
-              for line, _ in text_matches(scalar, APPLICATION_OBJECT)}
-    return [f"{path}:{line}: {message}" for line, _, message in sorted(found)]
-
-
-def loaded_setup_call_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each line that calls setup_bus or setup_stove, once for each name."""
-    found = {(line, call.group(1)) for scalar, _ in scalars(root) for line, call in text_matches(scalar, SETUP_CALL)}
-    return [f"{path}:{line}: {name} called other than once in {SETUP_FILE}" for line, name in sorted(found)]
-
-
 def loaded_key_problems(path: Path, root: yaml.MappingNode) -> list[str]:
     """Each top-level key that is not in EXAMPLE_KEYS."""
-    return [f"{path}:{line_of(key)}: {key.value} is not a key an example may hold"
+    return [f"{path}:{line_of(key)}: {key.value} {NOT_AN_EXAMPLE_KEY}"
             for key, _ in root.value if not (is_text(key) and key.value in EXAMPLE_KEYS)]
 
 
 def platform_name(node: yaml.Node) -> str:
-    """The text of a scalar that holds a value, else `none`: what a problem of `ota:` names."""
+    """The text of a scalar that holds a value, else `none`: what a problem of a platform names."""
     return node.value if isinstance(node, yaml.ScalarNode) and holds_a_value(node) else "none"
 
 
-def loaded_ota_problems(path: Path, root: yaml.MappingNode) -> list[str]:
-    """Each `ota:` item that is not `platform: esphome`, an esphome item without `encryption:`, and an `ota:` with
-    no item."""
+def loaded_platform_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each item of a key of EXAMPLE_PLATFORMS that is not of the key's platform, such a key with no item, and a
+    `platform` under any other top-level key."""
     found = []
-    not_esphome = f"under ota:, only platform: {OTA_PLATFORM_NAME}, not"
-    for ota_key, ota in found_at(root, "ota"):
-        items = items_of(ota)
-        if not items:
-            found.append(f"{path}:{line_of(ota_key)}: ota: without platform: {OTA_PLATFORM_NAME}")
-        for item in items:
-            platforms = found_at(item, "platform")
-            if not platforms:
-                found.append(f"{path}:{line_of(item)}: {not_esphome} {platform_name(item)}")
-            for key, value in platforms:
-                if not is_text(value, OTA_PLATFORM_NAME):
-                    found.append(f"{path}:{line_of(key)}: {not_esphome} {platform_name(value)}")
-                elif not found_at(item, "encryption"):
-                    found.append(f"{path}:{line_of(item)}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
+    for key, name in EXAMPLE_PLATFORMS.items():
+        only_platform = f"under {key}:, only platform: {name}, not"
+        for top_key, value in found_at(root, key):
+            items = items_of(value)
+            if not items:
+                found.append(f"{path}:{line_of(top_key)}: {key}: without platform: {name}")
+            for item in items:
+                platforms = found_at(item, "platform")
+                if not platforms:
+                    found.append(f"{path}:{line_of(item)}: {only_platform} {platform_name(item)}")
+                found += [f"{path}:{line_of(platform_key)}: {only_platform} {platform_name(platform)}"
+                          for platform_key, platform in platforms if not is_text(platform, name)]
+    for top_key, value in root.value:
+        if is_text(top_key) and top_key.value in EXAMPLE_PLATFORMS:
+            continue
+        parts = value.value if isinstance(value, yaml.SequenceNode) else [value]
+        found += [f"{path}:{line_of(platform_key)}: under {top_key.value}:, an example holds no platform"
+                  for part in parts for platform_key, _ in found_at(part, "platform")]
     return found
+
+
+def loaded_action_key_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each key with a dot, below the top-level keys, that is not in EXAMPLE_ACTION_KEYS."""
+    return [f"{path}:{line_of(key)}: {key.value} {NOT_AN_EXAMPLE_KEY}"
+            for _, value in root.value for key in mapping_keys(value)
+            if "." in key.value and not (is_text(key) and key.value in EXAMPLE_ACTION_KEYS)]
+
+
+def loaded_lambda_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each value with the tag !lambda whose whole text is not in EXAMPLE_LAMBDAS."""
+    return [f"{path}:{line_of(scalar)}: {NOT_AN_EXAMPLE_LAMBDA}"
+            for scalar, _ in scalars(root)
+            if scalar.tag == LAMBDA_TAG and scalar.value.strip() not in EXAMPLE_LAMBDAS]
+
+
+def loaded_script_parameter_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each `parameters` of a script that holds a value."""
+    return [f"{path}:{line_of(key)}: {NO_SCRIPT_PARAMETER}"
+            for _, scripts in found_at(root, "script") for script in items_of(scripts)
+            for key, value in found_at(script, "parameters") if holds_a_value(value)]
+
+
+def loaded_ota_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each `ota:` item of `platform: esphome` without `encryption:`."""
+    return [f"{path}:{line_of(item)}: ota: platform {OTA_PLATFORM_NAME} without encryption:"
+            for _, ota in found_at(root, "ota") for item in items_of(ota)
+            if any(is_text(platform, OTA_PLATFORM_NAME) for _, platform in found_at(item, "platform"))
+            and not found_at(item, "encryption")]
 
 
 def loaded_api_problems(path: Path, root: yaml.MappingNode) -> list[str]:
@@ -915,7 +895,7 @@ def component_code_problems(folder: Path) -> list[str]:
     for path in paths:
         relative = path.relative_to(folder)
         text = texts[relative] = code_lines(path.read_text(encoding="utf-8-sig"))
-        found += command_problems(relative, text, "//")
+        found += command_problems(relative, text)
         found += setup_call_problems(relative, text, called)
         found += [f"{relative}:{number}: restores a state at boot: a reboot of the board could send a command"
                   for number, line in enumerate(text.splitlines(), start=1) if RESTORE_CALL.search(line)]
@@ -1030,9 +1010,6 @@ def python_problems(folder: Path) -> list[str]:
     climate_code = "\n".join(line for line in climate_text.splitlines() if not line.lstrip().startswith("#"))
     if RESTORE_WORD.search(climate_code):
         found.append(f"{COMPONENT / CLIMATE_FILE}: the thermostat names a restore")
-    for path in sorted((folder / COMPONENT).iterdir()):
-        if (path / "__init__.py").is_file() and path.name not in (*COMMAND_DOMAINS, *READ_DOMAINS):
-            found.append(f"{COMPONENT / path.name}: an entity folder in neither COMMAND_DOMAINS nor READ_DOMAINS")
     return found
 
 

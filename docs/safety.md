@@ -289,11 +289,13 @@ the documents named here.
   sent to another host with ESPHome's `syslog:` travels as plain UDP.
 - The examples hold no web server, MQTT, Zigbee, firmware upload over HTTP or other component that takes a
   command with no API key. Their native API and OTA need the API key, and beside ESPHome's own framework they
-  fetch no code but this repository's release. They send no command to the stove by themselves: no automation,
-  script or lambda of an example holds one. A test of this folder, `tests/check-stove-safety.py`, keeps them
-  so. It reads the examples only, not your device file, and it does not check a hotspot under `wifi:`. Its rules
-  on lambdas find a call by its text. A call written another way (a space before "(", a macro, a variable that
-  holds the code) is not checked. What it reads, and where its rules are listed, is in
+  fetch no code but this repository's release. They send no command to the stove by themselves. A test of this
+  folder, `tests/check-stove-safety.py`, keeps them so: an example may hold only the entity platforms, the actions
+  and conditions, and the lambdas on its lists, and anything else fails. A change to one of those lists is a
+  change to the check: a review must read it. It reads the examples only, not your device file, and it does not
+  check a hotspot under `wifi:`. What it reads, and where its lists are, is in
   [How it works, The examples' safety check](how-it-works.md#the-examples-safety-check).
-- With `read_only: true`, the board sends no write, command or board info, whichever client asks. Firmware
-  installed over OTA, USB or the ESPHome Device Builder can turn it off.
+- With `read_only: true`, the component sends no write, command or board info, whichever client asks. It holds
+  only what the component sends: an entity of ESPHome's `uart` platform, a `uart.write` action or a lambda that
+  writes to the stove's UART, added to your device file, still sends. Add none. Firmware installed over OTA, USB or
+  the ESPHome Device Builder can turn it off.

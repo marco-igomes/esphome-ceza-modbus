@@ -32,9 +32,20 @@ def load_module(name: str):
     return module
 
 
-def button_lambda(code: str) -> str:
-    """A button whose press runs `code` as a one-line lambda."""
-    return f"button:\n  - platform: template\n    on_press:\n      - lambda: '{code}'\n"
+def boot_step(step: str) -> str:
+    """An example that runs `step` at boot."""
+    return f"esphome:\n  name: x\n  on_boot:\n    - {step}\n"
+
+
+def boot_lambda(code: str) -> str:
+    """An example that runs `code` at boot as a one-line lambda."""
+    return boot_step(f"lambda: '{code}'")
+
+
+def status_script(lambda_text: str) -> str:
+    """A script whose one step is `lambda_text`, as a `|-` block."""
+    return ("script:\n  - id: device_script_show_status\n    then:\n      - lambda: |-\n"
+            + "".join(f"          {line}\n" for line in lambda_text.split("\n")))
 
 
 STOVE_SAFETY = load_module("check-stove-safety")
@@ -107,6 +118,12 @@ ESPHOME_PLATFORM_ADDRESS = ("https://github.com/pioarduino/platform-espressif32/
                             "platform-espressif32.zip")
 
 
+# The status script of the Atom Lite example, as the check's list holds it
+STATUS_SCRIPT_LAMBDA = next(text for text in STOVE_SAFETY.EXAMPLE_LAMBDAS if "\n" in text)
+# The one-line lambda the check's list holds
+LISTED_LAMBDA = "return ceza_modbus::is_connected();"
+
+
 def with_api_and_ota(text: str) -> str:
     """`text` with API_LINES and OTA_LINES after it, each when the text has no such top-level key."""
     for key, lines in (("api", API_LINES), ("ota", OTA_LINES)):
@@ -118,20 +135,18 @@ def with_api_and_ota(text: str) -> str:
 # Planted files of the stove safety check: each breaks one rule once
 PLANTED_BREAKS = {
     "switch_with_name_first": "switch:\n  - name: X\n    platform: template\n",
-    "switch_before_a_good_one": "switch:\n  - platform: template\n  - platform: template\n    restore_mode: DISABLED\n",
-    "switch_after_a_good_one": "switch:\n  - platform: template\n    restore_mode: DISABLED\n  - platform: template\n",
     "switch_after_a_byte_order_mark": "\N{BYTE ORDER MARK}switch:\n  - platform: template\n",
     "climate_in_an_example": "climate:\n  - platform: thermostat\n    restore_mode: RESTORE_DEFAULT_OFF\n",
-    "plain_start": button_lambda('send_on("F000", "x");'),
-    "plain_start_as_a_number": button_lambda('send_command("F000", 1.0f, "x");'),
-    "plain_start_as_a_variable": "number:\n  - platform: template\n    set_action:\n"
-                                 "      - lambda: 'send_command(\"F000\", x, \"x\");'\n",
-    "alarm_command": button_lambda('send_command("D012", 0, "x");'),
-    "write_control": button_lambda("stove().allow_unknown_firmware = true;"),
-    "motor_run_without_category": "switch:\n  - platform: template\n    restore_mode: DISABLED\n    turn_on_action:\n"
-                                  "      - lambda: 'send_on(\"D100\", \"x\");'\n",
-    "motor_run_as_a_code_name": "switch:\n  - platform: template\n    restore_mode: DISABLED\n    turn_on_action:\n"
-                                "      - lambda: 'send_on(codes::PELLET_LOADING, \"x\");'\n",
+    "uart_button": "button:\n  - platform: uart\n    uart_id: device_uart_stove\n    data: [0x01, 0x06]\n",
+    "uart_switch": ("switch:\n  - platform: uart\n    uart_id: device_uart_stove\n    data: [0x01, 0x06]\n"
+                    "    restore_mode: DISABLED\n"),
+    "template_switch_that_restores_nothing": "switch:\n  - platform: template\n    restore_mode: DISABLED\n",
+    "template_sensor": "sensor:\n  - platform: template\n",
+    "time_from_home_assistant": "time:\n  - platform: homeassistant\n",
+    "light_of_another_platform": "light:\n  - platform: binary\n",
+    "switch_as_a_flow_list": "switch: [{platform: template}]\n",
+    "sensor_without_an_item": "sensor: []\n",
+    "platform_under_uart": "uart:\n  - id: device_uart_stove\n    platform: other\n",
     "api_actions": "api:\n  encryption:\n    key: !secret api_key\n  actions:\n    - action: start\n",
     "api_actions_at_another_indent": ("api:\n    encryption:\n      key: !secret api_key\n    actions:\n"
                                       "      - action: start\n"),
@@ -144,28 +159,8 @@ PLANTED_BREAKS = {
     "mqtt": "mqtt:\n  broker: broker.example\n",
     "web_server": "web_server:\n  port: 80\n",
     "zigbee": "zigbee:\n  router: true\n",
-    "plain_start_as_a_code_name": button_lambda('send_on(codes::STOVE_POWER, "x");'),
-    "plain_start_as_a_fraction": button_lambda('send_command("F000", 0.5f, "x");'),
-    "alarm_command_as_a_code_name": button_lambda('send_command(codes::ALARM, 0, "x");'),
-    "motor_run_as_text_d104": "switch:\n  - platform: template\n    restore_mode: DISABLED\n    turn_on_action:\n"
-                              "      - lambda: 'send_on(\"D104\", \"x\");'\n",
-    "burner_cleaning_as_a_code_name": "switch:\n  - platform: template\n    restore_mode: DISABLED\n"
-                                      "    turn_on_action:\n"
-                                      "      - lambda: 'send_on(codes::BURNER_CLEANING, \"x\");'\n",
     "api_actions_after_a_comment": "api: # the native API\n  encryption:\n    key: !secret api_encryption_key\n"
                                    "  actions:\n    - action: start\n",
-    "bus_write_register_bits": button_lambda("bus().write_register_bits(0x0007, 1, 1, millis(), nullptr);"),
-    "bus_write_registers": button_lambda("bus().write_registers(0x0008, {21}, millis(), nullptr);"),
-    "bus_clear_alarm": button_lambda("bus().clear_alarm(millis(), nullptr);"),
-    "bus_run_motor": button_lambda("bus().run_motor(5, true, millis(), nullptr);"),
-    "bus_write_chrono_program": button_lambda("bus().write_chrono_program({}, millis(), nullptr);"),
-    "bus_write_through_a_variable": button_lambda("auto &stove_bus = bus(); stove_bus.clear_alarm(millis(), nullptr);"),
-    "stove_send": button_lambda("stove().send({});"),
-    "member_through_a_pointer": button_lambda("(&bus())->read_only = false;"),
-    **{f"member_{member}": button_lambda(f"stove_or_bus.{member} = 0;")
-       for member in STOVE_SAFETY.BOARD_CHECK_MEMBERS},
-    "setup_bus_in_an_example": button_lambda("setup_bus(id(device_uart_stove), false, true);"),
-    "setup_stove_in_an_example": button_lambda("setup_stove(true, nullptr);"),
     "captive_portal": "captive_portal:\n",
     "captive_portal_after_a_listed_key": "logger:\ncaptive_portal:\n",
     "espnow": "espnow:\n",
@@ -203,8 +198,10 @@ PLANTED_BREAKS = {
     "external_components_as_a_flow_list": "external_components: [{source: github://someone/other@main}]\n",
     "release_line_twice": RELEASE_LINES + RELEASE_LINES.removeprefix("external_components:\n"),
     "libraries": "esphome:\n  libraries:\n    - someone/somelib\n",
-    **{f"platformio_options_{key}": f"esphome:\n  platformio_options:\n    {key}: someone/something\n"
-       for key in STOVE_SAFETY.PLATFORMIO_FETCH_KEYS},
+    "platformio_options_lib_deps": "esphome:\n  platformio_options:\n    lib_deps: someone/something\n",
+    "platformio_options_build_flags": "esphome:\n  platformio_options:\n    build_flags: -DX=1\n",
+    "build_flags": "esphome:\n  build_flags:\n    - -DX=1\n",
+    "environment_variables": "esphome:\n  environment_variables:\n    PLATFORMIO_BUILD_FLAGS: -DX=1\n",
     "framework_components": "esp32:\n  framework:\n    components: [someone/somecomp^1.0.0]\n",
     "framework_source": "esp32:\n  framework:\n    source: https://example.com/x.zip\n",
     "framework_source_as_a_quoted_key": "esp32:\n  framework:\n    \"source\": https://example.com/x.zip\n",
@@ -225,24 +222,32 @@ PLANTED_BREAKS = {
     "command_key_as_a_quoted_key": "wifi:\n  on_connect:\n    - \"switch.turn_on\": x\n",
     "command_key_in_a_flow_list": "wifi:\n  on_connect: [{switch.turn_on: x}]\n",
     "condition_of_a_switch": ("wifi:\n  on_connect:\n    - if:\n        condition:\n          switch.is_on: x\n"
-                              "        then:\n          - logger.log: x\n"),
+                              "        then:\n          - delay: 1s\n"),
     "log_tag_of_a_domain": "logger:\n  logs:\n    switch.template: WARN\n",
-    **{f"id_on_a_{domain}": f"{domain}:\n  - platform: ceza_modbus\n    x:\n      id: device_x\n"
-       for domain in STOVE_SAFETY.COMMAND_DOMAINS},
-    "id_on_a_climate_item": "climate:\n  - platform: ceza_modbus\n    id: device_climate_x\n",
-    "helper_in_a_template_sensor": ("sensor:\n  - platform: template\n"
-                                    "    lambda: 'ceza_modbus::send_start(\"x\"); return 0;'\n"),
-    "stove_through_a_variable": button_lambda("auto &the_stove = ceza_modbus::stove(); the_stove.send({});"),
-    "using_namespace": button_lambda("using namespace ceza_modbus;"),
-    "helper_that_reads": button_lambda('ceza_modbus::get_number("D009");'),
-    "application_object_in_a_lambda": button_lambda("for (auto *one : App.get_switches()) one->turn_on();"),
-    "application_object_by_address": button_lambda("auto *application = &App;"),
-    "uart_write_array": button_lambda("id(device_uart_stove).write_array({1, 6});"),
-    "uart_write_byte": button_lambda("id(device_uart_stove).write_byte(1);"),
-    "uart_write_str": button_lambda('id(device_uart_stove).write_str("x");'),
+    "log_tag_with_a_dot": "logger:\n  logs:\n    ceza_modbus.bus: DEBUG\n",
+    "key_with_another_character": "logger:\n  logs:\n    switch.gpio-fast: WARN\n",
+    "homeassistant_action_at_boot": boot_step("homeassistant.action:\n        action: switch.turn_on"),
+    "homeassistant_service_at_boot": boot_step("homeassistant.service:\n        service: switch.turn_on"),
+    "logger_log_at_boot": boot_step("logger.log: x"),
+    "text_set_at_boot": boot_step("text.set:\n        id: device_text_x\n        value: x"),
+    "action_key_as_a_quoted_key": boot_step('"homeassistant.action": x'),
+    "action_key_with_a_space_before_its_colon": boot_step("homeassistant.action : x"),
+    "action_key_in_a_flow_mapping": boot_step("{homeassistant.action: {action: x}}"),
+    "top_level_key_with_a_dot": "switch.turn_on: x\n",
+    "lambda_by_a_made_up_variable": boot_lambda("ceza_modbus_stoveswitch_id->turn_on();"),
+    "lambda_uart_write_bytes": boot_lambda('uart_write_bytes(UART_NUM_1, "\\x01", 1);'),
+    "lambda_uart_device": boot_lambda("uart::UARTDevice device(&id(device_uart_stove)); device.write(1);"),
+    "lambda_set_read_only": boot_lambda("id(device_ceza_modbus).set_read_only(false);"),
+    "listed_lambda_with_a_sign_changed": boot_lambda("return !ceza_modbus::is_connected();"),
+    "status_script_with_a_line_changed": status_script(STATUS_SCRIPT_LAMBDA.replace("Blink yellow", "Blink blue")),
+    "listed_lambda_with_a_line_below": boot_step(f"lambda: {LISTED_LAMBDA}\n        return true;"),
+    "lambda_in_a_flow_mapping": boot_step("if: {condition: {lambda: 'return true;'}, then: [{delay: 1s}]}"),
+    "lambda_tag_on_a_delay": boot_step("delay: !lambda 'return 1000;'"),
+    "script_parameter": ("script:\n  - id: device_script_x\n    parameters:\n      wait_ms: int\n    then:\n"
+                         "      - delay: 1s\n"),
+    "script_as_a_mapping_with_a_parameter": ("script:\n  id: device_script_x\n  parameters:\n    wait_ms: int\n"
+                                             "  then:\n    - delay: 1s\n"),
 }
-# The planted files with two switches, and the line of the switch that breaks the rule
-PLANTED_LINES = {"switch_before_a_good_one": 2, "switch_after_a_good_one": 4}
 # Planted files and the problem each gives, with the line of the key or platform
 PLANTED_MESSAGES = {
     "captive_portal_after_a_listed_key": "examples/device.yaml:2: captive_portal is not a key an example may hold",
@@ -261,30 +266,31 @@ PLANTED_MESSAGES = {
     "second_external_source": "examples/device.yaml:4: under external_components:, only this repository's release",
     "release_line_twice": "examples/device.yaml:1: under external_components:, only this repository's release",
     "libraries": "examples/device.yaml:2: esphome: libraries: an example fetches no library",
-    "platformio_options_lib_deps": "examples/device.yaml:3: esphome: platformio_options: lib_deps: an example "
-                                   "fetches nothing through PlatformIO",
+    "platformio_options_lib_deps": "examples/device.yaml:2: esphome: platformio_options: an example sets no "
+                                   "PlatformIO option",
+    "platformio_options_build_flags": "examples/device.yaml:2: esphome: platformio_options: an example sets no "
+                                      "PlatformIO option",
+    "build_flags": "examples/device.yaml:2: esphome: build_flags: an example sets no compiler flag",
+    "environment_variables": "examples/device.yaml:2: esphome: environment_variables: an example sets no variable of "
+                             "the build",
     "framework_components": "examples/device.yaml:3: esp32: framework: components: an example fetches no ESP-IDF "
                             "part",
     "framework_source": "examples/device.yaml:3: esp32: framework: source: an example uses ESPHome's own ESP-IDF",
     "framework_platform_version": "examples/device.yaml:3: esp32: framework: platform_version: an example uses "
                                   "ESPHome's own PlatformIO platform",
     "first_key_after_spaces": "examples/device.yaml:1: spaces before the first key: a top-level key starts its line",
-    "switch_turn_on_at_connect": "examples/device.yaml:3: switch.turn_on is not a key an example may hold: an example "
-                                 "sends no stove command",
-    "id_on_a_switch": "examples/device.yaml:4: an id on a switch: an example names no entity that sends to the stove",
-    "helper_in_a_template_sensor": "examples/device.yaml:3: names ceza_modbus:: other than is_connected(): an example "
-                                   "sends no stove command",
-    "application_object_in_a_lambda": "examples/device.yaml:4: names ESPHome's App object: an example sends no stove "
-                                      "command",
-    "uart_write_array": "examples/device.yaml:4: a write to the stove past its checks; only the send_ helpers may",
+    "switch_turn_on_at_connect": "examples/device.yaml:3: switch.turn_on is not a key an example may hold",
+    "homeassistant_action_at_boot": "examples/device.yaml:4: homeassistant.action is not a key an example may hold",
+    "uart_button": "examples/device.yaml:2: under button:, only platform: ceza_modbus, not uart",
+    "time_from_home_assistant": "examples/device.yaml:2: under time:, only platform: sntp, not homeassistant",
+    "sensor_without_an_item": "examples/device.yaml:1: sensor: without platform: ceza_modbus",
+    "platform_under_uart": "examples/device.yaml:3: under uart:, an example holds no platform",
+    "lambda_uart_write_bytes": "examples/device.yaml:4: not a lambda an example may hold: its text is not in "
+                               "EXAMPLE_LAMBDAS",
+    "script_parameter": "examples/device.yaml:3: script: parameters: an example's script takes no parameter",
 }
 # Planted files the check must pass: forms near a rule that break none
 PLANTED_PASSES = {
-    "member_in_a_comment": "# bus().read_only is set by setup_bus only\nsensor:\n  - platform: template\n"
-                           "    lambda: 'return bus().request_count;'\n",
-    "clear_alarm_button": ("button:\n  - platform: template\n    on_press:\n"
-                           "      - lambda: 'send_clear_alarm(\"x\");'\n"),
-    "thermostat_change": button_lambda('send_climate_change(stove(), change, 5, "x");'),
     "component_switches_without_restore_mode": "switch:\n  - platform: ceza_modbus\n    stove:\n"
                                                "    pellet_loading:\n      name: Pellet loading\n",
     "component_climate_without_restore_mode": "climate:\n  - platform: ceza_modbus\n    name: None\n",
@@ -293,14 +299,14 @@ PLANTED_PASSES = {
     "ota_esphome_quoted_after_comments": "ota:  # firmware upload\n# the only one\n  - platform: \"esphome\"\n"
                                          "    encryption:\n",
     "wifi_secrets": "wifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password\n",
-    "tag_words_in_a_lambda": "button:\n  - platform: template\n    on_press:\n      - lambda: |-\n"
-                             "          // neither !secret nor !include x is YAML here\n",
+    "tag_words_in_a_block_text": "esphome:\n  name: x\n  comment: |-\n"
+                                 "    neither !secret nor !include x is a tag here\n",
     "release_line_with_comments": "external_components:\n  # this repository\n"
                                   + RELEASE_LINES.removeprefix("external_components:\n") + "\n",
-    "fetch_keys_holding_nothing": "esphome:\n  name: x\n  includes: []\n  libraries: []\n  platformio_options:\n"
-                                  "    board_build.flash_mode: dio\nesp32:\n  framework:\n    type: esp-idf\n"
-                                  "    components: []\n",
-    "script": "script:\n  - id: device_script_x\n    then:\n      - logger.log: x\n",
+    "fetch_keys_holding_nothing": "esphome:\n  name: x\n  includes: []\n  libraries: []\n  platformio_options: {}\n"
+                                  "  build_flags: []\n  environment_variables: {}\nesp32:\n  framework:\n"
+                                  "    type: esp-idf\n    components: []\n",
+    "script": "script:\n  - id: device_script_x\n    then:\n      - delay: 1s\n",
     "esp32_with_comments_and_deeper_keys": "esp32:  # the board\n  board: esp32dev\n  framework:  # ESP-IDF\n"
                                            "    type: esp-idf\n    sdkconfig_options:\n"
                                            "      CONFIG_FREERTOS_HZ: \"1000\"\n",
@@ -312,30 +318,33 @@ PLANTED_PASSES = {
                                          f"    platform_version: {ESPHOME_PLATFORM_ADDRESS}\n"),
     "esp32_as_a_flow_mapping": "esp32: {board: esp32dev, framework: {type: esp-idf}}\n",
     "comment_before_the_first_key": "  # a comment\n\nlogger:\n",
-    "led_and_script_actions": ("script:\n  - id: device_script_x\n    then:\n      - light.turn_on: device_status_led\n"
-                               "      - light.turn_off: device_status_led\n      - script.execute: device_script_y\n"
-                               "      - if:\n          condition:\n            and:\n              - wifi.connected:\n"
-                               "              - lambda: 'return ceza_modbus::is_connected();'\n"
-                               "          then:\n            - logger.log: x\n"),
+    "each_listed_key": ("script:\n  - id: device_script_x\n    then:\n      - light.turn_on: device_status_led\n"
+                        "      - light.turn_off: device_status_led\n      - script.execute: device_script_y\n"
+                        "      - script.wait: device_script_y\n      - script.stop: device_script_y\n"
+                        "      - if:\n          condition:\n            and:\n              - wifi.connected:\n"
+                        "              - script.is_running: device_script_y\n"
+                        f"              - lambda: '{LISTED_LAMBDA}'\n          then:\n            - delay: 1s\n"),
+    "status_script": (status_script(STATUS_SCRIPT_LAMBDA)
+                      + "  # another script\n  - id: device_script_x\n    then:\n      - delay: 1s\n"),
+    "listed_lambda_in_a_clip_block": boot_step(f"lambda: |\n        {LISTED_LAMBDA}"),
+    "listed_lambda_after_its_tag": boot_step(f"lambda: !lambda '{LISTED_LAMBDA}'"),
+    "listed_lambda_with_spaces_at_its_ends": boot_lambda(f"  {LISTED_LAMBDA}  "),
+    "script_parameters_holding_nothing": ("script:\n  - id: device_script_x\n    parameters: {}\n    then:\n"
+                                          "      - delay: 1s\n"),
+    "id_on_a_stove_entity": "switch:\n  - platform: ceza_modbus\n    stove:\n      id: device_switch_stove\n",
     "id_on_a_sensor": ("binary_sensor:\n  - platform: ceza_modbus\n    stove_connected:\n"
                        "      id: device_binary_sensor_stove_connected\n"),
     "id_on_the_uart": "uart:\n  id: device_uart_stove\n  tx_pin: GPIO26\n  rx_pin: GPIO32\n  baud_rate: 9600\n",
-    "id_under_an_action_of_a_switch": ("switch:\n  - platform: template\n    restore_mode: DISABLED\n"
-                                       "    turn_on_action:\n      - light.turn_on:\n"
-                                       "          id: device_status_led\n"),
     "address_in_a_value": ("esphome:\n  name: x\n"
                            "  comment: \"See https://esphome.io/components/switch.html: the switch page\"\n"),
-    "key_with_another_character": "logger:\n  logs:\n    switch.gpio-fast: WARN\n",
-    "application_as_part_of_a_word": "esphome:\n  name: x\n  comment: Apple Application app\n",
 }
 CLEAN_EXAMPLE = (
-    "switch:\n  - platform: template\n    restore_mode: DISABLED\n"
-    "    turn_off_action:\n      - lambda: 'send_command(\"F000\", 0, \"x\");'\n"
-    "  - platform: template\n    restore_mode: DISABLED\n"
-    "    entity_category: config\n"
-    "    turn_on_action:\n      - lambda: 'send_on(codes::BURNER_CLEANING, \"x\");'\n"
-    "  - platform: ceza_modbus\n    stove:\n"
-    "climate:\n  - platform: template\n    restore_mode: NO_RESTORE\n" + API_LINES + OTA_LINES
+    "switch:\n  - platform: ceza_modbus\n    stove:\n"
+    "climate:\n  - platform: ceza_modbus\n    name: None\n"
+    "light:\n  - platform: esp32_rmt_led_strip\n    id: device_status_led\n"
+    "script:\n  - id: device_script_x\n    then:\n      - light.turn_on: device_status_led\n"
+    f"      - if:\n          condition:\n            lambda: '{LISTED_LAMBDA}'\n"
+    "          then:\n            - delay: 1s\n" + API_LINES + OTA_LINES
 )
 
 # The component's folder, which the stove safety check reads beside the examples
@@ -361,6 +370,11 @@ def added_at_end(file_name: str, text: str) -> tuple[str, None, str]:
     return file_name, None, text
 
 
+def button_code(code: str) -> tuple[str, None, str]:
+    """A change that adds a function that runs `code` at the end of the button class's file."""
+    return added_at_end("button/stove-button.cpp", f"void x() {{ {code} }}\n")
+
+
 # Changes of the component's files the stove safety check must find, as (file, old text, new text), the old text
 # None to add at the end: each breaks one rule once
 PLANTED_COMPONENT_BREAKS = {
@@ -370,6 +384,22 @@ PLANTED_COMPONENT_BREAKS = {
     "code_alarm_command": added_at_end("button/stove-button.cpp", 'void x() { send_command("D012", 0, "x"); }\n'),
     "code_member": added_at_end("number/stove-number.cpp", "void x() { bus().read_only = false; }\n"),
     "code_member_through_a_pointer": added_at_end("ceza-modbus.cpp", "void x() { stove_pointer->transmit = 0; }\n"),
+    "plain_start_as_a_number": button_code('send_command("F000", 1.0f, "x");'),
+    "plain_start_as_a_code_name": button_code('send_on(codes::STOVE_POWER, "x");'),
+    "plain_start_as_a_fraction": button_code('send_command("F000", 0.5f, "x");'),
+    "alarm_command_as_a_code_name": button_code('send_command(codes::ALARM, 0, "x");'),
+    "bus_write_register_bits": button_code("bus().write_register_bits(0x0007, 1, 1, millis(), nullptr);"),
+    "bus_write_registers": button_code("bus().write_registers(0x0008, {21}, millis(), nullptr);"),
+    "bus_run_motor": button_code("bus().run_motor(5, true, millis(), nullptr);"),
+    "bus_write_chrono_program": button_code("bus().write_chrono_program({}, millis(), nullptr);"),
+    "bus_write_through_a_variable": button_code("auto &stove_bus = bus(); stove_bus.clear_alarm(millis(), nullptr);"),
+    "member_through_a_pointer": button_code("(&bus())->read_only = false;"),
+    # code_member plants read_only
+    **{f"member_{member}": button_code(f"stove_or_bus.{member} = 0;")
+       for member in STOVE_SAFETY.BOARD_CHECK_MEMBERS if member != "read_only"},
+    "uart_write_array": button_code("this->uart_->write_array({1, 6});"),
+    "uart_write_byte": button_code("this->uart_->write_byte(1);"),
+    "uart_write_str": button_code('this->uart_->write_str("x");'),
     "setup_bus_twice": (SETUP_BUS_FILE, SETUP_BUS_LINE, SETUP_BUS_LINE * 2),
     "setup_stove_in_an_entity": added_at_end("sensor/stove-sensor.cpp", "void x() { setup_stove(true, nullptr); }\n"),
     "setup_stove_missing": (SETUP_BUS_FILE, SETUP_STOVE_LINE, ""),
@@ -412,13 +442,13 @@ PLANTED_COMPONENT_BREAKS = {
         LIMITS_LISTENER_CLASS.format("") + "class Later {\n  void x() { hub->register_limits_listener(this); }\n};\n"),
     "limits_listener_registered_in_a_comment": added_at_end(
         "select/stove-select.h", LIMITS_LISTENER_CLASS.format(" x();  // hub->register_limits_listener(this);\n ")),
-    "entity_folder_in_no_list": added_at_end("text/__init__.py", "CONFIG_SCHEMA = {}\n"),
 }
 # Changes of the component's files the stove safety check must pass: forms near a rule that break none
 PLANTED_COMPONENT_PASSES = {
     "member_in_a_comment": added_at_end("number/stove-number.cpp", "// bus().read_only is set by setup_bus only\n"),
     "restore_in_a_climate_comment": added_at_end("climate/__init__.py", "# the thermostat restores nothing at boot\n"),
     "clear_alarm_helper": added_at_end("button/stove-button.cpp", 'void x() { send_clear_alarm("x"); }\n'),
+    "thermostat_change": button_code('send_climate_change(stove(), change, 5, "x");'),
     "own_setter_of_a_check_option": added_at_end("ceza-modbus.cpp", "void x() { this->read_only_ = true; }\n"),
     "limits_listener_registered_in_its_class": added_at_end(
         "select/stove-select.h", LIMITS_LISTENER_CLASS.format(" hub->register_limits_listener(this); ")),
@@ -1013,12 +1043,21 @@ class StoveSafetyCheckTest(CheckTest):
             with self.subTest(name):
                 self.assertEqual(STOVE_SAFETY.problems(planted_folder(self.folder(name), planted)), [])
 
-    def test_names_the_switch_that_breaks_the_rule(self):
-        for name, line in PLANTED_LINES.items():
-            with self.subTest(name):
-                folder = planted_folder(self.folder(name), PLANTED_BREAKS[name])
-                self.assertEqual(STOVE_SAFETY.problems(folder),
-                                 [f"examples/device.yaml:{line}: a switch without restore_mode: DISABLED"])
+    def test_each_list_entry_is_in_an_example(self):
+        platforms, keys, texts = set(), set(), []
+        for path in (TESTS.parent / "examples").glob("*.yaml"):
+            if path.name in STOVE_SAFETY.SECRETS_FILES:
+                continue
+            text = path.read_text(encoding="utf-8")
+            entries = STOVE_SAFETY.block_entries(text)
+            platforms |= {(entry.parents[0], entry.value) for entry in entries if entry.key == "platform"}
+            keys |= {key for entry in entries for key in STOVE_SAFETY.written_keys(entry)}
+            texts.append("\n".join(line.strip() for line in text.splitlines()))
+        self.assertLessEqual(set(STOVE_SAFETY.EXAMPLE_PLATFORMS.items()), platforms)
+        self.assertLessEqual(STOVE_SAFETY.EXAMPLE_ACTION_KEYS, keys)
+        for lambda_text in STOVE_SAFETY.EXAMPLE_LAMBDAS:
+            lines = "\n".join(line.strip() for line in lambda_text.splitlines())
+            self.assertTrue(any(lines in text for text in texts), lambda_text)
 
     def test_names_the_key_or_the_platform_that_breaks_the_rule(self):
         for name, message in PLANTED_MESSAGES.items():

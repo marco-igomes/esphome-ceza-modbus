@@ -131,7 +131,7 @@ The time zone is the board's own. This table shows how the board picks it:
 
 ## What the board sends to the stove
 
-With `read_only: true`, the board only reads.
+With `read_only: true`, the component only reads.
 
 Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data.
 

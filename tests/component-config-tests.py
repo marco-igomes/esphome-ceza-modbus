@@ -417,7 +417,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                      device_file(shipped, "case-safety-expression", extra="api:\n  ${'act' ~ 'ions'}:\n" + actions),
                      api_actions)
     case_button = "button:\n  - platform: template\n    name: Case button\n    id: case_button\n"
-    command_key = "is not a key an example may hold: an example sends no stove command"
+    command_key = "button.press is not a key an example may hold"
     run.check_safety("safety: a stove command key from a substitution",
                      device_file(shipped, "case-safety-command-key", substitutions="start_action: button.press",
                                  extra=case_button + "wifi:\n  on_connect:\n    - ${start_action}: case_button\n"),
@@ -426,16 +426,21 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                      device_file(shipped, "case-safety-command-flow",
                                  extra=case_button + "wifi:\n  on_connect: [{button.press: case_button}]\n"),
                      command_key)
-    restored_switch = "a switch without restore_mode: DISABLED"
+    run.check_safety("safety: a Home Assistant action from a substitution key",
+                     device_file(shipped, "case-safety-action-key", substitutions="boot_action: homeassistant.action",
+                                 extra="esphome:\n  on_boot:\n    - ${boot_action}:\n"
+                                       "        action: switch.turn_on\n"),
+                     "homeassistant.action is not a key an example may hold")
+    template_switch = "under switch:, only platform: ceza_modbus, not template"
     run.check_safety("safety: a switch as a flow mapping",
                      device_file(shipped, "case-safety-flow",
                                  extra="switch:\n  - {platform: template, name: Case flow switch, optimistic: true}\n"),
-                     restored_switch)
+                     template_switch)
     merged_switch = ("switch:\n  - &case_switch {platform: template, name: Case switch A, optimistic: true, "
                      "restore_mode: DISABLED}\n  - <<: *case_switch\n    name: Case switch B\n"
                      "    restore_mode: ALWAYS_ON\n")
     run.check_safety("safety: a switch from a merge key",
-                     device_file(shipped, "case-safety-merge", extra=merged_switch), restored_switch)
+                     device_file(shipped, "case-safety-merge", extra=merged_switch), template_switch)
 
     # A fetch or a secret in a form the check of the text cannot read: each fails on what ESPHome loads
     url = "https://example.com/x.zip"
@@ -512,7 +517,7 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                         "platform-espressif32.zip")
     platform_tail = "/../../../../o/r/releases/download/t/platform-espressif32.zip"
     press = "button:\n  - platform: template\n    name: Case button\n    on_press:\n"
-    plain_start = "F000 = 1 sent other than through send_start"
+    lambda_not_listed = "not a lambda an example may hold"
     whole_value_cases = {
         "framework source and platform_version of a release of ESPHome's own pass": (
             "own-addresses", pinned + f"    source: {source_address}\n    platform_version: {platform_address}\n", ""),
@@ -535,15 +540,16 @@ def run_cases(run: Run, compile_too: bool, work: Path):
             framework_source_problem),
         "a lambda whose #define names a check": (
             "define", press + ("      - lambda: |-\n          #define W ceza_modbus::bus().read_only\n"
-                               "          W = false;\n"), "names a check of the board"),
+                               "          W = false;\n"), lambda_not_listed),
         "a start with its code on the next line": (
             "start-lines", press + '      - lambda: |-\n          ceza_modbus::send_on(\n            "F000", "x");\n',
-            plain_start),
+            lambda_not_listed),
         "a start in a double-quoted lambda with a tab": (
-            "start-tab", press + '      - lambda: "ceza_modbus::send_on(\\"F000\\", \\"x\\");\\t"\n', plain_start),
+            "start-tab", press + '      - lambda: "ceza_modbus::send_on(\\"F000\\", \\"x\\");\\t"\n',
+            lambda_not_listed),
         "a start in a lambda with a space at a line end": (
             "start-space", press + ('      - lambda: |-\n          ceza_modbus::send_on("F000", "x"); \n'
-                                    "          int y = 0;\n"), plain_start),
+                                    "          int y = 0;\n"), lambda_not_listed),
         "api actions under a key with a tag": ("literal-key", "api:\n  !literal actions:\n" + actions, api_actions),
     }
     for form, (name, extra, problem) in whole_value_cases.items():

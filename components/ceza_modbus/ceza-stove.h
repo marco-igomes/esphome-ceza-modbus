@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <string>
@@ -86,7 +87,7 @@ enum class CommandResult {
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
   LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
   INVALID_VALUE,     // not sent: the code cannot take this value
-  NOT_WRITABLE,      // not sent: the code is read only, or not in the table
+  NOT_WRITABLE,      // not sent: read only, not in the table, or its row writes a start-type code not as that code
 };
 
 // The user-facing text of a CommandResult.
@@ -236,6 +237,78 @@ inline bool is_start_command(const std::string &code, float value) {
 inline bool is_start_code(const std::string &code) {
   for (const StartCommand &start : START_COMMANDS) {
     if (code == start.code) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The write methods with a function of their own, each with the one start-type code sent with it.
+struct OwnFunctionCode {
+  WriteMethod write;
+  const char *code;
+};
+constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
+    {WriteMethod::CLEAR_ALARM, codes::ALARM},
+    {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
+    {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
+};
+
+// True unless the row is written with the function of D012, D100 or D104 under another code, or is one of those
+// codes written another way: their start checks run only for that code with that function.
+inline bool is_written_with_its_own_function(const CodeRow &row) {
+  for (const OwnFunctionCode &own : OWN_FUNCTION_CODES) {
+    const bool has_function = row.write == own.write;
+    const bool is_its_code = std::strcmp(row.code, own.code) == 0;
+    if (has_function != is_its_code) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Bits of holding registers: `mask` in each of `register_count` registers from `first_register`. No bit: mask 0.
+struct HoldingBits {
+  uint16_t first_register;
+  uint16_t register_count;
+  uint16_t mask;
+};
+
+// The bits a row is kept in when it is a holding register row, and the bits its write as a register changes.
+inline HoldingBits holding_bits(const CodeRow &row) {
+  const bool is_in_holding_registers =
+      row.location == ValueLocation::HOLDING_REGISTER || row.write == WriteMethod::REGISTER;
+  if (!is_in_holding_registers) {
+    return {0, 0, 0};
+  }
+  if (row.type == ValueType::BIT) {
+    // A bit number past the register counts as every bit of it
+    const uint16_t mask = row.bit < 16 ? static_cast<uint16_t>(1u << row.bit) : UINT16_MAX;
+    return {row.address, 1, mask};
+  }
+  const uint16_t written_count = row.type == ValueType::UNSIGNED_32 ? 2 : 1;
+  return {row.address, std::max<uint16_t>(row.count, written_count), UINT16_MAX};
+}
+
+// True when both hold a bit of the same holding register.
+inline bool share_a_bit(const HoldingBits &first, const HoldingBits &second) {
+  const uint32_t first_end = static_cast<uint32_t>(first.first_register) + first.register_count;
+  const uint32_t second_end = static_cast<uint32_t>(second.first_register) + second.register_count;
+  const bool share_a_register = first.first_register < second_end && second.first_register < first_end;
+  return share_a_register && (first.mask & second.mask) != 0;
+}
+
+// True when the row's write as a register changes a bit that a start-type code of another name is kept in: a
+// command for the row would write that code with none of its start checks.
+inline bool writes_bits_of_another_start_code(const CodeTable &table, const CodeRow &row) {
+  if (row.write != WriteMethod::REGISTER) {
+    return false;
+  }
+  const HoldingBits written = holding_bits(row);
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &other = table.rows[index];
+    const bool is_another_start_code = is_start_code(other.code) && std::strcmp(other.code, row.code) != 0;
+    if (is_another_start_code && share_a_bit(written, holding_bits(other))) {
       return true;
     }
   }
@@ -560,6 +633,12 @@ class Stove {
     if (is_on_off_code && command.value != 0.0f && command.value != 1.0f) {
       return report(command, CommandResult::INVALID_VALUE);
     }
+    // A stove stop drops a waiting stove start only as a bit write of its register
+    const bool is_stove_start = command.code == codes::STOVE_POWER && command.value != 0.0f;
+    const bool is_one_register_bit = row->write == WriteMethod::REGISTER && row->type == ValueType::BIT;
+    if (is_stove_start && !is_one_register_bit) {
+      return report(command, CommandResult::NOT_WRITABLE);
+    }
     const bool is_start = is_start_command(command.code, command.value);
     if (is_start && !is_start_state_fresh(command)) {
       return false;
@@ -765,11 +844,14 @@ class Stove {
     return command.code == codes::STOVE_POWER && command.value == 0.0f;
   }
 
-  // The checks every command passes before its own: writable, not read only, connected, known firmware. The
-  // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough. Reports
-  // why not.
+  // The checks every command passes before its own: writable (also by is_written_with_its_own_function and
+  // writes_bits_of_another_start_code), not read only, connected, known firmware. The firmware code (D002) must be
+  // read now; for F000 = 0 its last read since the link came up is enough. Reports why not.
   bool is_sendable(const CodeRow *row, const Command &command) {
-    if (row == nullptr || row->write == WriteMethod::NONE) {
+    // A start-type write goes out only for its own code, where its start checks run
+    const bool is_writable = row != nullptr && row->write != WriteMethod::NONE &&
+                             is_written_with_its_own_function(*row) && !writes_bits_of_another_start_code(table_, *row);
+    if (!is_writable) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     if (bus_.read_only) {
@@ -976,9 +1058,6 @@ class Stove {
 
   // Sends the clear (function 0x42) when an alarm is present and its checks pass.
   bool send_clear_alarm_command(const Command &command) {
-    if (command.value != 0.0f) {
-      return report(command, CommandResult::INVALID_VALUE);
-    }
     if (!has_value(codes::ALARM)) {
       return report(command, CommandResult::ALARM_UNKNOWN);
     }

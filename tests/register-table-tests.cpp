@@ -189,19 +189,7 @@ TEST(the_three_codes_sent_with_their_own_function_are_marked) {
   CHECK(find_code(code_table(), "D104")->write == WriteMethod::BURNER_CLEANING);
 }
 
-// A write method with a function of its own, and the one code that may carry it.
-struct OwnFunctionCode {
-  WriteMethod write;
-  const char *code;
-};
-
-constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
-    {WriteMethod::CLEAR_ALARM, codes::ALARM},
-    {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
-    {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
-};
-
-// The start checks are tied to these three codes, so another code with their write method would skip them
+// The start checks are tied to these three codes, so the stove refuses another code with their write method
 TEST(no_other_code_is_sent_with_the_function_of_the_three) {
   const CodeTable &table = code_table();
   for (size_t index = 0; index < table.row_count; index++) {
@@ -219,6 +207,25 @@ TEST(the_stove_power_code_is_one_bit_written_as_a_register) {
   CHECK(row->type == ValueType::BIT);
   CHECK(row->location == ValueLocation::HOLDING_REGISTER && row->bit != NO_BIT);
   CHECK(row->write == WriteMethod::REGISTER);
+}
+
+// The stove refuses a row that writes a start-type code other than as that code
+TEST(the_stove_writes_every_written_row_of_the_table) {
+  const CodeTable &table = code_table();
+  size_t written_rows = 0;
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.write == WriteMethod::NONE) {
+      continue;
+    }
+    written_rows += 1;
+    const bool is_written = is_written_with_its_own_function(row) && !writes_bits_of_another_start_code(table, row);
+    if (!is_written) {
+      std::fprintf(stderr, "%s: the stove refuses to write this row\n", row.code);
+    }
+    CHECK(is_written);
+  }
+  CHECK(written_rows > 0);
 }
 
 TEST(the_poll_blocks_and_limit_blocks_fit_one_request_each) {
