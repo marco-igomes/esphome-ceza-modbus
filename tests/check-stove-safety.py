@@ -5,13 +5,15 @@ Run with `python3 check-stove-safety.py --esphome-config <file>...` on the outpu
 example (`make examples` does): the example rules on what ESPHome loads, with its substitutions, aliases, merge
 keys and flow forms applied. This read parses the output with PyYAML, which comes with ESPHome, and each rule
 reads a whole value.
+The read as written is a first, quick one: it finds a key by its line, so it can miss a key in another form or refuse
+a valid one, and the read of what ESPHome loads decides.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
   - a top-level key not in EXAMPLE_KEYS, or `actions:` (or the older `services:`) under `api:`: a way in that
     sends commands or installs firmware
   - under a key of EXAMPLE_PLATFORMS, an item that does not read as the key's one platform, or no item; a
     `platform:` under any other top-level key. `ota:` is one of the keys: another platform of it installs
-    firmware with no key
+    firmware with no API key
   - a key with a dot, below the top-level keys, that is not in EXAMPLE_ACTION_KEYS: ESPHome names each action and
     condition of a component so. A log tag with a dot fails too
   - a lambda whose whole text is not in EXAMPLE_LAMBDAS: the check does not read what a lambda does
@@ -115,7 +117,7 @@ SETUP_CALL = re.compile(r"\b(setup_bus|setup_stove)\s*\(")
 SETUP_FILE = COMPONENT / "ceza-modbus.cpp"
 # The two motor-run codes
 MOTOR_RUN_CODES = ("D100", "D104")
-# The only top-level keys an example may hold: any other may be a way in with no API key
+# The only top-level keys an example may hold. Before adding one, check that it opens no way in without the API key
 EXAMPLE_KEYS = frozenset({
     "substitutions", "esphome", "external_components", "esp32", "logger", "api", "ota", "wifi", "time", "uart",
     "ceza_modbus", "sensor", "binary_sensor", "text_sensor", "switch", "number", "select", "button", "climate",

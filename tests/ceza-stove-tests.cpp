@@ -5713,9 +5713,7 @@ TEST(a_table_row_with_a_write_method_the_stove_code_does_not_handle_is_refused) 
   const size_t sent_before = bench.sent.size();
   CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
   CHECK_TEXT(bench.last_result(), "E001=22 not sent: the code cannot be written");
-  bench.run(1000);
-  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(bench, sent_before);
 }
 
 // The table in use with the row of `code` kept as one whole unsigned register of scale 1.
@@ -5776,15 +5774,19 @@ TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
     const CodeRow *start_row = find_code(code_table(), start_command.code);
     CHECK(start_row != nullptr);
     // The clear and the motor runs are not written as a register, so no pair can hold them
-    if (start_row->write != WriteMethod::REGISTER || shares_its_register(*start_row)) {
+    if (start_row->write != WriteMethod::REGISTER) {
       continue;
     }
     codes_checked += 1;
+    // C002 and E002 are whole registers side by side, with no start-type code in them
+    const uint16_t first_address = find_code(code_table(), "C002")->address;
+    const uint16_t second_address = find_code(code_table(), "E002")->address;
     for (const bool is_start_code_first : {true, false}) {
       std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
-      const int other_address = start_row->address + (is_start_code_first ? 1 : -1);
-      rows.push_back({ADDED_CODE, ValueLocation::HOLDING_REGISTER, static_cast<uint16_t>(other_address), 1, NO_BIT, 1,
-                      ValueType::UNSIGNED, WriteMethod::REGISTER});
+      change_row(rows, start_command.code,
+                 [&](CodeRow &row) { row.address = is_start_code_first ? first_address : second_address; });
+      rows.push_back({ADDED_CODE, ValueLocation::HOLDING_REGISTER, is_start_code_first ? second_address : first_address,
+                      1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::REGISTER});
       const CodeTable table = code_table_with(rows);
       SimulatedBench bench(0, bus_profile(), table);
       CHECK(load_for_start(bench, start_command));
@@ -5792,6 +5794,11 @@ TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
       const size_t sent_before = bench.sent.size();
       const char *first = is_start_code_first ? start_command.code : ADDED_CODE;
       const char *second = is_start_code_first ? ADDED_CODE : start_command.code;
+      // Neither row is refused alone, so the refusal is the pair's
+      for (const char *code : {first, second}) {
+        const CodeRow *row = find_code(table, code);
+        CHECK(row != nullptr && !writes_bits_of_another_start_code(table, *row));
+      }
       CHECK_TEXT(send_pair(bench, first, second, 1.0f),
                  std::string(first) + "+" + second + "=1 not sent: the code cannot be written");
       check_no_command_goes_out(bench, sent_before);
@@ -5893,6 +5900,10 @@ TEST(a_row_of_another_code_that_changes_the_bit_of_a_start_type_code_is_not_writ
                            std::string(form.form) + " over " + start_command.code +
                                (start_write == WriteMethod::NONE ? ", itself not written" : ""));
         check_no_command_goes_out(bench, sent_before);
+        // This refusal comes before the one of a read-only board
+        bench.bus.read_only = true;
+        check_not_writable(send(bench, form.code, form.value(start_command, start_row)),
+                           std::string(form.form) + " over " + start_command.code + ", read only");
         cases_checked += 1;
       }
     }
@@ -6127,9 +6138,7 @@ TEST(a_stop_and_a_setting_are_refused_on_a_table_whose_firmware_code_has_no_regi
     CHECK_TEXT(bench.last_result(), "F000=0 " + refusals[index]);
     CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
     CHECK_TEXT(bench.last_result(), "E001=22 " + refusals[index]);
-    bench.run(1000);
-    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+    check_no_command_goes_out(bench, sent_before);
   }
 }
 
@@ -6151,9 +6160,7 @@ TEST(a_stop_and_a_setting_are_refused_on_a_profile_with_no_input_block) {
   CHECK_TEXT(bench.last_detail(), "unread: D002");
   CHECK(!bench.stove.send_command(codes::TARGET_TEMPERATURE, 22.0f, bench.now_ms, "test"));
   CHECK_TEXT(bench.last_result(), "E001=22 " + STATE_NOT_READ_TEXT);
-  bench.run(2000);
-  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(bench, sent_before);
 }
 
 TEST(a_start_is_refused_on_a_table_whose_stove_state_is_a_chrono_row) {
@@ -6184,9 +6191,7 @@ TEST(a_motor_run_on_a_table_with_a_numeric_burner_cleaning_code_refuses_a_value_
   const size_t sent_before = bench.sent.size();
   CHECK(!bench.stove.send_command(codes::BURNER_CLEANING, 7.0f, bench.now_ms, "switch Burner cleaning"));
   CHECK_TEXT(bench.last_result(), "D104=7 not sent: not a valid value");
-  bench.run(1000);
-  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(bench, sent_before);
 }
 
 // PAIRS OF SETTINGS
@@ -6205,9 +6210,7 @@ TEST(a_pair_with_a_code_that_cannot_be_written_or_two_registers_apart_is_refused
              "E001+E600=3 not sent: the code cannot be written");
   CHECK_TEXT(send_pair(bench, codes::TARGET_TEMPERATURE, codes::STOVE_POWER, 1.0f),
              "E001+F000=1 not sent: the code cannot be written");
-  bench.run(1000);
-  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(bench, sent_before);
 }
 
 TEST(a_pair_whose_first_row_is_not_one_whole_holding_register_is_refused) {
@@ -6222,8 +6225,7 @@ TEST(a_pair_whose_first_row_is_not_one_whole_holding_register_is_refused) {
     const size_t sent_before = bench.sent.size();
     CHECK_TEXT(send_pair(bench, PELLET_RECIPE_START, PELLET_RECIPE_RUN, 3.0f),
                "E617+E618=3 not sent: the code cannot be written");
-    bench.run(1000);
-    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+    check_no_command_goes_out(bench, sent_before);
   }
 }
 

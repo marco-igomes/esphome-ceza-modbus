@@ -5,7 +5,7 @@ those wires. The fourth wire carries power. Leave it unconnected.
 
 **Switch the stove off, let it cool, and unplug it from the mains before you touch J4 or connect a wire.** Do this on
 every stove, also on one where you can reach J4 while the stove is on. On the measured stove, an insert, J4 can be
-reached only with the stove off.
+reached only after the stove is switched off.
 
 **Then unplug the Ceza Wi-Fi board.** Two boards cannot both ask on the same wires.
 
@@ -26,12 +26,16 @@ the cable for a board with a Grove port.
 
 The pins are those of the measured stove's adapter board. Another stove can differ. Check each wire with a meter before
 you connect anything. Plug the stove in for this check only, do not start it, and touch only the pins of J4 with the
-probes. With nothing connected to J4, you should read:
+probes. With nothing connected to J4, measure each pin from ground:
 
-- about 25 V from ground to power
-- about 5 V on each data wire
+- power: about 25 V
+- each data wire: at most about 5 V
 
-Then unplug the stove from the mains again, and connect the wires.
+Then unplug the stove from the mains again. Connect nothing if the power pin did not read about 25 V, with no minus
+sign, or if a data wire read more than about 5 V: the pins of your stove may be in another order. If the readings fit,
+build [the circuit](#the-circuit) first. Only then connect its wires to J4.
+
+The readings behind these numbers are in [What was measured](measured.md#the-stove-it-was-measured-on).
 
 The link is plain 5 V serial: 19200 baud, 8 data bits, no parity, 1 stop bit. It is **not** RS-485. Do not use an
 RS-485 adapter.
@@ -61,11 +65,12 @@ power  (25 V)      not connected: USB powers the board
 - A level shifter between 3.3 V and 5 V should also work in place of the resistors. It is not tested.
 - On a board with pins and no Grove port, the three wires run from J4 pins 2, 3 and 4 to the board's send pin
   (`tx_pin`), receive pin (`rx_pin`) and GND, with the three resistors placed as the drawing above shows.
+- **Plug the stove in last.** Do it when every wire is connected.
 
 ## If the stove does not answer
 
-Check ground first. Then swap the requests and answers wires at J4, with the stove unplugged from the mains. Another
-adapter board may have its pins in another order.
+Unplug the stove from the mains before you touch a wire. Check ground first. Then swap the requests and answers wires at
+J4. Another adapter board may have its pins in another order.
 
 ## The cable, for a board with a Grove port
 

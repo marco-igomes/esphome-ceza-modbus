@@ -87,7 +87,7 @@ enum class CommandResult {
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
   LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
   INVALID_VALUE,     // not sent: the code cannot take this value
-  NOT_WRITABLE,      // not sent: the stove does not write this code, or not this way
+  NOT_WRITABLE,      // not sent: the code cannot be written, or not this way
 };
 
 // The user-facing text of a CommandResult.

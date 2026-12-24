@@ -175,7 +175,7 @@ TEST(the_board_info_registers_hold_no_start_type_code_and_no_written_row) {
   }
 }
 
-// writes_bits_of_another_start_code reads only rows written as a register
+// The firmware does not refuse a chrono write over a start-type code kept in a chrono program
 TEST(no_start_type_code_is_in_a_chrono_program) {
   const CodeTable &table = code_table();
   for (size_t index = 0; index < table.row_count; index++) {

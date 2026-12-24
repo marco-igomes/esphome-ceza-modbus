@@ -227,7 +227,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [The examples' safety check](#the-examples-safety-check) |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in the first lines of the script |
 | No example sends a stove command by itself | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: what they may hold is in [The examples' safety check](#the-examples-safety-check) |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
@@ -324,26 +324,38 @@ Step 1, the table file:
   - The firmware refuses a start asked more than `Stove::start_state_max_age_ms` after the request of that
     block's last read. So a round plus the block's answer time must stay under it.
   - Even then, the firmware can refuse a start asked right after the board info or a change of several values.
-- The firmware refuses to write a row that writes a start-type code under another code, or one of those codes another
-  way (`not sent: the code cannot be written`): see "A start-type write goes out only as its own code" in
-  [Where each rule lives](#where-each-rule-lives). The row before it there, "A start-type code takes only 0 or 1",
-  also holds for a code kept as a whole register.
+- The firmware refuses these writes (`not sent: the code cannot be written`):
+  - a row of another code whose write as a register changes a bit of a start-type code;
+  - a row of another code with the write method of `D012`, `D100` or `D104`;
+  - `D012`, `D100` or `D104` with any write method but its own;
+  - `F000` = 1, unless `F000` is one bit written as a register.
+
+  The functions are in [Where each rule lives](#where-each-rule-lives), "A start-type write goes out only as its own
+  code".
+- A start-type code takes only 0 or 1, also when the table keeps it as a whole register.
 - Keep the codes of `START_COMMANDS` (`ceza-stove.h`) out of the chrono programs. The tests check this.
+- Keep each chrono row inside the six programs and the seven bytes of a program. Keep `E615` and `E616` as two whole
+  registers, the second right after the first, and `E617` and `E618` the same way: one entity writes both in one
+  write. Else the firmware refuses the write (`not sent: the code cannot be written`).
 - End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does. Their fields
   are in `struct BusProfile` (`ceza-bus.h`) and `struct StoveProfile` (`ceza-stove.h`).
 - Fill in `board_info` of `struct BusProfile`, the registers the board info goes to. Keep no code of
   `START_COMMANDS` and no row the firmware writes in those registers. The tests check this.
-- Check the file before step 2. These commands build the tests of the table alone and run two of them:
+- Check the file before step 2. These commands build the tests of the table alone and run four of them:
 
   ```bash
   make -C tests clean
   make -C tests build/register-table-tests TABLE=<file>
   tests/build/register-table-tests the_stove_writes_every_written_row_of_the_table
   tests/build/register-table-tests the_stove_power_code_is_one_bit_written_as_a_register
+  tests/build/register-table-tests the_board_info_registers_hold_no_start_type_code_and_no_written_row
+  tests/build/register-table-tests no_start_type_code_is_in_a_chrono_program
   ```
 
   The first test names the first row the firmware refuses to write. The second fails when `F000` is not one bit
-  written as a register: the firmware then refuses `F000` = 1.
+  written as a register: the firmware then refuses `F000` = 1. The third fails when `board_info` is not filled in, or
+  names a register of a start-type code or of a row the firmware writes. The fourth fails when a start-type code is
+  in a chrono program.
 - The family name is the part of the file name between `ceza-` and `-registers.h`, in lower case.
 - These are the places of the tests to change for step 2:
   - the recorded rounds and limits of `tests/fixtures/`;

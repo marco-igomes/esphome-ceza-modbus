@@ -77,9 +77,9 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
    [examples](examples/README.md). Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. Plug
    the board into your computer with a USB cable and run `esphome run <your device file>`: the first install goes
    over USB. The steps are in [Setup](docs/setup.md#install).
-3. **Compare.** Add the board to your ESPHome client with the API key. In Home Assistant, that is the ESPHome
-   integration. Check that "Stove connected" is on. Check that the readings in your ESPHome client match the
-   stove's own panel. See [Setup](docs/setup.md#compare-with-the-panel).
+3. **Compare.** Check the wires once more, then plug the stove in. Add the board to your ESPHome client with the API
+   key. In Home Assistant, that is the ESPHome integration. Check that "Stove connected" is on. Check that the
+   readings in your ESPHome client match the stove's own panel. See [Setup](docs/setup.md#compare-with-the-panel).
 4. **Turn writes on.** Set `read_only: false` under `ceza_modbus:`, and list the controls you want. See
    [Entities](docs/entities.md#entity-keys). For the "Stove" switch and the thermostat, add:
 

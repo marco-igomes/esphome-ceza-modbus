@@ -20,6 +20,7 @@ controller.
 | Parameters code, `D011` | `30300001` |
 | Controller board | label `FSECZ110P0`; the print on the board ends in `Z110V1` |
 | Adapter board in the stove | label `FSECZ051P0`, print `ECSWMZ051V4`: a THERM. terminal, an RJ socket and a four-pin header, J4 |
+| Voltages at J4, from ground, with the stove plugged in and off and its Ceza Wi-Fi board connected | power 25 to 25.9 V, requests 4.6 to 4.9 V, answers 1 to 2.6 V (a meter shows an average while answers pass) |
 | Ceza Wi-Fi board it had | `ECSWCZ102V3` |
 
 The firmware code (`D002`) says where the controller keeps each value. The parameters code (`D011`) says which
@@ -42,6 +43,7 @@ factory values it holds.
   with no water circuit.
 - Power from the stove through a step-down converter.
 - A 3.3 V to 5 V level shifter in place of the resistors.
+- The voltages at J4 with nothing connected to it.
 - The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer. Also that a client shows no
   light for it.
 - The board's time from `platform: sntp`, as the example gives it. Every clock row of

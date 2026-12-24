@@ -25,10 +25,11 @@ maintainers, for what has already run.
 3. Read-only, with the stove off: a start goes out if the board is not read only. Set `read_only: true` and
    install. Check that the log over USB shows `master started, read only`. Only then turn "Stove" on. Expect "not
    sent: the board is set to read only" and no write in the log. Then set `read_only: false` again and install.
-4. Link loss: with the stove off, unplug the answer wire. Expect these results:
+4. Link loss: with the stove off, unplug the stove's cable or the answer wire at the ESP32 board, not at J4. Expect
+   these results:
    - After 10 s, "Stove connected" is off and "Stove alarm" is unknown.
    - Turn "Stove" on. Expect "not sent: no link to the stove".
-   - Plug the wire back. Expect reads only. With `send_board_info: true`, expect the board info and
+   - Plug it back. Expect reads only. With `send_board_info: true`, expect the board info and
      the clock too.
    - On an M5Stack Atom Lite, expect its LED to blink yellow while the stove does not answer. The blink ends
      once the stove answers again.
@@ -122,8 +123,9 @@ maintainers, for what has already run.
         name: Restart
     ```
 
-23. Limits read late, stove off: unplug the answer wire, then unplug the board and plug it back. Plug the wire back
-    after 10 s. Expect "the stove gave no limits in 10 s", then "stove limits read after the boot wait: restarting
-    once so every client gets the entities", one restart, and the limits read at the next boot. Do it again with
-    "Restart" in place of the power cut: expect "restart the board to get the thermostat and the numbers" and no
-    restart. Do it again with a flash over USB in place of the power cut, and note which of the two you get.
+23. Limits read late, stove off: unplug the stove's cable or the answer wire at the ESP32 board, not at J4. Then
+    unplug the board and plug it back. Plug the cable or the wire back after 10 s. Expect "the stove gave no limits
+    in 10 s", then "stove limits read after the boot wait: restarting once so every client gets the entities", one
+    restart, and the limits read at the next boot. Do it again with "Restart" in place of the power cut:
+    expect "restart the board to get the thermostat and the numbers" and no restart. Do it again with a flash over
+    USB in place of the power cut, and note which of the two you get.
