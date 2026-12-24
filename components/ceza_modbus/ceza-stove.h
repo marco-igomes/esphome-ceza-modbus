@@ -87,7 +87,7 @@ enum class CommandResult {
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
   LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
   INVALID_VALUE,     // not sent: the code cannot take this value
-  NOT_WRITABLE,      // not sent: read only, not in the table, or its row writes a start-type code not as that code
+  NOT_WRITABLE,      // not sent: the stove does not write this code, or not this way
 };
 
 // The user-facing text of a CommandResult.
@@ -795,7 +795,7 @@ class Stove {
     if (!is_frame_sent(result)) {
       return;
     }
-    // The frame went out in the bus loop running now
+    // The master ended the write in the bus loop running now
     if (command.code == codes::STOVE_POWER) {
       stove_start_went_out_ms_ = bus_.loop_time_ms();
     } else if (is_motor_run_code(command.code)) {
@@ -844,9 +844,9 @@ class Stove {
     return command.code == codes::STOVE_POWER && command.value == 0.0f;
   }
 
-  // The checks every command passes before its own: writable (also by is_written_with_its_own_function and
-  // writes_bits_of_another_start_code), not read only, connected, known firmware. The firmware code (D002) must be
-  // read now; for F000 = 0 its last read since the link came up is enough. Reports why not.
+  // The checks every command passes before its own: writable, not read only, connected, known firmware. The
+  // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough. Reports
+  // why not.
   bool is_sendable(const CodeRow *row, const Command &command) {
     // A start-type write goes out only for its own code, where its start checks run
     const bool is_writable = row != nullptr && row->write != WriteMethod::NONE &&

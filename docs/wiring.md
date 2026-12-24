@@ -3,7 +3,11 @@
 The stove's Ceza Wi-Fi board connects to the stove with four wires. The ESP32 board takes its place on three of
 those wires. The fourth wire carries power. Leave it unconnected.
 
-**Unplug the Ceza Wi-Fi board first.** Two boards cannot both ask on the same wires.
+**Switch the stove off, let it cool, and unplug it from the mains before you touch J4 or connect a wire.** Do this on
+every stove, also on one where you can reach J4 while the stove is on. On the measured stove, an insert, J4 can be
+reached only with the stove off.
+
+**Then unplug the Ceza Wi-Fi board.** Two boards cannot both ask on the same wires.
 
 The four wires end at J4, a four-pin header of the stove's adapter board. On the measured stove that board is
 labelled `FSECZ051P0`: see [What was measured](measured.md#the-stove-it-was-measured-on). The drawing shows J4, and
@@ -21,10 +25,13 @@ the cable for a board with a Grove port.
 | Ground | ground | 4, next to the RJ socket |
 
 The pins are those of the measured stove's adapter board. Another stove can differ. Check each wire with a meter before
-you connect anything. With nothing connected, you should read:
+you connect anything. Plug the stove in for this check only, do not start it, and touch only the pins of J4 with the
+probes. With nothing connected to J4, you should read:
 
 - about 25 V from ground to power
 - about 5 V on each data wire
+
+Then unplug the stove from the mains again, and connect the wires.
 
 The link is plain 5 V serial: 19200 baud, 8 data bits, no parity, 1 stop bit. It is **not** RS-485. Do not use an
 RS-485 adapter.
@@ -57,8 +64,8 @@ power  (25 V)      not connected: USB powers the board
 
 ## If the stove does not answer
 
-Check ground first. Then swap the requests and answers wires at J4. Another adapter board may have its pins in
-another order.
+Check ground first. Then swap the requests and answers wires at J4, with the stove unplugged from the mains. Another
+adapter board may have its pins in another order.
 
 ## The cable, for a board with a Grove port
 

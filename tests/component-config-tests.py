@@ -516,8 +516,6 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     platform_address = ("https://github.com/pioarduino/platform-espressif32/releases/download/55.03.31-2/"
                         "platform-espressif32.zip")
     platform_tail = "/../../../../o/r/releases/download/t/platform-espressif32.zip"
-    press = "button:\n  - platform: template\n    name: Case button\n    on_press:\n"
-    lambda_not_listed = "not a lambda an example may hold"
     whole_value_cases = {
         "framework source and platform_version of a release of ESPHome's own pass": (
             "own-addresses", pinned + f"    source: {source_address}\n    platform_version: {platform_address}\n", ""),
@@ -538,22 +536,27 @@ def run_cases(run: Run, compile_too: bool, work: Path):
             "release-space",
             pinned + '    release: "1/esp-idf-v5.5.1.tar.xz /../../../../../../../o/r/releases/download/t"\n',
             framework_source_problem),
-        "a lambda whose #define names a check": (
-            "define", press + ("      - lambda: |-\n          #define W ceza_modbus::bus().read_only\n"
-                               "          W = false;\n"), lambda_not_listed),
-        "a start with its code on the next line": (
-            "start-lines", press + '      - lambda: |-\n          ceza_modbus::send_on(\n            "F000", "x");\n',
-            lambda_not_listed),
-        "a start in a double-quoted lambda with a tab": (
-            "start-tab", press + '      - lambda: "ceza_modbus::send_on(\\"F000\\", \\"x\\");\\t"\n',
-            lambda_not_listed),
-        "a start in a lambda with a space at a line end": (
-            "start-space", press + ('      - lambda: |-\n          ceza_modbus::send_on("F000", "x"); \n'
-                                    "          int y = 0;\n"), lambda_not_listed),
         "api actions under a key with a tag": ("literal-key", "api:\n  !literal actions:\n" + actions, api_actions),
     }
     for form, (name, extra, problem) in whole_value_cases.items():
         run.check_safety(f"safety: {form}", device_file(shipped, f"case-safety-{name}", extra=extra), problem)
+
+    # A lambda that is not on the list, its text in forms ESPHome prints in different ways
+    press = "button:\n  - platform: template\n    name: Case button\n    on_press:\n"
+    lambda_cases = {
+        "a #define line": ("define", "      - lambda: |-\n          #define W ceza_modbus::bus().read_only\n"
+                                     "          W = false;\n"),
+        "a call over two lines": (
+            "call-lines", '      - lambda: |-\n          ceza_modbus::send_on(\n            "F000", "x");\n'),
+        "a tab in double quotes": ("tab", '      - lambda: "ceza_modbus::send_on(\\"F000\\", \\"x\\");\\t"\n'),
+        "a space at a line end": (
+            "line-end", '      - lambda: |-\n          ceza_modbus::send_on("F000", "x"); \n'
+                        "          int y = 0;\n"),
+    }
+    for form, (name, lambda_step) in lambda_cases.items():
+        run.check_safety(f"safety: a lambda not on the list, with {form}",
+                         device_file(shipped, f"case-safety-lambda-{name}", extra=press + lambda_step),
+                         "not a lambda an example may hold")
     run.check_safety("safety: a substitution named like a key, with a colon in its value, stops the check",
                      device_file(shipped, "case-safety-hidden-colon", substitutions='my_key: "a: b"'),
                      "not YAML as esphome config prints it")

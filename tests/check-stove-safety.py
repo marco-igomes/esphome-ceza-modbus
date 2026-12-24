@@ -7,10 +7,11 @@ keys and flow forms applied. This read parses the output with PyYAML, which come
 reads a whole value.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
-  - a top-level key not in EXAMPLE_KEYS, `actions:` (or the older `services:`) under `api:`, or an `ota:` item
-    that does not read as `platform: esphome`: a way in that sends commands or installs firmware
+  - a top-level key not in EXAMPLE_KEYS, or `actions:` (or the older `services:`) under `api:`: a way in that
+    sends commands or installs firmware
   - under a key of EXAMPLE_PLATFORMS, an item that does not read as the key's one platform, or no item; a
-    `platform:` under any other top-level key
+    `platform:` under any other top-level key. `ota:` is one of the keys: another platform of it installs
+    firmware with no key
   - a key with a dot, below the top-level keys, that is not in EXAMPLE_ACTION_KEYS: ESPHome names each action and
     condition of a component so. A log tag with a dot fails too
   - a lambda whose whole text is not in EXAMPLE_LAMBDAS: the check does not read what a lambda does
@@ -35,7 +36,7 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - a start of the stove (F000 = 1) other than through send_start, or D012 sent other than through
     send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
   - a call of a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
-    write_chrono_program) or of a UART (write_array, write_byte, write_str), or of stove().send: each skips every
+    write_chrono_program) or of a UART (write_array..., write_byte, write_str), or of stove().send: each skips every
     check of the stove
   - the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit of the bus or the
     stove, or a hook of its log, by name: each would undo a check
@@ -124,7 +125,7 @@ EXAMPLE_KEYS = frozenset({
 EXAMPLE_LINE_KEY = re.compile(r"^(.+?)[ \t]*:(?:\s|$)")
 OTA_PLATFORM_NAME = "esphome"
 # The one platform an example may hold under each top-level key that lists platforms. Before adding one, check that it
-# takes no UART and no entity id, and restores no state at boot
+# opens no way in without the API key, takes no UART and no entity id, and restores no state at boot
 EXAMPLE_PLATFORMS = {
     "sensor": COMPONENT_NAME, "binary_sensor": COMPONENT_NAME, "text_sensor": COMPONENT_NAME,
     "switch": COMPONENT_NAME, "number": COMPONENT_NAME, "select": COMPONENT_NAME, "button": COMPONENT_NAME,
@@ -136,7 +137,8 @@ EXAMPLE_ACTION_KEYS = frozenset({
     "script.execute", "script.wait", "script.stop", "script.is_running", "light.turn_on", "light.turn_off",
     "wifi.connected",
 })
-# The lambdas an example may hold, each as its whole text. Before adding one, read it whole: the check does not
+# The lambdas an example may hold, each as its whole text. Before adding one, read it whole: the check does not read
+# what it does
 EXAMPLE_LAMBDAS = frozenset({
     "return ceza_modbus::is_connected();",
     """\

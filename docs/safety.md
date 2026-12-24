@@ -20,6 +20,8 @@ clear a safety alarm, which relights the stove. It can also run the pellet feede
 - Compile it before you trust it. See [live test 1](live-tests.md). The code may differ from the builds in
   [What is tested](tested.md), a page for maintainers.
 - It starts read-only. Check each value against the stove's panel before you turn writes on.
+- Switch the stove off, let it cool, and unplug it from the mains before you wire the board. See
+  [Wiring](wiring.md).
 - Unplug the Ceza Wi-Fi board first. Each board is a master: it sends the requests on the wire, and the stove
   answers. Two masters on one wire break both.
 - On every fault (link lost, Wi-Fi lost, reboot) the board is passive. It sends no command, and the stove runs
@@ -226,7 +228,7 @@ The right column shows what a client such as Home Assistant shows.
 | More than 8 commands waiting | The next command is refused. | "not sent: too many commands waiting" |
 | A stove state the table does not know | The state reads "unknown". The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
-| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. Nothing is written at boot or link-up, except the board info and the clock when `send_board_info` is `true`. The board forgets the starts it took, so the 30 s rules of [The start checks](#the-start-checks) and [Pellet loading and burner cleaning](#pellet-loading-and-burner-cleaning) start again empty. A start of a motor run is still refused while `F000` reads 1. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
+| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. The component writes nothing at boot or link-up, except the board info and the clock when `send_board_info` is `true`. The board forgets the starts it took, so the 30 s rules of [The start checks](#the-start-checks) and [Pellet loading and burner cleaning](#pellet-loading-and-burner-cleaning) start again empty. A start of a motor run is still refused while `F000` reads 1. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
 | The stove gives no limits in the 10 s after boot | Every later component, Wi-Fi, the API and OTA among them, starts only after those 10 s. The thermostat and the numbers whose range comes from the stove are not available at this boot. Once the stove gives its limits, the board restarts once, when it is idle, and sends no command for it. After that restart, as after any, the 30 s rules start again empty: see the row above. When the board restarts and when it does not: [Options](options.md#the-stoves-limits). | Those entities missing. "Limits from stove" off, "Stove limits" `none`. |
 | The stove gives other limits than at boot | A command of the thermostat's target, fan mode or `PL` preset, or of a number whose range comes from the stove, is not sent until the board restarts. Off, heat and preset none still go. | "not sent: the stove's limits changed, restart the board"; "Limits from stove" off |
 | Stove alarm | The alarm is shown. The board clears it only through "Clear alarm". | "Stove alarm" on, with code and message |
@@ -290,12 +292,11 @@ the documents named here.
 - The examples hold no web server, MQTT, Zigbee, firmware upload over HTTP or other component that takes a
   command with no API key. Their native API and OTA need the API key, and beside ESPHome's own framework they
   fetch no code but this repository's release. They send no command to the stove by themselves. A test of this
-  folder, `tests/check-stove-safety.py`, keeps them so: an example may hold only the entity platforms, the actions
-  and conditions, and the lambdas on its lists, and anything else fails. A change to one of those lists is a
-  change to the check: a review must read it. It reads the examples only, not your device file, and it does not
+  repository, `tests/check-stove-safety.py`, keeps them so: it refuses an entity platform, a component's action or
+  condition, or a lambda that is not on its lists. It reads the examples only, not your device file, and it does not
   check a hotspot under `wifi:`. What it reads, and where its lists are, is in
   [How it works, The examples' safety check](how-it-works.md#the-examples-safety-check).
 - With `read_only: true`, the component sends no write, command or board info, whichever client asks. It holds
-  only what the component sends: an entity of ESPHome's `uart` platform, a `uart.write` action or a lambda that
-  writes to the stove's UART, added to your device file, still sends. Add none. Firmware installed over OTA, USB or
-  the ESPHome Device Builder can turn it off.
+  only what the component sends: anything else in your device file that uses the stove's UART, such as ESPHome's
+  `modbus:`, an entity of its `uart` platform, a `uart.write` action or a lambda, still sends. Add none. Firmware
+  installed over OTA, USB or the ESPHome Device Builder can turn it off.

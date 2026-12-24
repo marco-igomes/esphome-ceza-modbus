@@ -39,11 +39,15 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
      `not YAML as esphome config prints it`, look at the line it names: ESPHome hides the value of a substitution
      whose name ends in `key`, `password`, `psk` or `ssid`, and a hidden value that holds `: ` is no YAML any more.
      Rename the substitution.
-   - If it answers `is not a key an example may hold`, `only platform:` or `not a lambda an example may hold`, the
-     example holds something that is not on the check's lists (`EXAMPLE_PLATFORMS`, `EXAMPLE_ACTION_KEYS`,
-     `EXAMPLE_LAMBDAS` in `tests/check-stove-safety.py`). Add an entry only with a line in the pull request on what
-     it can reach; the comment above each list says what to check. A changed lambda of an example needs its text
-     changed in `EXAMPLE_LAMBDAS` too, and the status script also in `tests/check-status-led.py`.
+   - If it answers `is not a key an example may hold`, `only platform:`, `an example holds no platform` or `not a
+     lambda an example may hold`, the example holds something that is not on the check's lists (`EXAMPLE_KEYS`,
+     `EXAMPLE_PLATFORMS`, `EXAMPLE_ACTION_KEYS`, `EXAMPLE_LAMBDAS` in `tests/check-stove-safety.py`).
+     - Add an entry only with a line in the pull request on what it can reach; the comment above each list says what
+       to check. A change to a list is a change to the check: a review must read it.
+     - A key of `EXAMPLE_PLATFORMS` takes one platform. A second one for the same key needs a change of the check's
+       code, not only of the list.
+     - A changed lambda of an example needs its text changed in `EXAMPLE_LAMBDAS` too, and the status script also in
+       `tests/check-status-led.py`.
 
    A change to the component's options or entity keys also runs the config tests:
    `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what

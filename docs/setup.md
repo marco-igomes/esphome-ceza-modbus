@@ -16,9 +16,9 @@ page gives the detail of steps 2 and 3. See [Options](options.md) for every opti
    - Check the `time:` entry. See [The board's time](#the-boards-time).
 
    The Atom Lite example keeps its LED code in `on_boot:`, `on_connect:` and `on_disconnect:`. Add your own steps to
-   those lists as more items. A step that sends a command to the stove (`switch.turn_on`, `button.press`,
-   `climate.control`, `number.set`, `select.set`, or a lambda that does the same) runs with nobody asking, each time
-   its trigger fires: the board cannot tell it from a press. See [The start checks](safety.md#the-start-checks).
+   those lists as more items. A step that sends a command to the stove (any action of a stove entity, such as
+   `switch.turn_on` or `number.set`, or a lambda that does the same) runs with nobody asking, each time its trigger
+   fires: the board cannot tell it from a press. See [The start checks](safety.md#the-start-checks).
 2. Put your Wi-Fi name, your Wi-Fi password and an API key in your `secrets.yaml`. The file
    `examples/secrets.example.yaml` lists them. Make the key with `openssl rand -base64 32`.
    - OTA uploads use the same key. OTA means "over the air", an upload over Wi-Fi. ESPHome refuses an OTA key that

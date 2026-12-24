@@ -228,7 +228,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
 | No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [The examples' safety check](#the-examples-safety-check) |
-| No example sends a stove command by itself | the example device files; `tests/check-stove-safety.py` lets them hold only the entity platforms, the actions and conditions, and the lambdas on its lists, as written and as ESPHome loads them: [The examples' safety check](#the-examples-safety-check) |
+| No example sends a stove command by itself | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: what they may hold is in [The examples' safety check](#the-examples-safety-check) |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
@@ -256,7 +256,8 @@ The table maps each code to a register. What a code is, its letter and the codes
   2. Keep the rows sorted by code.
   3. Prove the row on the stove before an entity sends it. Read it only, against the stove's panel.
 
-  The tests check the order and that its registers sit in a poll block.
+  The tests check the order, that its registers sit in a poll block, and that the firmware does not refuse to write
+  the row: see "A start-type write goes out only as its own code" in [Where each rule lives](#where-each-rule-lives).
 - A code not in the table reads unknown and sends nothing ("not sent: the code cannot be written").
 - Each command ends with one result. See [Command results](entities.md#command-results).
 - See [What is tested](tested.md#table-rows-not-proven) for the rows of the table not proven on the stove.
@@ -323,16 +324,26 @@ Step 1, the table file:
   - The firmware refuses a start asked more than `Stove::start_state_max_age_ms` after the request of that
     block's last read. So a round plus the block's answer time must stay under it.
   - Even then, the firmware can refuse a start asked right after the board info or a change of several values.
-- The stove refuses a row that writes a start-type code under another code
-  (`not sent: the code cannot be written`):
-  - a row whose write changes a bit of a holding register where `F000`, `F001`, `F003`, `F004`, `D012`, `D100` or
-    `D104` is kept;
-  - a row with the write method of `D012`, `D100` or `D104`.
-- The stove writes `D012`, `D100` and `D104` only with their own write method, and `F000` = 1 only when `F000` is
-  one bit written as a register. `make TABLE=<file>` names a row the stove refuses
-  (`the_stove_writes_every_written_row_of_the_table`).
+- The firmware refuses to write a row that writes a start-type code under another code, or one of those codes another
+  way (`not sent: the code cannot be written`): see "A start-type write goes out only as its own code" in
+  [Where each rule lives](#where-each-rule-lives). The row before it there, "A start-type code takes only 0 or 1",
+  also holds for a code kept as a whole register.
+- Keep the codes of `START_COMMANDS` (`ceza-stove.h`) out of the chrono programs. The tests check this.
 - End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does. Their fields
   are in `struct BusProfile` (`ceza-bus.h`) and `struct StoveProfile` (`ceza-stove.h`).
+- Fill in `board_info` of `struct BusProfile`, the registers the board info goes to. Keep no code of
+  `START_COMMANDS` and no row the firmware writes in those registers. The tests check this.
+- Check the file before step 2. These commands build the tests of the table alone and run two of them:
+
+  ```bash
+  make -C tests clean
+  make -C tests build/register-table-tests TABLE=<file>
+  tests/build/register-table-tests the_stove_writes_every_written_row_of_the_table
+  tests/build/register-table-tests the_stove_power_code_is_one_bit_written_as_a_register
+  ```
+
+  The first test names the first row the firmware refuses to write. The second fails when `F000` is not one bit
+  written as a register: the firmware then refuses `F000` = 1.
 - The family name is the part of the file name between `ceza-` and `-registers.h`, in lower case.
 - These are the places of the tests to change for step 2:
   - the recorded rounds and limits of `tests/fixtures/`;
@@ -397,13 +408,10 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
 
 ### The examples' safety check
 
-`tests/check-stove-safety.py` lets the example device files hold only what its lists name: the top-level keys of
-`EXAMPLE_KEYS`, one platform under each key of `EXAMPLE_PLATFORMS`, the actions and conditions of
-`EXAMPLE_ACTION_KEYS` (ESPHome names each with a dot, such as `light.turn_on`, and every other key with a dot
-fails), and the lambdas of `EXAMPLE_LAMBDAS`, each word for word. Anything else fails, so a new kind of step fails
-until someone adds it to a list. Its docstring lists every other rule: the ways in, the parts from another file,
-the code fetched from elsewhere and the build settings it refuses. It reads the example device files only, not your
-device file.
+`tests/check-stove-safety.py` lets the example device files hold only the top-level keys, the platforms, the
+lambdas, and the actions and conditions with a dot in their name (such as `light.turn_on`) that its lists name.
+ESPHome's own steps with no dot, such as `delay` and `if`, are on no list; what they hold is checked. The docstring
+of the script and the comment over each list say the rest. Of device files it reads only the examples.
 
 It reads each example as written, and as ESPHome loads it (`make -C tests examples`), so a substitution, a merge
 key or a flow form does not hide a line. For the second read it parses the output of `esphome config` with PyYAML,

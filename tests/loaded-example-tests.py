@@ -106,13 +106,13 @@ def loaded_boot_step(step: str) -> str:
 
 
 def loaded_lambda(code: str) -> str:
-    """The same with a lambda that runs `code`, printed as a `|-` block."""
+    """An output that runs `code` at boot, printed as a `|-` block."""
     return loaded_boot_step(f"lambda: !lambda |-\n            {code}")
 
 
 def quoted_lambda(code: str) -> str:
-    """The same with `code` printed on one line in double quotes, as ESPHome prints a lambda that holds a tab or a
-    space before a line break; `code` is the text between the quotes."""
+    """An output that runs `code` at boot, printed on one line in double quotes, as ESPHome prints a lambda that holds
+    a tab or a space before a line break; `code` is the text between the quotes."""
     return loaded_boot_step(f'lambda: !lambda "{code}"')
 
 
@@ -155,6 +155,8 @@ PLANTED_LOADED_BREAKS = {
     "lambda_tag_on_a_delay": loaded_boot_step("delay: !lambda |-\n            return 1000;"),
     "script_parameter": LOADED_API_AND_OTA + ("script:\n  - id: device_script_x\n    parameters:\n      wait_ms: int\n"
                                               "    then:\n      - delay: 1s\n    mode: single\n"),
+    "script_as_a_mapping_with_a_parameter": LOADED_API_AND_OTA + (
+        "script:\n  id: device_script_x\n  parameters:\n    wait_ms: int\n  then:\n    - delay: 1s\n  mode: single\n"),
     "web_server": LOADED_API_AND_OTA + "web_server:\n  port: 80\n",
     "includes": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes:\n    - extra.h\n",
     "includes_c": LOADED_API_AND_OTA + "esphome:\n  name: x\n  includes_c:\n    - extra.c\n",
@@ -252,10 +254,10 @@ PLANTED_ON_BOTH_READS = (
     "switch_turn_on_at_connect", "homeassistant_action_at_boot", "logger_log_at_boot", "top_level_key_with_a_dot",
     "key_with_another_character", "lambda_by_a_made_up_variable", "lambda_uart_write_bytes",
     "lambda_set_read_only", "listed_lambda_with_a_sign_changed", "lambda_tag_on_a_delay", "script_parameter",
-    "web_server", "includes", "includes_c", "libraries", "platformio_options_lib_deps",
-    "platformio_options_holding_an_option", "build_flags", "environment_variables", "framework_components",
-    "framework_source", "framework_platform_version", "secret_on_the_access_point", "secret_as_a_key",
-    "secret_on_a_name",
+    "script_as_a_mapping_with_a_parameter", "web_server", "includes", "includes_c", "libraries",
+    "platformio_options_lib_deps", "platformio_options_holding_an_option", "build_flags", "environment_variables",
+    "framework_components", "framework_source", "framework_platform_version", "secret_on_the_access_point",
+    "secret_as_a_key", "secret_on_a_name",
 )
 # Outputs of `esphome config` the check must pass: forms near a rule that break none
 PLANTED_LOADED_PASSES = {

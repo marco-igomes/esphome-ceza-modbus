@@ -19,7 +19,7 @@ A device file has one `ceza_modbus:`, because one board serves one stove.
 | Option | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `id` | made by ESPHome | | The name other parts of the file use for the component. The examples use `device_ceza_modbus`. |
-| `read_only` | `true` | `true` or `false` | `true`: the board never writes to the stove. `false`: the controls send commands. |
+| `read_only` | `true` | `true` or `false` | `true`: the component never writes to the stove. `false`: the controls send commands. |
 | `allow_unknown_firmware` | `false` | `true` or `false` | `true`: writes go out whatever firmware code (`D002`) the stove reads. See the note below this table. |
 | `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal, the clock and one state value, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time), and for the state value [What the board sends](setup.md#what-the-board-sends-to-the-stove). |
 | `uart_id` | the file's `uart:` entry | a `uart:` entry | The line to the stove. Set it when the file has more than one `uart:` entry. See the note below this table. |

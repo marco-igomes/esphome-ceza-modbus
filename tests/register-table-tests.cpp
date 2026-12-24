@@ -148,6 +148,46 @@ TEST(the_values_a_ceza_wifi_board_writes_about_itself_are_read_only) {
   }
 }
 
+// The board info is written with none of the start checks
+TEST(the_board_info_registers_hold_no_start_type_code_and_no_written_row) {
+  const BoardInfoRegisters &board_info = bus_profile().board_info;
+  // 0 in a table file that leaves .board_info out
+  CHECK(board_info.ssid_register_count > 0u);
+  const HoldingBits blocks[] = {
+      {board_info.state_register, 1, UINT16_MAX},
+      {board_info.signal_register, 1, UINT16_MAX},
+      {board_info.ip_address_register, IP_ADDRESS_REGISTER_COUNT, UINT16_MAX},
+      {board_info.ssid_register, board_info.ssid_register_count, UINT16_MAX},
+  };
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (!is_start_code(row.code) && row.write == WriteMethod::NONE) {
+      continue;
+    }
+    for (const HoldingBits &block : blocks) {
+      const bool is_in_board_info = share_a_bit(holding_bits(row), block);
+      if (is_in_board_info) {
+        std::fprintf(stderr, "%s: the board info is written to this row's registers\n", row.code);
+      }
+      CHECK(!is_in_board_info);
+    }
+  }
+}
+
+// writes_bits_of_another_start_code reads only rows written as a register
+TEST(no_start_type_code_is_in_a_chrono_program) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    const bool is_in_chrono_program = row.location == ValueLocation::CHRONO || row.write == WriteMethod::CHRONO;
+    if (is_start_code(row.code) && is_in_chrono_program) {
+      std::fprintf(stderr, "%s: a start-type code in a chrono program\n", row.code);
+    }
+    CHECK(!is_start_code(row.code) || !is_in_chrono_program);
+  }
+}
+
 TEST(the_technical_menu_password_is_not_in_the_table) {
   CHECK(find_code(code_table(), "C102") == nullptr);
   CHECK(find_code(code_table(), "C103") == nullptr);
@@ -189,7 +229,7 @@ TEST(the_three_codes_sent_with_their_own_function_are_marked) {
   CHECK(find_code(code_table(), "D104")->write == WriteMethod::BURNER_CLEANING);
 }
 
-// The start checks are tied to these three codes, so the stove refuses another code with their write method
+// The start checks are tied to these three codes, so the firmware refuses another code with their write method
 TEST(no_other_code_is_sent_with_the_function_of_the_three) {
   const CodeTable &table = code_table();
   for (size_t index = 0; index < table.row_count; index++) {
@@ -209,7 +249,7 @@ TEST(the_stove_power_code_is_one_bit_written_as_a_register) {
   CHECK(row->write == WriteMethod::REGISTER);
 }
 
-// The stove refuses a row that writes a start-type code other than as that code
+// The firmware refuses a row that writes a start-type code other than as that code
 TEST(the_stove_writes_every_written_row_of_the_table) {
   const CodeTable &table = code_table();
   size_t written_rows = 0;
@@ -221,7 +261,7 @@ TEST(the_stove_writes_every_written_row_of_the_table) {
     written_rows += 1;
     const bool is_written = is_written_with_its_own_function(row) && !writes_bits_of_another_start_code(table, row);
     if (!is_written) {
-      std::fprintf(stderr, "%s: the stove refuses to write this row\n", row.code);
+      std::fprintf(stderr, "%s: the firmware refuses to write this row\n", row.code);
     }
     CHECK(is_written);
   }

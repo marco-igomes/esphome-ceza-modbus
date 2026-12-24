@@ -119,7 +119,7 @@ ESPHOME_PLATFORM_ADDRESS = ("https://github.com/pioarduino/platform-espressif32/
 
 
 # The status script of the Atom Lite example, as the check's list holds it
-STATUS_SCRIPT_LAMBDA = next(text for text in STOVE_SAFETY.EXAMPLE_LAMBDAS if "\n" in text)
+STATUS_SCRIPT_LAMBDA = next(text for text in STOVE_SAFETY.EXAMPLE_LAMBDAS if "Blink yellow" in text)
 # The one-line lambda the check's list holds
 LISTED_LAMBDA = "return ceza_modbus::is_connected();"
 
@@ -233,6 +233,9 @@ PLANTED_BREAKS = {
     "action_key_as_a_quoted_key": boot_step('"homeassistant.action": x'),
     "action_key_with_a_space_before_its_colon": boot_step("homeassistant.action : x"),
     "action_key_in_a_flow_mapping": boot_step("{homeassistant.action: {action: x}}"),
+    "action_key_in_a_flow_list": boot_step("[switch.turn_on: x]"),
+    "action_key_second_in_a_flow_mapping": boot_step("{delay: 1s, switch.turn_on: x}"),
+    "quoted_action_key_in_a_flow_mapping": boot_step('{"switch.turn_on": x}'),
     "top_level_key_with_a_dot": "switch.turn_on: x\n",
     "lambda_by_a_made_up_variable": boot_lambda("ceza_modbus_stoveswitch_id->turn_on();"),
     "lambda_uart_write_bytes": boot_lambda('uart_write_bytes(UART_NUM_1, "\\x01", 1);'),
@@ -242,7 +245,9 @@ PLANTED_BREAKS = {
     "status_script_with_a_line_changed": status_script(STATUS_SCRIPT_LAMBDA.replace("Blink yellow", "Blink blue")),
     "listed_lambda_with_a_line_below": boot_step(f"lambda: {LISTED_LAMBDA}\n        return true;"),
     "lambda_in_a_flow_mapping": boot_step("if: {condition: {lambda: 'return true;'}, then: [{delay: 1s}]}"),
+    "quoted_lambda_key_in_a_flow_mapping": boot_step("{\"lambda\": 'return true;'}"),
     "lambda_tag_on_a_delay": boot_step("delay: !lambda 'return 1000;'"),
+    "lambda_tag_in_a_flow_mapping": boot_step("{delay: !lambda 'return 1000;'}"),
     "script_parameter": ("script:\n  - id: device_script_x\n    parameters:\n      wait_ms: int\n    then:\n"
                          "      - delay: 1s\n"),
     "script_as_a_mapping_with_a_parameter": ("script:\n  id: device_script_x\n  parameters:\n    wait_ms: int\n"
@@ -329,6 +334,8 @@ PLANTED_PASSES = {
     "listed_lambda_in_a_clip_block": boot_step(f"lambda: |\n        {LISTED_LAMBDA}"),
     "listed_lambda_after_its_tag": boot_step(f"lambda: !lambda '{LISTED_LAMBDA}'"),
     "listed_lambda_with_spaces_at_its_ends": boot_lambda(f"  {LISTED_LAMBDA}  "),
+    "listed_lambda_with_a_key_below_at_its_column": boot_step(f"lambda: '{LISTED_LAMBDA}'\n      priority: 600"),
+    "listed_lambda_with_a_blank_line_after_it": boot_lambda(LISTED_LAMBDA) + "\n",
     "script_parameters_holding_nothing": ("script:\n  - id: device_script_x\n    parameters: {}\n    then:\n"
                                           "      - delay: 1s\n"),
     "id_on_a_stove_entity": "switch:\n  - platform: ceza_modbus\n    stove:\n      id: device_switch_stove\n",
@@ -359,6 +366,7 @@ TEXT_SENSOR_BASES = "public esphome::PollingComponent,\n                        
 SWITCH_SETUP = "  void setup() override {}\n"
 BOOT_STATE_KEYS_LINE = "BOOT_STATE_KEYS = (CONF_RESTORE_MODE, CONF_INITIAL_STATE, CONF_RESTORE_STATE)"
 PELLET_LOADING_ROW = '"name": "Pellet loading", "code": "D100", "icon": "mdi:grain", "entity_category": "config",'
+BURNER_CLEANING_ROW = '"name": "Burner cleaning", "code": "D104", "icon": "mdi:broom", "entity_category": "config",'
 # A new class that takes the stove's limits, its constructor's body to fill in
 LIMITS_LISTENER_CLASS = ("class StoveCase : public LimitsListener {{\n public:\n"
                          "  explicit StoveCase(CezaModbus *hub) {{{}}}\n"
@@ -366,7 +374,7 @@ LIMITS_LISTENER_CLASS = ("class StoveCase : public LimitsListener {{\n public:\n
 
 
 def added_at_end(file_name: str, text: str) -> tuple[str, None, str]:
-    """A change that adds `text` at the end of the component's file `file_name`, a new file when there is none."""
+    """A change that adds `text` at the end of the component's file `file_name`."""
     return file_name, None, text
 
 
@@ -387,6 +395,7 @@ PLANTED_COMPONENT_BREAKS = {
     "plain_start_as_a_number": button_code('send_command("F000", 1.0f, "x");'),
     "plain_start_as_a_code_name": button_code('send_on(codes::STOVE_POWER, "x");'),
     "plain_start_as_a_fraction": button_code('send_command("F000", 0.5f, "x");'),
+    "plain_start_as_a_variable": button_code('send_command("F000", x, "x");'),
     "alarm_command_as_a_code_name": button_code('send_command(codes::ALARM, 0, "x");'),
     "bus_write_register_bits": button_code("bus().write_register_bits(0x0007, 1, 1, millis(), nullptr);"),
     "bus_write_registers": button_code("bus().write_registers(0x0008, {21}, millis(), nullptr);"),
@@ -421,6 +430,8 @@ PLANTED_COMPONENT_BREAKS = {
     "switch_inverted_allowed": ("switch/__init__.py", "block_inverted=True,", "block_inverted=False,"),
     "pellet_loading_without_config": ("switch/__init__.py", PELLET_LOADING_ROW, PELLET_LOADING_ROW.replace(
         ' "entity_category": "config",', "")),
+    "burner_cleaning_without_config": ("switch/__init__.py", BURNER_CLEANING_ROW, BURNER_CLEANING_ROW.replace(
+        ' "entity_category": "config",', "")),
     "climate_names_a_restore": added_at_end("climate/__init__.py", 'RESTORE_MODE = "RESTORE"\n'),
     "number_sends_the_stove_power": ("number/__init__.py", '"write_codes": ["E001"]', '"write_codes": ["F000"]'),
     "switch_sends_the_stove_power": ("switch/__init__.py", '"code": "F004"', '"code": "F000"'),
@@ -448,6 +459,7 @@ PLANTED_COMPONENT_PASSES = {
     "member_in_a_comment": added_at_end("number/stove-number.cpp", "// bus().read_only is set by setup_bus only\n"),
     "restore_in_a_climate_comment": added_at_end("climate/__init__.py", "# the thermostat restores nothing at boot\n"),
     "clear_alarm_helper": added_at_end("button/stove-button.cpp", 'void x() { send_clear_alarm("x"); }\n'),
+    "stove_stop_as_a_number": button_code('send_command("F000", 0, "x");'),
     "thermostat_change": button_code('send_climate_change(stove(), change, 5, "x");'),
     "own_setter_of_a_check_option": added_at_end("ceza-modbus.cpp", "void x() { this->read_only_ = true; }\n"),
     "limits_listener_registered_in_its_class": added_at_end(
@@ -766,8 +778,7 @@ def planted_folder(folder: Path, extra_file: str | None = None, extra_path: str 
     if component_change is not None:
         file_name, old, new = component_change
         path = component / file_name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        text = path.read_text(encoding="utf-8")
         text = text + new if old is None else changed_once(text, (old, new), file_name)
         path.write_text(text, encoding="utf-8")
     return folder

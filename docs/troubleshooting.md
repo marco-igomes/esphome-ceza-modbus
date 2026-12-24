@@ -7,7 +7,7 @@ which `esphome config` refuses a device file, and the known limits.
 
 | Symptom | Fix |
 | --- | --- |
-| "Stove connected" stays off | Check ground and the three resistors. Then swap the two data wires. See [Wiring](wiring.md#if-the-stove-does-not-answer). Also unplug the Ceza Wi-Fi board. |
+| "Stove connected" stays off | Check ground and the three resistors. Then swap the two data wires, with the stove unplugged from the mains. See [Wiring](wiring.md#if-the-stove-does-not-answer). Also unplug the Ceza Wi-Fi board. |
 | Every write ends "not sent: unknown controller firmware" | The firmware code is not in the table. See [Setup](setup.md#a-firmware-code-the-table-does-not-list). |
 | Every write ends "not sent: the board is set to read only" | Set `read_only: false` once the readings match the panel. |
 | A command ends "not sent: …" or "not confirmed …" | Look the result up in [Command results](entities.md#command-results). |

@@ -62,7 +62,7 @@ uart:
 
 ceza_modbus:
   id: device_ceza_modbus
-  # true (the default) for the first start on a new stove: the board only reads, and writes nothing to the stove.
+  # true (the default) for the first start on a new stove: the component only reads, and writes nothing to the stove.
   # false once the readings look right: the controls then send commands.
   read_only: true
   allow_unknown_firmware: false

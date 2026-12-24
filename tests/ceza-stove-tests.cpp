@@ -460,6 +460,7 @@ TEST(the_alarm_code_is_not_sent_as_a_plain_command) {
   SimulatedBench bench;
   start(bench, "poll-round-alarm.txt");
   CHECK_TEXT(send(bench, codes::ALARM, 0.0f), "D012=0 not sent: the code cannot be written");
+  CHECK_TEXT(send(bench, codes::ALARM, 1.0f), "D012=1 not sent: the code cannot be written");
   CHECK_TEXT(send(bench, codes::ALARM, 3.0f), "D012=3 not sent: the code cannot be written");
   bench.run(1500);
   CHECK_EQUAL(bench.wire.requests_with_function(functions::CLEAR_ALARM).size(), 0u);
@@ -3941,8 +3942,8 @@ constexpr uint32_t LINK_LOSS_STOVE_LOOP_LATE_MS[] = {0, 50, 200, 1000};
 // How long the two loops run at the board's periods before a test begins.
 constexpr uint32_t BOARD_TIMING_FIRST_RUN_MS = 200;
 
-// Runs `run_one` for each late time of `stove_loop_late_ms`, every place the stove loop can fall after a bus
-// loop, and both orders.
+// Runs `run_one` for each late time of `stove_loop_late_ms`, the stove loop at five places 10 ms apart, and both
+// orders of the two loops.
 static void for_every_board_loop_line_up(std::span<const uint32_t> stove_loop_late_ms,
                                          const std::function<void(uint32_t late_ms, uint32_t phase_ms,
                                                                   bool stove_loop_first)> &run_one) {
@@ -4027,7 +4028,7 @@ TEST(a_clear_waiting_through_a_link_loss_starts_nothing_however_the_board_loops_
       });
 }
 
-TEST(the_wait_after_a_motor_run_start_holds_until_10_s_after_its_frame_at_the_board_loop_periods) {
+TEST(the_wait_after_a_motor_run_start_holds_until_10_s_at_the_board_loop_periods) {
   SimulatedBench bench;
   start_with_the_power_bit_off(bench, "poll-round-off.txt");
   bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
@@ -4152,7 +4153,8 @@ static uint32_t begin_wait_after_a_start(SimulatedBench &bench, const WaitAfterA
 }
 
 // Runs at the board's periods to the last bus loop before `due_by_ms + late_ms`, with the stove loop due last at
-// or before `due_by_ms` held until then. Returns that time: a step of the rest runs the stove loop on it.
+// or before `due_by_ms` held until then. Returns that time: the caller then steps the bench by that time less
+// `now_ms`, and the stove loop runs in that step.
 static uint32_t run_until_before_the_stove_loop_held_to(SimulatedBench &bench, uint32_t due_by_ms,
                                                         uint32_t late_ms) {
   while (bench.stove_loop_at_ms.back() + 2 * BOARD_STOVE_LOOP_INTERVAL_MS <= due_by_ms) {
@@ -5650,14 +5652,35 @@ static size_t frames_that_act(const SimulatedBench &bench, size_t first_index) {
   return count;
 }
 
-// The table in use with the row of `code` changed by `change`.
-static std::vector<CodeRow> rows_with_changed(const char *code, const std::function<void(CodeRow &)> &change) {
-  std::vector<CodeRow> rows = copy_of_code_rows();
+// Checks that `result` says the code cannot be written; prints `what` was asked when it does not.
+static void check_not_writable(const std::string &result, const std::string &what) {
+  const bool is_not_writable = result.ends_with(" not sent: the code cannot be written");
+  if (!is_not_writable) {
+    std::fprintf(stderr, "%s: %s\n", what.c_str(), result.c_str());
+  }
+  CHECK(is_not_writable);
+}
+
+// Checks that no frame sent from `first_index` on acts on the stove, also 1.5 s later, and no command was taken.
+static void check_no_command_goes_out(SimulatedBench &bench, size_t first_index) {
+  bench.run(1500);
+  CHECK_EQUAL(frames_that_act(bench, first_index), 0u);
+  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+// Changes the row of `code` in `rows` by `change`.
+static void change_row(std::vector<CodeRow> &rows, const char *code, const std::function<void(CodeRow &)> &change) {
   for (CodeRow &row : rows) {
     if (row.code == std::string(code)) {
       change(row);
     }
   }
+}
+
+// The table in use with the row of `code` changed by `change`.
+static std::vector<CodeRow> rows_with_changed(const char *code, const std::function<void(CodeRow &)> &change) {
+  std::vector<CodeRow> rows = copy_of_code_rows();
+  change_row(rows, code, change);
   return rows;
 }
 
@@ -5704,18 +5727,6 @@ static std::vector<CodeRow> rows_with_a_whole_register(const char *code) {
   });
 }
 
-// The row of `rows` that is one whole numeric holding register at `address`, written as a register; else nullptr.
-static const CodeRow *whole_register_at(const std::vector<CodeRow> &rows, uint16_t address) {
-  for (const CodeRow &row : rows) {
-    const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
-    if (row.address == address && row.location == ValueLocation::HOLDING_REGISTER && is_number && row.count == 1 &&
-        row.write == WriteMethod::REGISTER) {
-      return &row;
-    }
-  }
-  return nullptr;
-}
-
 // True when another start-type code is kept in the register of this start-type code's row.
 static bool shares_its_register(const CodeRow &start_row) {
   for (const StartCommand &other_command : START_COMMANDS) {
@@ -5751,53 +5762,45 @@ TEST(a_start_type_code_kept_as_a_whole_register_takes_only_0_or_1) {
     CHECK_TEXT(send(bench, start_command.code, NAN), code + "=nan not sent: not a valid value");
     CHECK_TEXT(send(bench, start_command.code, 7.0f), code + "=7 not sent: not a valid value");
     CHECK_TEXT(send(bench, start_command.code, -1.0f), code + "=-1 not sent: not a valid value");
-    bench.run(1500);
-    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+    check_no_command_goes_out(bench, sent_before);
   }
   CHECK(codes_checked > 0);
 }
 
+// A code no table has; it sorts after every code of the table in use.
+constexpr const char *ADDED_CODE = "Z999";
+
 TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
-  bool is_start_code_first_checked = false;
-  bool is_start_code_second_checked = false;
+  size_t codes_checked = 0;
   for (const StartCommand &start_command : START_COMMANDS) {
-    const std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
-    const CodeRow *row = find_code(code_table_with(rows), start_command.code);
-    CHECK(row != nullptr);
-    if (whole_register_at(rows, row->address) != row) {
+    const CodeRow *start_row = find_code(code_table(), start_command.code);
+    CHECK(start_row != nullptr);
+    // The clear and the motor runs are not written as a register, so no pair can hold them
+    if (start_row->write != WriteMethod::REGISTER || shares_its_register(*start_row)) {
       continue;
     }
-    const CodeRow *next = whole_register_at(rows, row->address + 1);
-    const CodeRow *previous = whole_register_at(rows, row->address - 1);
-    for (const CodeRow *other : {next, previous}) {
-      if (other == nullptr) {
-        continue;
-      }
+    codes_checked += 1;
+    for (const bool is_start_code_first : {true, false}) {
+      std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
+      const int other_address = start_row->address + (is_start_code_first ? 1 : -1);
+      rows.push_back({ADDED_CODE, ValueLocation::HOLDING_REGISTER, static_cast<uint16_t>(other_address), 1, NO_BIT, 1,
+                      ValueType::UNSIGNED, WriteMethod::REGISTER});
       const CodeTable table = code_table_with(rows);
       SimulatedBench bench(0, bus_profile(), table);
       CHECK(load_for_start(bench, start_command));
       bench.run_until_ready();
       const size_t sent_before = bench.sent.size();
-      const CodeRow *first = other == next ? row : other;
-      const CodeRow *second = other == next ? other : row;
-      // A value the other register holds: inside its limits
-      const int held = static_cast<int>(bench.stove.get_number(other->code));
-      CHECK_TEXT(send_pair(bench, first->code, second->code, static_cast<float>(held)),
-                 std::string(first->code) + "+" + second->code + "=" + std::to_string(held) +
-                     " not sent: the code cannot be written");
-      bench.run(1500);
-      CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-      CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
-      is_start_code_first_checked = is_start_code_first_checked || other == next;
-      is_start_code_second_checked = is_start_code_second_checked || other == previous;
+      const char *first = is_start_code_first ? start_command.code : ADDED_CODE;
+      const char *second = is_start_code_first ? ADDED_CODE : start_command.code;
+      CHECK_TEXT(send_pair(bench, first, second, 1.0f),
+                 std::string(first) + "+" + second + "=1 not sent: the code cannot be written");
+      check_no_command_goes_out(bench, sent_before);
     }
   }
-  CHECK(is_start_code_first_checked);
-  CHECK(is_start_code_second_checked);
+  CHECK(codes_checked > 0);
 }
 
-// A bit no code of the table is kept in, in each register of a start-type code.
+// A bit that no code uses in the registers of the start-type codes.
 constexpr uint8_t FREE_BIT = 14;
 
 // The codes of START_COMMANDS the table keeps as one bit written as a register, each with its row.
@@ -5817,6 +5820,9 @@ static uint16_t register_with_start_value(const StartCommand &start_command, con
   return start_command.value != 0.0f ? static_cast<uint16_t>(1u << start_row.bit) : 0;
 }
 
+// The start's value itself, for a row that is one bit.
+static float start_value(const StartCommand &start_command, const CodeRow &) { return start_command.value; }
+
 // One way the row of another code can change the bit of a start-type code: the code, the change to its row, and
 // the value that writes the start's value into that bit.
 struct RowOverAStartBit {
@@ -5832,25 +5838,18 @@ static const RowOverAStartBit ROWS_OVER_A_START_BIT[] = {
        row.address = start_row.address;
        row.bit = start_row.bit;
      },
-     [](const StartCommand &start_command, const CodeRow &) { return start_command.value; }},
+     start_value},
     {"a whole register at its address", "E002",
-     [](CodeRow &row, const CodeRow &start_row) { row.address = start_row.address; },
-     [](const StartCommand &start_command, const CodeRow &start_row) {
-       return static_cast<float>(register_with_start_value(start_command, start_row));
-     }},
+     [](CodeRow &row, const CodeRow &start_row) { row.address = start_row.address; }, register_with_start_value},
     {"two registers, the second at its address", "D004",
      [](CodeRow &row, const CodeRow &start_row) { row.address = static_cast<uint16_t>(start_row.address - 1); },
-     [](const StartCommand &start_command, const CodeRow &start_row) {
-       return static_cast<float>(register_with_start_value(start_command, start_row));
-     }},
+     register_with_start_value},
     {"two registers counted as one, the second at its address", "D004",
      [](CodeRow &row, const CodeRow &start_row) {
        row.address = static_cast<uint16_t>(start_row.address - 1);
        row.count = 1;
      },
-     [](const StartCommand &start_command, const CodeRow &start_row) {
-       return static_cast<float>(register_with_start_value(start_command, start_row));
-     }},
+     register_with_start_value},
     {"two registers, the first at its address", "D004",
      [](CodeRow &row, const CodeRow &start_row) { row.address = start_row.address; },
      [](const StartCommand &start_command, const CodeRow &start_row) {
@@ -5861,43 +5860,44 @@ static const RowOverAStartBit ROWS_OVER_A_START_BIT[] = {
        row.address = start_row.address;
        row.write = WriteMethod::REGISTER;
      },
-     [](const StartCommand &start_command, const CodeRow &start_row) {
-       return static_cast<float>(register_with_start_value(start_command, start_row));
-     }},
+     register_with_start_value},
     {"a bit row with a bit number past the register", "F106",
      [](CodeRow &row, const CodeRow &start_row) {
        row.address = start_row.address;
        row.bit = NO_BIT;
      },
-     [](const StartCommand &start_command, const CodeRow &) { return start_command.value; }},
+     start_value},
 };
+
+// The table in use with the row of `form` over the bit of `start_row`, whose own code is written by `start_write`.
+static std::vector<CodeRow> rows_over_a_start_bit(const RowOverAStartBit &form, const CodeRow &start_row,
+                                                  WriteMethod start_write) {
+  std::vector<CodeRow> rows = rows_with_changed(form.code, [&](CodeRow &row) { form.change(row, start_row); });
+  change_row(rows, start_row.code, [&](CodeRow &row) { row.write = start_write; });
+  return rows;
+}
 
 TEST(a_row_of_another_code_that_changes_the_bit_of_a_start_type_code_is_not_written) {
   size_t cases_checked = 0;
   for (const auto &[start_command, start_row] : start_commands_kept_as_a_bit()) {
     for (const RowOverAStartBit &form : ROWS_OVER_A_START_BIT) {
-      const CodeRow kept_start_row = start_row;
-      const std::vector<CodeRow> rows =
-          rows_with_changed(form.code, [&](CodeRow &row) { form.change(row, kept_start_row); });
-      const CodeTable table = code_table_with(rows);
-      SimulatedBench bench(0, bus_profile(), table);
-      // An alarm is present: no start-type command of the code itself goes out
-      CHECK(load_for_start(bench, {codes::ALARM, 0.0f}));
-      bench.run_until_ready();
-      const size_t sent_before = bench.sent.size();
-      const float value = form.value(start_command, kept_start_row);
-      const std::string result = send(bench, form.code, value);
-      if (result.find("not sent: the code cannot be written") == std::string::npos) {
-        std::fprintf(stderr, "%s over %s: %s\n", form.form, start_command.code, result.c_str());
+      for (const WriteMethod start_write : {WriteMethod::REGISTER, WriteMethod::NONE}) {
+        const std::vector<CodeRow> rows = rows_over_a_start_bit(form, start_row, start_write);
+        const CodeTable table = code_table_with(rows);
+        SimulatedBench bench(0, bus_profile(), table);
+        // An alarm is present: no start-type command of the code itself goes out
+        CHECK(load_for_start(bench, {codes::ALARM, 0.0f}));
+        bench.run_until_ready();
+        const size_t sent_before = bench.sent.size();
+        check_not_writable(send(bench, form.code, form.value(start_command, start_row)),
+                           std::string(form.form) + " over " + start_command.code +
+                               (start_write == WriteMethod::NONE ? ", itself not written" : ""));
+        check_no_command_goes_out(bench, sent_before);
+        cases_checked += 1;
       }
-      CHECK(result.ends_with(" not sent: the code cannot be written"));
-      bench.run(1500);
-      CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-      CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
-      cases_checked += 1;
     }
   }
-  CHECK(cases_checked >= std::size(ROWS_OVER_A_START_BIT));
+  CHECK(cases_checked >= 2 * std::size(ROWS_OVER_A_START_BIT));
 }
 
 TEST(a_pair_with_a_row_of_another_code_at_the_register_of_a_start_type_code_is_not_written) {
@@ -5908,26 +5908,16 @@ TEST(a_pair_with_a_row_of_another_code_at_the_register_of_a_start_type_code_is_n
       // C002 and E002 are whole registers side by side
       const uint16_t first_address = is_first_over_the_start ? start_address : static_cast<uint16_t>(start_address - 1);
       std::vector<CodeRow> rows = rows_with_changed("C002", [&](CodeRow &row) { row.address = first_address; });
-      for (CodeRow &row : rows) {
-        if (row.code == std::string("E002")) {
-          row.address = static_cast<uint16_t>(first_address + 1);
-        }
-      }
+      change_row(rows, "E002", [&](CodeRow &row) { row.address = static_cast<uint16_t>(first_address + 1); });
       const CodeTable table = code_table_with(rows);
       SimulatedBench bench(0, bus_profile(), table);
       CHECK(load_for_start(bench, {codes::ALARM, 0.0f}));
       bench.run_until_ready();
       const size_t sent_before = bench.sent.size();
-      const float value = static_cast<float>(register_with_start_value(start_command, start_row));
-      const std::string result = send_pair(bench, "C002", "E002", value);
-      if (result.find("not sent: the code cannot be written") == std::string::npos) {
-        std::fprintf(stderr, "pair over %s (first %d): %s\n", start_command.code, is_first_over_the_start,
-                     result.c_str());
-      }
-      CHECK(result.ends_with(" not sent: the code cannot be written"));
-      bench.run(1500);
-      CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-      CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+      check_not_writable(send_pair(bench, "C002", "E002", register_with_start_value(start_command, start_row)),
+                         std::string("a pair with its ") + (is_first_over_the_start ? "first" : "second") +
+                             " code over " + start_command.code);
+      check_no_command_goes_out(bench, sent_before);
       cases_checked += 1;
     }
   }
@@ -5937,22 +5927,22 @@ TEST(a_pair_with_a_row_of_another_code_at_the_register_of_a_start_type_code_is_n
 TEST(a_bit_row_on_another_bit_of_the_register_of_a_start_type_code_is_still_written) {
   size_t cases_checked = 0;
   for (const auto &[start_command, start_row] : start_commands_kept_as_a_bit()) {
-    const CodeRow kept_start_row = start_row;
+    const uint16_t start_address = start_row.address;
     const std::vector<CodeRow> rows = rows_with_changed("F106", [&](CodeRow &row) {
-      row.address = kept_start_row.address;
+      row.address = start_address;
       row.bit = FREE_BIT;
     });
     const CodeTable table = code_table_with(rows);
     SimulatedBench bench(0, bus_profile(), table);
     CHECK(load_for_start(bench, {codes::ALARM, 0.0f}));
     bench.run_until_ready();
-    const uint16_t start_mask = static_cast<uint16_t>(1u << kept_start_row.bit);
-    const uint16_t start_bit_before = bench.wire.holding[kept_start_row.address] & start_mask;
-    const bool is_free_bit_on = (bench.wire.holding[kept_start_row.address] >> FREE_BIT & 1u) != 0;
+    const uint16_t start_mask = static_cast<uint16_t>(1u << start_row.bit);
+    const uint16_t start_bit_before = bench.wire.holding[start_address] & start_mask;
+    const bool is_free_bit_on = (bench.wire.holding[start_address] >> FREE_BIT & 1u) != 0;
     CHECK_TEXT(send(bench, "F106", is_free_bit_on ? 0.0f : 1.0f),
                std::string("F106=") + (is_free_bit_on ? "0" : "1") + " confirmed");
-    CHECK_EQUAL((bench.wire.holding[kept_start_row.address] >> FREE_BIT & 1u) != 0, !is_free_bit_on);
-    CHECK_EQUAL(bench.wire.holding[kept_start_row.address] & start_mask, start_bit_before);
+    CHECK_EQUAL((bench.wire.holding[start_address] >> FREE_BIT & 1u) != 0, !is_free_bit_on);
+    CHECK_EQUAL(bench.wire.holding[start_address] & start_mask, start_bit_before);
     cases_checked += 1;
   }
   CHECK(cases_checked > 0);
@@ -5999,16 +5989,14 @@ TEST(a_code_written_with_the_function_of_the_clear_or_a_motor_run_under_another_
     SimulatedBench bench(0, bus_profile(), table);
     start_with_the_power_bit_off(bench, other.round);
     const size_t sent_before = bench.sent.size();
+    const std::string what = std::string(other.code) + " with method " + std::to_string(static_cast<int>(other.write));
     for (const float value : {other.value, 5.0f}) {
-      const std::string result = send(bench, other.code, value);
-      if (result.find("not sent: the code cannot be written") == std::string::npos) {
-        std::fprintf(stderr, "%s with method %d: %s\n", other.code, static_cast<int>(other.write), result.c_str());
-      }
-      CHECK(result.ends_with(" not sent: the code cannot be written"));
+      check_not_writable(send(bench, other.code, value), what);
     }
-    bench.run(1500);
-    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+    check_no_command_goes_out(bench, sent_before);
+    // This refusal comes before the one of a read-only board
+    bench.bus.read_only = true;
+    check_not_writable(send(bench, other.code, other.value), what + ", read only");
   }
 }
 
@@ -6032,13 +6020,9 @@ TEST(the_clear_and_the_motor_runs_written_another_way_than_with_their_function_a
         CHECK(!bench.stove.send_command(code, 1.0f, bench.now_ms, "test"));
       }
       CHECK_EQUAL(bench.results.size(), results_before + 1);
-      if (bench.last_result().find("not sent: the code cannot be written") == std::string::npos) {
-        std::fprintf(stderr, "%s with method %d: %s\n", code, static_cast<int>(write), bench.last_result().c_str());
-      }
-      CHECK(bench.last_result().ends_with(" not sent: the code cannot be written"));
-      bench.run(1500);
-      CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-      CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+      check_not_writable(bench.last_result(),
+                         std::string(code) + " with method " + std::to_string(static_cast<int>(write)));
+      check_no_command_goes_out(bench, sent_before);
     }
   }
 }
@@ -6052,9 +6036,11 @@ TEST(a_stove_start_goes_out_only_as_one_bit_written_as_a_register_and_a_stop_sti
   CHECK(!bench.stove.send_start(bench.now_ms, "switch Stove"));
   CHECK_TEXT(bench.last_result(), "F000=1 not sent: the code cannot be written");
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the code cannot be written");
-  bench.run(1500);
-  CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
-  CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(bench, sent_before);
+  // This refusal comes before the one of a present alarm
+  SimulatedBench alarm_bench(0, bus_profile(), table);
+  start_with_the_power_bit_off(alarm_bench, "poll-round-alarm.txt");
+  CHECK_TEXT(send(alarm_bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the code cannot be written");
   // The stand-in stove burns: the stop is written
   bench.wire.holding[test_support::POWER_REGISTER] = 1;
   bench.run(POLL_ROUND_WAIT_MS);
@@ -6070,9 +6056,7 @@ TEST(a_stove_start_goes_out_only_as_one_bit_written_as_a_register_and_a_stop_sti
   start_with_the_power_bit_off(chrono_bench, "poll-round-off.txt");
   const size_t chrono_sent_before = chrono_bench.sent.size();
   CHECK_TEXT(send(chrono_bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the code cannot be written");
-  chrono_bench.run(1500);
-  CHECK_EQUAL(frames_that_act(chrono_bench, chrono_sent_before), 0u);
-  CHECK_EQUAL(chrono_bench.stove.commands_taken_count, 0u);
+  check_no_command_goes_out(chrono_bench, chrono_sent_before);
 }
 
 TEST(a_start_type_code_whose_whole_register_holds_another_start_type_code_is_not_written) {
@@ -6088,10 +6072,9 @@ TEST(a_start_type_code_whose_whole_register_holds_another_start_type_code_is_not
     bench.run_until_ready();
     const size_t sent_before = bench.sent.size();
     for (const float value : {0.0f, 1.0f, 7.0f}) {
-      CHECK(send(bench, start_command.code, value).ends_with(" not sent: the code cannot be written"));
+      check_not_writable(send(bench, start_command.code, value), start_command.code);
     }
-    bench.run(1500);
-    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+    check_no_command_goes_out(bench, sent_before);
     codes_checked += 1;
   }
   CHECK(codes_checked > 0);

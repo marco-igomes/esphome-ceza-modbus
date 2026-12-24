@@ -16,7 +16,7 @@ controller speaks.
 The board then shows the stove to any ESPHome client. You get readings, controls and a thermostat. Clients include
 Home Assistant and any app or tool that uses ESPHome's native API.
 
-Everything runs on your own network, with no cloud. The board replaces the Ceza Wi-Fi module and the "My Stove
+Everything runs on your own network, with no cloud. The ESP32 board replaces the Ceza Wi-Fi board and the "My Stove
 Remote" app.
 
 ```
@@ -39,7 +39,7 @@ stove controller (Ceza)
 ## Which stoves
 
 This firmware fits stoves whose controller board is made by Ceza s.r.l. The board is marked CEZA. Such a stove
-often has a Wi-Fi module and uses the "My Stove Remote" app.
+often has a Ceza Wi-Fi board and uses the "My Stove Remote" app.
 
 The Ceza controller is one board for several kinds of appliance, air and hydro. This firmware was measured on an
 air pellet insert. Hydro stoves use the same codes, but they were not tested. See
@@ -54,7 +54,7 @@ Some brands that use a Ceza controller:
 This project is not made, endorsed or supported by Ceza, Solzaima, Red Pod or Stanley. Their names are trademarks
 of their owners. They appear here only so you can tell whether your stove may fit.
 
-To check your stove, look for CEZA on the controller board. You can also look for it on the Wi-Fi module and in its
+To check your stove, look for CEZA on the controller board. You can also look for it on the Wi-Fi board and in its
 app. Then compare your stove with [the stove it was measured on](docs/measured.md#the-stove-it-was-measured-on).
 
 ## What you need
@@ -70,13 +70,15 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 
 ## Quick start
 
-1. **Wire it.** Unplug the Ceza Wi-Fi module first. Two devices cannot share the same wires. Then join the board
-   to the stove with three wires and three resistors. [Wiring](docs/wiring.md) shows how.
+1. **Wire it.** Switch the stove off, let it cool, and unplug it from the mains. Then unplug the Ceza Wi-Fi board:
+   two devices cannot share the same wires. Join the ESP32 board to the stove with three wires and three resistors.
+   [Wiring](docs/wiring.md) shows how, and when to plug the stove in to measure the wires.
 2. **Install it read-only.** Write the device file below, or copy the example for your board from
    [examples](examples/README.md). Put your Wi-Fi name, your Wi-Fi password and an API key in `secrets.yaml`. Plug
    the board into your computer with a USB cable and run `esphome run <your device file>`: the first install goes
    over USB. The steps are in [Setup](docs/setup.md#install).
-3. **Compare.** Check that "Stove connected" is on. Check that the readings in your ESPHome client match the
+3. **Compare.** Add the board to your ESPHome client with the API key. In Home Assistant, that is the ESPHome
+   integration. Check that "Stove connected" is on. Check that the readings in your ESPHome client match the
    stove's own panel. See [Setup](docs/setup.md#compare-with-the-panel).
 4. **Turn writes on.** Set `read_only: false` under `ceza_modbus:`, and list the controls you want. See
    [Entities](docs/entities.md#entity-keys). For the "Stove" switch and the thermostat, add:
