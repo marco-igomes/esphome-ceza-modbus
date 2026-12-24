@@ -161,6 +161,10 @@ if (!is_wifi_connected) {
 NOT_AN_EXAMPLE_KEY = "is not a key an example may hold"
 NOT_AN_EXAMPLE_LAMBDA = "not a lambda an example may hold: its text is not in EXAMPLE_LAMBDAS"
 NO_SCRIPT_PARAMETER = "script: parameters: an example's script takes no parameter"
+# The problems of a platform: `key` is the top-level key, `name` the one platform an example may hold under it
+ONLY_PLATFORM = "under {key}:, only platform: {name}, not"
+WITHOUT_PLATFORM = "{key}: without platform: {name}"
+HOLDS_NO_PLATFORM = "under {key}:, an example holds no platform"
 # The keys under `api:` that let a client send commands
 API_ACTION_KEYS = ("actions", "services")
 
@@ -467,14 +471,14 @@ def platform_problems(relative: Path, entries: list[Entry]) -> list[str]:
     a `platform` under any other top-level key."""
     found = []
     for key, name in EXAMPLE_PLATFORMS.items():
-        only_platform = f"under {key}:, only platform: {name}, not"
+        only_platform = ONLY_PLATFORM.format(key=key, name=name)
         for index, key_entry in at(entries, key):
             if key_entry.value not in EMPTY_VALUES:
                 found.append(f"{relative}:{key_entry.number}: {only_platform} {key_entry.value}")
                 continue
             items = platform_items(entries, index, key)
             if not items:
-                found.append(f"{relative}:{key_entry.number}: {key}: without platform: {name}")
+                found.append(f"{relative}:{key_entry.number}: {WITHOUT_PLATFORM.format(key=key, name=name)}")
             for item in items:
                 unread = [entry for entry in item if not entry.is_plain]
                 found += [f"{relative}:{entry.number}: {only_platform} {entry.content}" for entry in unread]
@@ -485,7 +489,7 @@ def platform_problems(relative: Path, entries: list[Entry]) -> list[str]:
                           for entry in platforms if unquoted(entry.value) != name]
                 if not platforms:
                     found.append(f"{relative}:{item[0].number}: {only_platform} none")
-    found += [f"{relative}:{entry.number}: under {entry.parents[0]}:, an example holds no platform"
+    found += [f"{relative}:{entry.number}: {HOLDS_NO_PLATFORM.format(key=entry.parents[0])}"
               for entry in entries if entry.key == "platform" and entry.parents
               and entry.parents[0] not in EXAMPLE_PLATFORMS and entry.parents[1:] in ((), (ITEM,))]
     return found
@@ -558,8 +562,8 @@ def ota_problems(relative: Path, entries: list[Entry]) -> list[str]:
     found = []
     for index, _ in at(entries, "ota"):
         for item in platform_items(entries, index, "ota"):
-            platforms = [unquoted(entry.value) for entry in item if entry.key == "platform"]
-            is_esphome = all(entry.is_plain for entry in item) and platforms == [OTA_PLATFORM_NAME]
+            platforms = {unquoted(entry.value) for entry in item if entry.key == "platform"}
+            is_esphome = all(entry.is_plain for entry in item) and platforms == {OTA_PLATFORM_NAME}
             if is_esphome and not any(entry.key == "encryption" for entry in item):
                 found.append(f"{relative}:{item[0].number}: ota: platform {OTA_PLATFORM_NAME} without encryption:")
     return found
@@ -747,11 +751,11 @@ def loaded_platform_problems(path: Path, root: yaml.MappingNode) -> list[str]:
     `platform` under any other top-level key."""
     found = []
     for key, name in EXAMPLE_PLATFORMS.items():
-        only_platform = f"under {key}:, only platform: {name}, not"
+        only_platform = ONLY_PLATFORM.format(key=key, name=name)
         for top_key, value in found_at(root, key):
             items = items_of(value)
             if not items:
-                found.append(f"{path}:{line_of(top_key)}: {key}: without platform: {name}")
+                found.append(f"{path}:{line_of(top_key)}: {WITHOUT_PLATFORM.format(key=key, name=name)}")
             for item in items:
                 platforms = found_at(item, "platform")
                 if not platforms:
@@ -762,7 +766,7 @@ def loaded_platform_problems(path: Path, root: yaml.MappingNode) -> list[str]:
         if is_text(top_key) and top_key.value in EXAMPLE_PLATFORMS:
             continue
         parts = value.value if isinstance(value, yaml.SequenceNode) else [value]
-        found += [f"{path}:{line_of(platform_key)}: under {top_key.value}:, an example holds no platform"
+        found += [f"{path}:{line_of(platform_key)}: {HOLDS_NO_PLATFORM.format(key=top_key.value)}"
                   for part in parts for platform_key, _ in found_at(part, "platform")]
     return found
 

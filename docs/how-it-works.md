@@ -221,7 +221,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | How a motor run shows on, and the wait of "Burner cleaning" | `Stove::is_motor_run_shown_on` |
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
-| A start-type write goes out only as its own code | `is_written_with_its_own_function` and `writes_bits_of_another_start_code`, in `Stove::is_sendable`; `F000` = 1 only as one bit: `Stove::send`, `ceza-stove.h` |
+| A start-type write goes out only as its own code | `is_written_with_the_function_of_its_code` and `writes_bits_of_another_start_code`, in `Stove::is_sendable`; `F000` = 1 only as one bit: `Stove::send`; `F000` = 0 as one bit goes out whatever else the table keeps in that bit: `Stove::is_sendable`, `ceza-stove.h` |
 | The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; `ceza-bus.h` |
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
@@ -330,6 +330,9 @@ Step 1, the table file:
   - `D012`, `D100` or `D104` with any write method but its own;
   - `F000` = 1, unless `F000` is one bit written as a register.
 
+  One command is not refused: "Stove" off (`F000` = 0), when `F000` is one bit written as a register. It then
+  changes that bit also when the table gives it to another start-type code, so check the row of `F000` first.
+
   The functions are in [Where each rule lives](#where-each-rule-lives), "A start-type write goes out only as its own
   code".
 - A start-type code takes only 0 or 1, also when the table keeps it as a whole register.
@@ -353,9 +356,10 @@ Step 1, the table file:
   ```
 
   The first test names the first row the firmware refuses to write. The second fails when `F000` is not one bit
-  written as a register: the firmware then refuses `F000` = 1. The third fails when `board_info` is not filled in, or
-  names a register of a start-type code or of a row the firmware writes. The fourth fails when a start-type code is
-  in a chrono program.
+  written as a register: the firmware then refuses `F000` = 1. When `F000` is a whole register, it also refuses
+  `F000` = 0 until the stove's limits of that register are read. The third fails when `board_info` is not filled in,
+  or names a register of a start-type code or of a row the firmware writes. The fourth fails when a start-type code
+  is in a chrono program.
 - The family name is the part of the file name between `ceza-` and `-registers.h`, in lower case.
 - These are the places of the tests to change for step 2:
   - the recorded rounds and limits of `tests/fixtures/`;

@@ -5799,6 +5799,9 @@ TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
         const CodeRow *row = find_code(table, code);
         CHECK(row != nullptr && !writes_bits_of_another_start_code(table, *row));
       }
+      // Two whole registers side by side: only the start-type code refuses the pair
+      CHECK(is_whole_register(*find_code(table, first)) && is_whole_register(*find_code(table, second)));
+      CHECK(find_code(table, second)->address == find_code(table, first)->address + 1);
       CHECK_TEXT(send_pair(bench, first, second, 1.0f),
                  std::string(first) + "+" + second + "=1 not sent: the code cannot be written");
       check_no_command_goes_out(bench, sent_before);
@@ -5809,6 +5812,9 @@ TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
 
 // A bit that no code uses in the registers of the start-type codes.
 constexpr uint8_t FREE_BIT = 14;
+
+// The first bit number past the 16 bits of a register.
+constexpr uint8_t FIRST_BIT_PAST_THE_REGISTER = 16;
 
 // The codes of START_COMMANDS the table keeps as one bit written as a register, each with its row.
 static std::vector<std::pair<StartCommand, CodeRow>> start_commands_kept_as_a_bit() {
@@ -5872,6 +5878,12 @@ static const RowOverAStartBit ROWS_OVER_A_START_BIT[] = {
      [](CodeRow &row, const CodeRow &start_row) {
        row.address = start_row.address;
        row.bit = NO_BIT;
+     },
+     start_value},
+    {"a bit row with the first bit number past the register", "F106",
+     [](CodeRow &row, const CodeRow &start_row) {
+       row.address = start_row.address;
+       row.bit = FIRST_BIT_PAST_THE_REGISTER;
      },
      start_value},
 };
@@ -6089,6 +6101,191 @@ TEST(a_start_type_code_whose_whole_register_holds_another_start_type_code_is_not
     codes_checked += 1;
   }
   CHECK(codes_checked > 0);
+}
+
+// One way the row of another start-type code can hold the bit of F000: the change to that row.
+struct StartCodeOverTheStovePowerBit {
+  const char *form;
+  std::function<void(CodeRow &row, const CodeRow &power_row)> change;
+};
+
+static const StartCodeOverTheStovePowerBit START_CODES_OVER_THE_STOVE_POWER_BIT[] = {
+    {"the same bit",
+     [](CodeRow &row, const CodeRow &power_row) {
+       row.address = power_row.address;
+       row.bit = power_row.bit;
+     }},
+    {"a whole register at its address",
+     [](CodeRow &row, const CodeRow &power_row) {
+       row.address = power_row.address;
+       row.type = ValueType::UNSIGNED;
+       row.bit = NO_BIT;
+       row.scale = 1;
+     }},
+};
+
+// A table that keeps another start-type code over the bit of F000: what it holds, its rows and that other code.
+struct TableWithAStartCodeOverTheStovePowerBit {
+  std::string what;
+  std::vector<CodeRow> rows;
+  StartCommand other_command;
+};
+
+// The table in use with each other start-type code kept as a bit moved over the bit of F000, in each form, that
+// code written as a register and read only.
+static std::vector<TableWithAStartCodeOverTheStovePowerBit> tables_with_a_start_code_over_the_stove_power_bit() {
+  const CodeRow power_row = *find_code(code_table(), codes::STOVE_POWER);
+  std::vector<TableWithAStartCodeOverTheStovePowerBit> tables;
+  for (const auto &[other_command, other_row] : start_commands_kept_as_a_bit()) {
+    if (other_command.code == std::string(codes::STOVE_POWER)) {
+      continue;
+    }
+    for (const StartCodeOverTheStovePowerBit &form : START_CODES_OVER_THE_STOVE_POWER_BIT) {
+      for (const WriteMethod other_write : {WriteMethod::REGISTER, WriteMethod::NONE}) {
+        const std::string what = std::string(other_command.code) + " as " + form.form + " as F000" +
+                                 (other_write == WriteMethod::NONE ? ", itself not written" : "");
+        tables.push_back({what,
+                          rows_with_changed(other_command.code,
+                                            [&](CodeRow &row) {
+                                              form.change(row, power_row);
+                                              row.write = other_write;
+                                            }),
+                          other_command});
+      }
+    }
+  }
+  return tables;
+}
+
+TEST(a_stove_stop_goes_out_as_one_bit_when_another_start_type_code_is_kept_in_that_bit) {
+  const CodeRow power_row = *find_code(code_table(), codes::STOVE_POWER);
+  const uint16_t power_mask = static_cast<uint16_t>(1u << power_row.bit);
+  const auto tables = tables_with_a_start_code_over_the_stove_power_bit();
+  CHECK(tables.size() >= 2 * std::size(START_CODES_OVER_THE_STOVE_POWER_BIT));
+  for (const TableWithAStartCodeOverTheStovePowerBit &planted : tables) {
+    const CodeTable table = code_table_with(planted.rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    // An alarm is present and the stand-in stove burns, with another bit of the register on
+    CHECK(load_for_start(bench, {codes::ALARM, 0.0f}));
+    bench.wire.holding[power_row.address] |= static_cast<uint16_t>(power_mask | 1u << FREE_BIT);
+    bench.run_until_ready();
+    const uint16_t register_before = bench.wire.holding[power_row.address];
+    const size_t sent_before = bench.sent.size();
+    // The start, and the other code with either value, stay refused
+    CHECK(!bench.stove.send_start(bench.now_ms, "switch Stove"));
+    check_not_writable(bench.last_result(), planted.what + ", send_start");
+    check_not_writable(send(bench, codes::STOVE_POWER, 1.0f), planted.what + ", F000 = 1");
+    for (const float value : {0.0f, 1.0f}) {
+      check_not_writable(send(bench, planted.other_command.code, value), planted.what + ", the other code");
+    }
+    check_no_command_goes_out(bench, sent_before);
+    // The stop writes its one bit
+    const std::string result = send(bench, codes::STOVE_POWER, 0.0f);
+    if (result != "F000=0 confirmed") {
+      std::fprintf(stderr, "%s: %s\n", planted.what.c_str(), result.c_str());
+    }
+    CHECK_TEXT(result, "F000=0 confirmed");
+    CHECK_EQUAL(frames_that_act(bench, sent_before), 1u);
+    CHECK_EQUAL(bench.stove.commands_taken_count, 1u);
+    CHECK_EQUAL(bench.wire.holding[power_row.address], static_cast<uint16_t>(register_before & ~power_mask));
+  }
+}
+
+TEST(a_stove_stop_on_a_table_with_another_start_type_code_in_its_bit_passes_the_other_checks_as_on_any_table) {
+  const TableWithAStartCodeOverTheStovePowerBit planted = tables_with_a_start_code_over_the_stove_power_bit().front();
+  const CodeTable table = code_table_with(planted.rows);
+  // Read only
+  SimulatedBench read_only_bench(0, bus_profile(), table);
+  read_only_bench.bus.read_only = true;
+  start(read_only_bench, "poll-round-on.txt");
+  CHECK_TEXT(send(read_only_bench, codes::STOVE_POWER, 0.0f), "F000=0 not sent: the board is set to read only");
+  // No link
+  SimulatedBench silent_bench(0, bus_profile(), table);
+  silent_bench.wire.is_silent = true;
+  silent_bench.run(1000);
+  CHECK(!silent_bench.stove.send_command(codes::STOVE_POWER, 0.0f, silent_bench.now_ms, "test"));
+  CHECK_TEXT(silent_bench.last_result(), "F000=0 not sent: no link to the stove");
+  // The firmware code not read since the link came up
+  SimulatedBench unread_bench(0, bus_profile(), table);
+  unread_bench.wire.load("poll-round-on.txt");
+  unread_bench.wire.load("limits.txt");
+  unread_bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
+  unread_bench.run_until_connected();
+  unread_bench.run(1500);
+  CHECK_TEXT(send(unread_bench, codes::STOVE_POWER, 0.0f), "F000=0 not sent: the stove's state is not read yet");
+  // A firmware code the table does not list: D002 reads 480611_07
+  SimulatedBench firmware_bench(0, bus_profile(), table);
+  firmware_bench.wire.load("poll-round-on.txt");
+  firmware_bench.wire.load("limits.txt");
+  firmware_bench.wire.input[0x0003] = 7;
+  firmware_bench.run_until_ready();
+  CHECK_TEXT(send(firmware_bench, codes::STOVE_POWER, 0.0f), "F000=0 not sent: unknown controller firmware");
+  for (SimulatedBench *bench : {&read_only_bench, &silent_bench, &unread_bench, &firmware_bench}) {
+    bench->run(1500);
+    CHECK_EQUAL(frames_that_act(*bench, 0), 0u);
+    CHECK_EQUAL(bench->stove.commands_taken_count, 0u);
+  }
+  // Not 0 or 1
+  SimulatedBench value_bench(0, bus_profile(), table);
+  start(value_bench, "poll-round-on.txt");
+  const size_t sent_before = value_bench.sent.size();
+  CHECK_TEXT(send(value_bench, codes::STOVE_POWER, 0.5f), "F000=0.50 not sent: the code cannot be written");
+  check_no_command_goes_out(value_bench, sent_before);
+}
+
+TEST(a_stove_stop_is_not_written_where_its_row_does_not_write_one_bit_of_a_register_shared_with_a_start_type_code) {
+  const CodeRow power_row = *find_code(code_table(), codes::STOVE_POWER);
+  // What the row of F000 is, on a table that keeps another start-type code as the same bit of its register
+  const std::pair<const char *, std::function<void(CodeRow &row)>> power_rows[] = {
+      {"read only", [](CodeRow &row) { row.write = WriteMethod::NONE; }},
+      {"a whole register",
+       [](CodeRow &row) {
+         row.type = ValueType::UNSIGNED;
+         row.bit = NO_BIT;
+         row.scale = 1;
+       }},
+      {"a whole register whose row also has a bit number",
+       [](CodeRow &row) {
+         row.type = ValueType::UNSIGNED;
+         row.scale = 1;
+       }},
+      {"a bit number just past the register", [](CodeRow &row) { row.bit = FIRST_BIT_PAST_THE_REGISTER; }},
+      {"no bit number", [](CodeRow &row) { row.bit = NO_BIT; }},
+  };
+  for (const auto &[what, change] : power_rows) {
+    std::vector<CodeRow> rows = rows_with_changed(codes::MODE, [&](CodeRow &row) {
+      row.address = power_row.address;
+      row.bit = power_row.bit;
+    });
+    change_row(rows, codes::STOVE_POWER, change);
+    const CodeTable table = code_table_with(rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    start(bench, "poll-round-on.txt");
+    const size_t sent_before = bench.sent.size();
+    for (const float value : {0.0f, 1.0f}) {
+      check_not_writable(send(bench, codes::STOVE_POWER, value), std::string("F000 as ") + what);
+    }
+    check_no_command_goes_out(bench, sent_before);
+  }
+}
+
+TEST(a_pair_that_names_the_stove_power_code_is_not_written_where_another_start_type_code_is_kept_in_its_bit) {
+  const TableWithAStartCodeOverTheStovePowerBit planted = tables_with_a_start_code_over_the_stove_power_bit().front();
+  const CodeRow power_row = *find_code(code_table(), codes::STOVE_POWER);
+  for (const bool is_power_code_first : {true, false}) {
+    std::vector<CodeRow> rows = planted.rows;
+    const int other_address = power_row.address + (is_power_code_first ? 1 : -1);
+    rows.push_back({ADDED_CODE, ValueLocation::HOLDING_REGISTER, static_cast<uint16_t>(other_address), 1, NO_BIT, 1,
+                    ValueType::UNSIGNED, WriteMethod::REGISTER});
+    const CodeTable table = code_table_with(rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    start(bench, "poll-round-on.txt");
+    const size_t sent_before = bench.sent.size();
+    const char *first = is_power_code_first ? codes::STOVE_POWER : ADDED_CODE;
+    const char *second = is_power_code_first ? ADDED_CODE : codes::STOVE_POWER;
+    check_not_writable(send_pair(bench, first, second, 0.0f), planted.what + ", a pair");
+    check_no_command_goes_out(bench, sent_before);
+  }
 }
 
 TEST(a_stove_with_no_one_listening_still_counts_its_commands_and_keeps_the_last_result) {

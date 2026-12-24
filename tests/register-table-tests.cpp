@@ -259,7 +259,8 @@ TEST(the_stove_writes_every_written_row_of_the_table) {
       continue;
     }
     written_rows += 1;
-    const bool is_written = is_written_with_its_own_function(row) && !writes_bits_of_another_start_code(table, row);
+    const bool is_written =
+        is_written_with_the_function_of_its_code(row) && !writes_bits_of_another_start_code(table, row);
     if (!is_written) {
       std::fprintf(stderr, "%s: the firmware refuses to write this row\n", row.code);
     }

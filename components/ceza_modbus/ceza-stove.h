@@ -189,6 +189,13 @@ inline RegisterKind register_kind(ValueLocation location) {
   return location == ValueLocation::HOLDING_REGISTER ? RegisterKind::HOLDING_REGISTER : RegisterKind::INPUT_REGISTER;
 }
 
+// True for a number kept in one whole holding register and written as a register.
+inline bool is_whole_register(const CodeRow &row) {
+  const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
+  return row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER && is_number &&
+         row.count == 1;
+}
+
 // True for a row whose registers hold a private value of the profile (overlaps_private_registers): kept out of
 // "Log stove values".
 inline bool is_private_row(const BusProfile &profile, const CodeRow &row) {
@@ -222,26 +229,25 @@ struct StartRecord {
   std::optional<uint32_t> taken_ms;
 };
 
-// True for a start-type command, one of START_COMMANDS: rate limited.
-inline bool is_start_command(const std::string &code, float value) {
-  const bool is_on = value != 0.0f;
+// The entry of START_COMMANDS for a code, or nullptr for a code that is not in it.
+inline const StartCommand *find_start_command(const std::string &code) {
   for (const StartCommand &start : START_COMMANDS) {
     if (code == start.code) {
-      return is_on == (start.value != 0.0f);
+      return &start;
     }
   }
-  return false;
+  return nullptr;
+}
+
+// True for a start-type command, one of START_COMMANDS: rate limited.
+inline bool is_start_command(const std::string &code, float value) {
+  const StartCommand *start = find_start_command(code);
+  const bool is_on = value != 0.0f;
+  return start != nullptr && is_on == (start->value != 0.0f);
 }
 
 // True for a code of START_COMMANDS, whatever the value.
-inline bool is_start_code(const std::string &code) {
-  for (const StartCommand &start : START_COMMANDS) {
-    if (code == start.code) {
-      return true;
-    }
-  }
-  return false;
-}
+inline bool is_start_code(const std::string &code) { return find_start_command(code) != nullptr; }
 
 // The write methods with a function of their own, each with the one start-type code sent with it.
 struct OwnFunctionCode {
@@ -254,9 +260,9 @@ constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
     {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
 };
 
-// True unless the row is written with the function of D012, D100 or D104 under another code, or is one of those
-// codes written another way: their start checks run only for that code with that function.
-inline bool is_written_with_its_own_function(const CodeRow &row) {
+// True when the row's code and write method go together: D012, D100 and D104 each with its own function, any other
+// code with none of the three. Their start checks run only for that code with that function.
+inline bool is_written_with_the_function_of_its_code(const CodeRow &row) {
   for (const OwnFunctionCode &own : OWN_FUNCTION_CODES) {
     const bool has_function = row.write == own.write;
     const bool is_its_code = std::strcmp(row.code, own.code) == 0;
@@ -266,6 +272,9 @@ inline bool is_written_with_its_own_function(const CodeRow &row) {
   }
   return true;
 }
+
+// The bits of one register: a row's bit number is below it.
+constexpr uint8_t REGISTER_BIT_COUNT = 16;
 
 // Bits of holding registers: `mask` in each of `register_count` registers from `first_register`. No bit: mask 0.
 struct HoldingBits {
@@ -283,7 +292,7 @@ inline HoldingBits holding_bits(const CodeRow &row) {
   }
   if (row.type == ValueType::BIT) {
     // A bit number past the register counts as every bit of it
-    const uint16_t mask = row.bit < 16 ? static_cast<uint16_t>(1u << row.bit) : UINT16_MAX;
+    const uint16_t mask = row.bit < REGISTER_BIT_COUNT ? static_cast<uint16_t>(1u << row.bit) : UINT16_MAX;
     return {row.address, 1, mask};
   }
   const uint16_t written_count = row.type == ValueType::UNSIGNED_32 ? 2 : 1;
@@ -635,8 +644,7 @@ class Stove {
     }
     // A stove stop drops a waiting stove start only as a bit write of its register
     const bool is_stove_start = command.code == codes::STOVE_POWER && command.value != 0.0f;
-    const bool is_one_register_bit = row->write == WriteMethod::REGISTER && row->type == ValueType::BIT;
-    if (is_stove_start && !is_one_register_bit) {
+    if (is_stove_start && !is_one_register_bit(*row)) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     const bool is_start = is_start_command(command.code, command.value);
@@ -673,12 +681,6 @@ class Stove {
         return report(command, CommandResult::NOT_WRITABLE);
     }
     return is_taken;
-  }
-
-  static bool is_whole_register(const CodeRow &row) {
-    const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
-    return row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER && is_number &&
-           row.count == 1;
   }
 
   // Reads the row's registers from the bus's image; for CHRONO the row's byte of its program.
@@ -760,12 +762,10 @@ class Stove {
 
   // The record of the command's code when the command is start-type, else nullptr.
   StartRecord *find_start(const Command &command) {
-    for (size_t index = 0; index < START_COMMAND_COUNT; index++) {
-      if (command.code == START_COMMANDS[index].code && is_start_command(command.code, command.value)) {
-        return &starts_[index];
-      }
+    if (!is_start_command(command.code, command.value)) {
+      return nullptr;
     }
-    return nullptr;
+    return &starts_[find_start_command(command.code) - START_COMMANDS];
   }
 
   // Counts a start-type command as on the bus. To call right before the bus call: the bus calls the command's
@@ -844,13 +844,22 @@ class Stove {
     return command.code == codes::STOVE_POWER && command.value == 0.0f;
   }
 
+  // True for a row that is one bit, written as a register.
+  static bool is_one_register_bit(const CodeRow &row) {
+    return row.write == WriteMethod::REGISTER && row.type == ValueType::BIT;
+  }
+
   // The checks every command passes before its own: writable, not read only, connected, known firmware. The
   // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough. Reports
   // why not.
   bool is_sendable(const CodeRow *row, const Command &command) {
-    // A start-type write goes out only for its own code, where its start checks run
+    // "Stove" off goes out as one bit inside its register, whatever else the table keeps in that bit
+    const bool is_stop_of_one_bit =
+        row != nullptr && is_stove_stop(command) && is_one_register_bit(*row) && row->bit < REGISTER_BIT_COUNT;
+    // Any other start-type write goes out only for its own code, where its start checks run
     const bool is_writable = row != nullptr && row->write != WriteMethod::NONE &&
-                             is_written_with_its_own_function(*row) && !writes_bits_of_another_start_code(table_, *row);
+                             is_written_with_the_function_of_its_code(*row) &&
+                             (is_stop_of_one_bit || !writes_bits_of_another_start_code(table_, *row));
     if (!is_writable) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
