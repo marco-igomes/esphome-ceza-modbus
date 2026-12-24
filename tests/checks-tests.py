@@ -86,7 +86,7 @@ PLANTED_FIXTURE_NOT_HEX = "request answer\n"
 # The address of the planted stove in the frames of the planted fixtures
 PLANTED_STOVE_ADDRESS = 1
 # The planted table file of the private data check, then the registers the check must read from it
-PLANTED_TABLE_FILE = ("constexpr BusProfile BUS_PROFILE = {\n    .board_info = {\n"
+PLANTED_TABLE_FILE = ("inline constexpr BusProfile BUS_PROFILE = {\n    .board_info = {\n"
                       "        .ip_address_register = 0x1A04,\n        .ssid_register = 0x1B20,\n"
                       "        .ssid_register_count = 10,\n    },\n"
                       "    .password_registers = {RegisterKind::INPUT_REGISTER, 0x0C3E, 3},\n};\n")
@@ -180,6 +180,7 @@ PLANTED_BREAKS = {
     "ota_merge_key_in_the_esphome_item": OTA_LINES + "    <<: {platform: web_server}\n",
     "ota_item_without_a_platform": "ota:\n  - port: 3232\n",
     "ota_esphome_without_encryption": "ota:\n  - platform: esphome\n",
+    "ota_esphome_quoted_without_encryption": "ota:\n  - platform: \"esphome\"\n",
     "ota_esphome_as_a_mapping_without_encryption": "ota:\n  platform: esphome\n",
     "ota_platform_twice_without_encryption": "ota:\n  - platform: esphome\n    platform: esphome\n",
     "ota_web_server_in_the_esphome_item": "ota:\n  - platform: esphome\n    platform: web_server\n",
@@ -264,6 +265,7 @@ PLANTED_MESSAGES = {
                                   "{platform: web_server}",
     "ota_item_without_a_platform": "examples/device.yaml:2: under ota:, only platform: esphome, not none",
     "ota_esphome_without_encryption": "examples/device.yaml:2: ota: platform esphome without encryption:",
+    "ota_esphome_quoted_without_encryption": "examples/device.yaml:2: ota: platform esphome without encryption:",
     "ota_platform_twice_without_encryption": "examples/device.yaml:2: ota: platform esphome without encryption:",
     "ota_web_server_in_the_esphome_item": "examples/device.yaml:3: under ota:, only platform: esphome, not web_server",
     "api_without_a_key": "examples/device.yaml: api: without encryption: key",

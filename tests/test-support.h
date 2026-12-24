@@ -374,7 +374,7 @@ constexpr uint32_t BITS_PER_BYTE = 10;
 constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
 // A longer delay gives a longer poll round.
 constexpr uint32_t LONGER_STOVE_ANSWER_DELAY_MS = 12;
-constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STOVE_ANSWER_DELAY_MS};
+inline constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STOVE_ANSWER_DELAY_MS};
 // The latest a client's command comes after a bus loop: just before the next one.
 constexpr uint32_t CLIENT_COMMAND_AFTER_BUS_LOOP_MS = BOARD_BUS_LOOP_INTERVAL_MS - 1;
 // Longer than a poll round: every block that answers is read in it.

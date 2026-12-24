@@ -330,8 +330,8 @@ Step 1, the table file:
   - `D012`, `D100` or `D104` with any write method but its own;
   - `F000` = 1, unless `F000` is one bit written as a register.
 
-  One command is not refused: "Stove" off (`F000` = 0), when `F000` is one bit written as a register. It then
-  changes that bit also when the table gives it to another start-type code, so check the row of `F000` first.
+  One command is not refused: "Stove" off (`F000` = 0), when `F000` is one bit (bit 0 to 15) written as a register.
+  It then changes that bit also when the table gives it to another start-type code, so check the row of `F000` first.
 
   The functions are in [Where each rule lives](#where-each-rule-lives), "A start-type write goes out only as its own
   code".

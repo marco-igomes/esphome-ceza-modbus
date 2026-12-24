@@ -23,7 +23,7 @@ constexpr const char *PELLET_RECIPE_CODE = "E618";
 constexpr const char *SERVICE_INTERVAL_CODE = "C101";  // hours
 
 // The codes whose limits the entities take, in the order of StoveLimits::ranges.
-constexpr std::array<const char *, 6> LIMIT_CODES = {
+inline constexpr std::array<const char *, 6> LIMIT_CODES = {
     codes::TARGET_TEMPERATURE,  // the thermostat's and the number's target range
     codes::POWER_LEVEL,         // its highest value: the last power level preset
     codes::ROOM_FAN_LEVEL,      // its highest value: the level that means automatic
@@ -32,7 +32,7 @@ constexpr std::array<const char *, 6> LIMIT_CODES = {
     SERVICE_INTERVAL_CODE,
 };
 // The codes whose ranges the thermostat takes.
-constexpr std::array<const char *, 3> THERMOSTAT_LIMIT_CODES = {
+inline constexpr std::array<const char *, 3> THERMOSTAT_LIMIT_CODES = {
     codes::TARGET_TEMPERATURE,
     codes::POWER_LEVEL,
     codes::ROOM_FAN_LEVEL,

@@ -50,10 +50,16 @@ test: $(PROGRAMS)
 	@for program in $(PROGRAMS); do echo "$$program"; ./$$program || exit 1; done
 	@$(MAKE) --no-print-directory checks
 
+# The stove's tests are built from two source files. The second goes first on the link line: the program then keeps
+# that file's copy of each inline function both use
+SECOND_SOURCE :=
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: SECOND_SOURCE := $(CURDIR)/second-source-file.cpp
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: second-source-file.cpp
+
 # The full path of the source lets a test program find fixtures/ from wherever it runs
 $(BUILD)/%: %.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(CURDIR)/$<
+	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(SECOND_SOURCE) $(CURDIR)/$<
 
 checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
@@ -93,7 +99,8 @@ coverage: $(COVERAGE_PROGRAMS)
 
 $(COVERAGE)/%: %.cpp $(HEADERS)
 	@mkdir -p $(COVERAGE)
-	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(CURDIR)/$<
+	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(SECOND_SOURCE) \
+	  $(CURDIR)/$<
 
 clean:
 	rm -rf $(BUILD)

@@ -7,6 +7,7 @@
 #include <span>
 
 #include CEZA_TABLE_HEADER
+#include "ceza-stove-limits.h"
 #include "ceza-stove.h"
 
 using namespace ceza_modbus;
@@ -5813,7 +5814,8 @@ TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
 // A bit that no code uses in the registers of the start-type codes.
 constexpr uint8_t FREE_BIT = 14;
 
-// The first bit number past the 16 bits of a register.
+// The last of the 16 bits of a register, and the first bit number past them.
+constexpr uint8_t LAST_BIT_OF_THE_REGISTER = 15;
 constexpr uint8_t FIRST_BIT_PAST_THE_REGISTER = 16;
 
 // The codes of START_COMMANDS the table keeps as one bit written as a register, each with its row.
@@ -6191,6 +6193,28 @@ TEST(a_stove_stop_goes_out_as_one_bit_when_another_start_type_code_is_kept_in_th
   }
 }
 
+TEST(a_stove_stop_goes_out_as_one_bit_when_another_start_type_code_is_also_kept_in_the_last_bit_of_its_register) {
+  std::vector<CodeRow> rows = copy_of_code_rows();
+  for (const char *code : {codes::STOVE_POWER, codes::MODE}) {
+    change_row(rows, code, [](CodeRow &row) {
+      row.address = POWER_REGISTER;
+      row.bit = LAST_BIT_OF_THE_REGISTER;
+    });
+  }
+  const CodeTable table = code_table_with(rows);
+  SimulatedBench bench(0, bus_profile(), table);
+  bench.wire.load("poll-round-on.txt");
+  bench.wire.load("limits.txt");
+  const uint16_t last_bit_mask = 1u << LAST_BIT_OF_THE_REGISTER;
+  bench.wire.holding[POWER_REGISTER] |= last_bit_mask;
+  bench.run_until_ready();
+  const uint16_t register_before = bench.wire.holding[POWER_REGISTER];
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  CHECK_EQUAL(frames_that_act(bench, sent_before), 1u);
+  CHECK_EQUAL(bench.wire.holding[POWER_REGISTER], static_cast<uint16_t>(register_before & ~last_bit_mask));
+}
+
 TEST(a_stove_stop_on_a_table_with_another_start_type_code_in_its_bit_passes_the_other_checks_as_on_any_table) {
   const TableWithAStartCodeOverTheStovePowerBit planted = tables_with_a_start_code_over_the_stove_power_bit().front();
   const CodeTable table = code_table_with(planted.rows);
@@ -6284,6 +6308,11 @@ TEST(a_pair_that_names_the_stove_power_code_is_not_written_where_another_start_t
     const char *first = is_power_code_first ? codes::STOVE_POWER : ADDED_CODE;
     const char *second = is_power_code_first ? ADDED_CODE : codes::STOVE_POWER;
     check_not_writable(send_pair(bench, first, second, 0.0f), planted.what + ", a pair");
+    // The refusal of the row of F000 comes before the one of a read-only board
+    if (is_power_code_first) {
+      bench.bus.read_only = true;
+      check_not_writable(send_pair(bench, first, second, 0.0f), planted.what + ", a pair, read only");
+    }
     check_no_command_goes_out(bench, sent_before);
   }
 }
@@ -6796,4 +6825,23 @@ TEST(the_stove_is_not_idle_for_10_s_after_a_motor_run_start_went_out) {
   CHECK(bench.stove.is_idle());
   CHECK(bench.now_ms - start_sent_ms >= bench.stove.start_after_motor_run_start_ms);
   CHECK(bench.now_ms - start_sent_ms < bench.stove.start_after_motor_run_start_ms + JUST_AFTER_END_MS);
+}
+
+// The start-type lookup and the tables of the stove, as the second source file of this program sees them.
+namespace second_source_file {
+bool is_start_code(const std::string &code);
+const void *start_commands();
+const void *start_state_codes();
+const void *own_function_codes();
+const void *limit_codes();
+const void *thermostat_limit_codes();
+}  // namespace second_source_file
+
+TEST(each_table_of_the_stove_is_one_object_for_the_whole_program) {
+  CHECK(second_source_file::is_start_code(codes::STOVE_POWER));
+  CHECK(second_source_file::start_commands() == &START_COMMANDS);
+  CHECK(second_source_file::start_state_codes() == &START_STATE_CODES);
+  CHECK(second_source_file::own_function_codes() == &OWN_FUNCTION_CODES);
+  CHECK(second_source_file::limit_codes() == &LIMIT_CODES);
+  CHECK(second_source_file::thermostat_limit_codes() == &THERMOSTAT_LIMIT_CODES);
 }

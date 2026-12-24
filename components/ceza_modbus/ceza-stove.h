@@ -211,14 +211,14 @@ struct StartCommand {
   const char *code;
   float value;
 };
-constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {codes::ALARM, 0.0f},
-                                           {codes::PELLET_LOADING, 1.0f},  {codes::BURNER_CLEANING, 1.0f},
-                                           {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f},
-                                           {codes::MODE, 0.0f}};
+inline constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {codes::ALARM, 0.0f},
+                                                  {codes::PELLET_LOADING, 1.0f},  {codes::BURNER_CLEANING, 1.0f},
+                                                  {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f},
+                                                  {codes::MODE, 0.0f}};
 constexpr size_t START_COMMAND_COUNT = sizeof(START_COMMANDS) / sizeof(START_COMMANDS[0]);
 
 // The codes a start-type command needs read within Stove::start_state_max_age_ms.
-constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
+inline constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
 
 // What the board remembers of the start-type commands of one code.
 struct StartRecord {
@@ -254,7 +254,7 @@ struct OwnFunctionCode {
   WriteMethod write;
   const char *code;
 };
-constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
+inline constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
     {WriteMethod::CLEAR_ALARM, codes::ALARM},
     {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
     {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
