@@ -5,7 +5,7 @@
 ceza-bus.h:369 `is_clear_alarm_answer(answer, profile_.address)` The bus gives ANSWERED to a clear only for a frame that passed every check this makes again, so it is never false here.
 ceza-bus.h:386 `is_command_answer(answer, profile_.address)` The bus gives ANSWERED to a motor run only for a frame that passed every check this makes again, so it is never false here.
 ceza-bus.h:641 `expired.on_dropped` Only a write someone asked for waits here, and accepts_write takes none with an empty handler, so it is never false here.
-ceza-stove.h:642 `byte < CHRONO_RECORD_SIZE` read_registers and send_chrono_write refuse a row whose byte is past the record before they call this, so it is never false here.
-ceza-stove.h:650 `byte < CHRONO_RECORD_SIZE` send_chrono_write refuses a row whose byte is past the record before it calls this, so it is never false here.
-ceza-stove.h:696 `start->on_bus_count > 0` Each handler that ends a start runs once, after the same command counted it, so the count is at least 1 here.
-ceza-stove.h:886 `start != nullptr` This runs only for a start command, and every start command has a start record.
+ceza-stove.h:654 `byte < CHRONO_RECORD_SIZE` read_registers and send_chrono_write refuse a row whose byte is past the record before they call this, so it is never false here.
+ceza-stove.h:662 `byte < CHRONO_RECORD_SIZE` send_chrono_write refuses a row whose byte is past the record before it calls this, so it is never false here.
+ceza-stove.h:708 `start->on_bus_count > 0` Each handler that ends a start runs once, after the same command counted it, so the count is at least 1 here.
+ceza-stove.h:898 `start != nullptr` This runs only for a start command, and every start command has a start record.

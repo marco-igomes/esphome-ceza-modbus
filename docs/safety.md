@@ -76,7 +76,10 @@ The text a refused command shows, and what to do, are in [Command results](entit
 A start-type command is one that can start the stove or a motor run. These are the paths in the table above, plus
 "Pellet loading" on and "Burner cleaning" on. Each start-type command follows these rules:
 
-- It goes out only when someone asks. It never goes out on boot, link-up, restore or retry.
+- It goes out only when someone asks. It never goes out on boot, link-up, restore or retry. This holds for the
+  component. An automation you add to your own device file (`on_boot:`, `on_connect:`, `on_time:`, a script, a
+  lambda) that sends one is a command with nobody asking: the board cannot tell it from a press, and sends it when
+  the checks below pass.
 - It is logged with who asked, such as "from switch Stove" or "from thermostat".
 - If it is `F000` = 1, `F004` = 0, `F003` = 0 or `F001` = 0, it is refused while an alarm is present or not read yet. The clear
   and the motor runs have checks of their own, below.
@@ -286,7 +289,8 @@ the documents named here.
   sent to another host with ESPHome's `syslog:` travels as plain UDP.
 - The examples hold no web server, MQTT, Zigbee, firmware upload over HTTP or other component that takes a
   command with no API key. Their native API and OTA need the API key, and beside ESPHome's own framework they
-  fetch no code but this repository's release. A test of this folder, `tests/check-stove-safety.py`, keeps them
+  fetch no code but this repository's release. They send no command to the stove by themselves: no automation,
+  script or lambda of an example holds one. A test of this folder, `tests/check-stove-safety.py`, keeps them
   so. It reads the examples only, not your device file, and it does not check a hotspot under `wifi:`. Its rules
   on lambdas find a call by its text. A call written another way (a space before "(", a macro, a variable that
   holds the code) is not checked. What it reads, and where its rules are listed, is in

@@ -12,12 +12,17 @@ In the examples (examples/*.yaml but the secrets files), as written and as ESPHo
   - a lambda that starts the stove (F000 = 1) other than through send_start, or sends D012 other than through
     send_clear_alarm; the code as text or as codes::STOVE_POWER and codes::ALARM
   - a lambda that calls a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
-    write_chrono_program) or stove().send: each skips every check of the stove
+    write_chrono_program) or of a UART (write_array, write_byte, write_str), or stove().send: each skips every
+    check of the stove
   - a lambda that names the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit
     of the bus or the stove, or a hook of its log, or calls setup_bus or setup_stove: each would undo a check
   - a switch of another platform than ceza_modbus that sends D100 or D104 without `entity_category: config`
   - a top-level key not in EXAMPLE_KEYS, `actions:` (or the older `services:`) under `api:`, or an `ota:` item
     that does not read as `platform: esphome`: a way in that sends commands or installs firmware
+  - a stove command, wherever it sits (a trigger, a script, a template entity): a key of an action or a condition
+    of a switch, button, number, select, climate or uart; an `id:` on a switch, button, number, select or climate;
+    a text that names ceza_modbus:: other than is_connected(), or ESPHome's App object. The check reads no list of
+    triggers
   - no `api: encryption: key:`, or an `ota:` item of platform esphome without `encryption:`
   - `esphome: includes:` or `includes_c:`, `esphome: libraries:`, `lib_deps`, `extra_scripts`, `platform` or
     `platform_packages` under `esphome: platformio_options:`, or `esp32: framework: components:`: code from
@@ -50,6 +55,7 @@ In the component's Python tables, read as text:
   - climate/__init__.py that names a restore
   - the F001 select with its options in another order than manual, automatic: its index 1 sends F001 = 1
   - F000 in a command row other than the stove switch, or D012 in any command row
+  - an entity folder of the component in neither COMMAND_DOMAINS nor READ_DOMAINS
 
 The rules on lambdas and on the component's code find a call by its text. A call written another way (a space before
 `(`, a macro, a variable that holds the code) is not checked.
@@ -95,8 +101,9 @@ STOVE_POWER = r"(?:\"F000\"|(?:\w+::)*codes::STOVE_POWER\b)"
 PLAIN_START = re.compile(rf"send_on\(\s*{STOVE_POWER}|send_command\(\s*{STOVE_POWER}\s*,(?!\s*0(?:\.0f?)?\s*,)")
 # D012 in any send_ call: only send_clear_alarm may clear the alarm
 ALARM_COMMAND = re.compile(r"send_\w+\(\s*(?:\"D012\"|(?:\w+::)*codes::ALARM\b)")
-# A write of the bus, called on bus() or on a variable that holds it
-BUS_WRITE = re.compile(r"\b(?:write_registers|write_register_bits|clear_alarm|run_motor|write_chrono_program)\s*\(")
+# A write of the bus, called on bus() or on a variable that holds it, or of a UART
+BUS_WRITE = re.compile(r"\b(?:write_registers|write_register_bits|clear_alarm|run_motor|write_chrono_program"
+                       r"|write_array\w*|write_byte|write_str)\s*\(")
 STOVE_SEND = re.compile(r"\bstove\(\)\s*(?:\.|->)\s*send\s*\(")
 # Members of the bus and the stove that hold a check of the board, one of its waits and limits, or a hook of its log
 BOARD_CHECK_MEMBERS = (
@@ -128,6 +135,25 @@ EXAMPLE_LINE_KEY = re.compile(r"^(.+?)[ \t]*:(?:\s|$)")
 OTA_PLATFORM_NAME = "esphome"
 # The keys under `api:` that let a client send commands
 API_ACTION_KEYS = ("actions", "services")
+# The entity domains of the component whose entities send to the stove
+COMMAND_DOMAINS = ("switch", "button", "number", "select", "climate")
+# The entity domains of the component whose entities only read
+READ_DOMAINS = ("sensor", "binary_sensor", "text_sensor")
+# A key of an action or a condition of those entities or of the stove's wire, such as switch.turn_on or uart.write
+COMMAND_KEY = re.compile(rf"(?:{'|'.join((*COMMAND_DOMAINS, 'uart'))})\.[\w.]+")
+# The same key in a line as written: plain, quoted or inside a flow form
+WRITTEN_COMMAND_KEY = re.compile(rf"(?<![\w./-])({COMMAND_KEY.pattern})[\"']?[ \t]*:(?:\s|$)")
+# The one name of the component's namespace a lambda of an example may hold
+EXAMPLE_HELPER = "is_connected"
+# The component's namespace in a text, followed by another name or opened whole
+COMPONENT_NAMESPACE = re.compile(rf"\b{COMPONENT_NAME}\s*(?:;|::\s*(?!{EXAMPLE_HELPER}\b))")
+NO_STOVE_COMMAND = "an example sends no stove command"
+NOT_A_COMMAND_KEY = f"is not a key an example may hold: {NO_STOVE_COMMAND}"
+NAMESPACE_NAMED = f"names {COMPONENT_NAME}:: other than {EXAMPLE_HELPER}(): {NO_STOVE_COMMAND}"
+ID_ON_AN_ENTITY = "an example names no entity that sends to the stove"
+# ESPHome's object that holds every entity of the board, named in a text
+APPLICATION_OBJECT = re.compile(r"\bApp\b")
+APPLICATION_NAMED = f"names ESPHome's App object: {NO_STOVE_COMMAND}"
 
 # A key, the spaces before its colon, and its value; a key starts with none of the signs of a flow, tag or alias
 BLOCK_KEY = re.compile(r"^(?P<key>\"[^\"]*\"|'[^']*'|<<|[^\s\"'{\[!&*#|>][^:#]*?)(?P<space>[ \t]*):"
@@ -393,6 +419,22 @@ def command_problems(relative: Path, text: str, comment: str) -> list[str]:
     return problems
 
 
+def stove_command_problems(relative: Path, text: str, entries: list[Entry]) -> list[str]:
+    """Each key of COMMAND_KEY, each `id:` of an entity of COMMAND_DOMAINS, and each line that names the component's
+    namespace other than for EXAMPLE_HELPER, or APPLICATION_OBJECT."""
+    found = [f"{relative}:{entry.number}: {key} {NOT_A_COMMAND_KEY}"
+             for entry in entries for key in WRITTEN_COMMAND_KEY.findall(entry.content)]
+    for entry in entries:
+        key_path = [part for part in entry.parents if part != ITEM]
+        if entry.key == "id" and key_path and key_path[0] in COMMAND_DOMAINS and len(key_path) <= 2:
+            found.append(f"{relative}:{entry.number}: an id on a {key_path[0]}: {ID_ON_AN_ENTITY}")
+    found += [f"{relative}:{number}: {NAMESPACE_NAMED}"
+              for number, line in enumerate(text.splitlines(), start=1) if COMPONENT_NAMESPACE.search(line)]
+    found += [f"{relative}:{number}: {APPLICATION_NAMED}"
+              for number, line in enumerate(text.splitlines(), start=1) if APPLICATION_OBJECT.search(line)]
+    return found
+
+
 def setup_call_problems(relative: Path, text: str, called: set[str]) -> list[str]:
     """Each call of setup_bus or setup_stove other than the first one in SETUP_FILE; `called` gathers the calls."""
     problems = []
@@ -412,6 +454,7 @@ def example_problems(relative: Path, text: str) -> list[str]:
     found += motor_run_category_problems(relative, text)
     found += command_problems(relative, text, "#")
     found += setup_call_problems(relative, text, set())
+    found += stove_command_problems(relative, text, entries)
     found += example_key_problems(relative, text)
     found += ota_problems(relative, entries)
     found += api_problems(relative, entries)
@@ -430,6 +473,7 @@ def loaded_example_problems(path: Path, text: str) -> list[str]:
     found += loaded_motor_run_category_problems(path, root)
     found += loaded_command_problems(path, root)
     found += loaded_setup_call_problems(path, root)
+    found += loaded_stove_command_problems(path, root)
     found += loaded_key_problems(path, root)
     found += loaded_ota_problems(path, root)
     found += loaded_api_problems(path, root)
@@ -707,6 +751,29 @@ def loaded_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
     return [f"{path}:{line}: {message}" for line, _, message in sorted(found)]
 
 
+def entity_id_keys(entity: yaml.Node) -> list[tuple[yaml.Node | None, yaml.Node]]:
+    """The `id` key of an entity and of each mapping one key under it, each with its value."""
+    own = found_at(entity, "id")
+    if not isinstance(entity, yaml.MappingNode):
+        return own
+    return own + [pair for _, value in entity.value for pair in found_at(value, "id")]
+
+
+def loaded_stove_command_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+    """Each key of COMMAND_KEY, each `id` of an entity of COMMAND_DOMAINS, and each line of a text that names the
+    component's namespace other than for EXAMPLE_HELPER, or APPLICATION_OBJECT."""
+    found = {(line_of(key), 0, f"{key.value} {NOT_A_COMMAND_KEY}")
+             for key in mapping_keys(root) if is_text(key) and COMMAND_KEY.fullmatch(key.value)}
+    found |= {(line_of(key), 1, f"an id on a {domain}: {ID_ON_AN_ENTITY}")
+              for domain in COMMAND_DOMAINS for _, entities in found_at(root, domain)
+              for entity in items_of(entities) for key, _ in entity_id_keys(entity)}
+    found |= {(line, 2, NAMESPACE_NAMED) for scalar, _ in scalars(root)
+              for line, _ in text_matches(scalar, COMPONENT_NAMESPACE)}
+    found |= {(line, 3, APPLICATION_NAMED) for scalar, _ in scalars(root)
+              for line, _ in text_matches(scalar, APPLICATION_OBJECT)}
+    return [f"{path}:{line}: {message}" for line, _, message in sorted(found)]
+
+
 def loaded_setup_call_problems(path: Path, root: yaml.MappingNode) -> list[str]:
     """Each line that calls setup_bus or setup_stove, once for each name."""
     found = {(line, call.group(1)) for scalar, _ in scalars(root) for line, call in text_matches(scalar, SETUP_CALL)}
@@ -963,6 +1030,9 @@ def python_problems(folder: Path) -> list[str]:
     climate_code = "\n".join(line for line in climate_text.splitlines() if not line.lstrip().startswith("#"))
     if RESTORE_WORD.search(climate_code):
         found.append(f"{COMPONENT / CLIMATE_FILE}: the thermostat names a restore")
+    for path in sorted((folder / COMPONENT).iterdir()):
+        if (path / "__init__.py").is_file() and path.name not in (*COMMAND_DOMAINS, *READ_DOMAINS):
+            found.append(f"{COMPONENT / path.name}: an entity folder in neither COMMAND_DOMAINS nor READ_DOMAINS")
     return found
 
 

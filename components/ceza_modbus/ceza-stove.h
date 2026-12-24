@@ -232,6 +232,16 @@ inline bool is_start_command(const std::string &code, float value) {
   return false;
 }
 
+// True for a code of START_COMMANDS, whatever the value.
+inline bool is_start_code(const std::string &code) {
+  for (const StartCommand &start : START_COMMANDS) {
+    if (code == start.code) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // What a text sensor shows while its value is not known.
 constexpr const char *UNKNOWN_TEXT = "unknown";
 
@@ -431,7 +441,9 @@ class Stove {
     }
     const bool are_whole_adjacent_registers = is_whole_register(*first) && is_whole_register(*second) &&
                                               second->address == first->address + 1;
-    if (!are_whole_adjacent_registers) {
+    // A start-type code goes only through send, with its checks
+    const bool has_start_code = is_start_code(first_code) || is_start_code(second_code);
+    if (!are_whole_adjacent_registers || has_start_code) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     std::vector<uint16_t> registers;
@@ -537,14 +549,14 @@ class Stove {
   };
 
   // Sends a command after every check: the path to the bus for each code, D012 included. Only
-  // send_command_pair writes on its own, and only whole numeric holding registers.
+  // send_command_pair writes on its own, and only whole numeric holding registers of codes outside START_COMMANDS.
   bool send(const Command &command) {
     const CodeRow *row = find_code(table_, command.code.c_str());
     if (!is_sendable(row, command)) {
       return false;
     }
     // Before the value is read as on or off: any other value would count as on. NAN is refused too
-    const bool is_on_off_code = row->type == ValueType::BIT || is_motor_run_code(command.code);
+    const bool is_on_off_code = row->type == ValueType::BIT || is_start_code(command.code);
     if (is_on_off_code && command.value != 0.0f && command.value != 1.0f) {
       return report(command, CommandResult::INVALID_VALUE);
     }

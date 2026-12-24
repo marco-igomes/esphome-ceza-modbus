@@ -4110,6 +4110,96 @@ TEST(every_start_type_command_is_refused_until_its_rate_limit_has_passed_to_the_
   }
 }
 
+// A wait a start leaves behind: once `start` went out, `refused` ends with `refused_text` until a stove loop
+// runs `wait_ms` or more after the bus loop that ended the start's write.
+struct WaitAfterAStart {
+  StartCommand start;
+  StartCommand refused;
+  const char *refused_text;
+  uint32_t Stove::*wait_ms;
+};
+const WaitAfterAStart WAITS_AFTER_A_START[] = {
+    {{codes::PELLET_LOADING, 1.0f}, {codes::STOVE_POWER, 1.0f}, "not sent: pellet loading or burner cleaning is on",
+     &Stove::start_after_motor_run_start_ms},
+    {{codes::BURNER_CLEANING, 1.0f}, {codes::STOVE_POWER, 1.0f}, "not sent: pellet loading or burner cleaning is on",
+     &Stove::start_after_motor_run_start_ms},
+    {{codes::STOVE_POWER, 1.0f}, {codes::PELLET_LOADING, 1.0f},
+     "not sent: the stove is turned on or was just turned on", &Stove::motor_run_after_stove_start_ms},
+    {{codes::STOVE_POWER, 1.0f}, {codes::BURNER_CLEANING, 1.0f},
+     "not sent: the stove is turned on or was just turned on", &Stove::motor_run_after_stove_start_ms},
+};
+
+// At the board's periods: sends the wait's start, runs until it is confirmed and undoes it. Returns the end of the
+// wait: its length after the bus loop that ended the start's write.
+static uint32_t begin_wait_after_a_start(SimulatedBench &bench, const WaitAfterAStart &wait, uint32_t phase_ms,
+                                         bool stove_loop_first) {
+  CHECK(load_for_start(bench, wait.start));
+  bench.run_until_ready();
+  bench.use_board_loop_timing(phase_ms, stove_loop_first);
+  bench.run(BOARD_TIMING_FIRST_RUN_MS);
+  const uint16_t alarm = bench.wire.input[test_support::ALARM_REGISTER];
+  const size_t results_before = bench.results.size();
+  CHECK(ask_for(bench, wait.start));
+  CHECK(bench.bus.has_unfinished_write());
+  for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && bench.bus.has_unfinished_write(); steps++) {
+    bench.step();
+  }
+  const uint32_t start_ended_ms = bench.now_ms;
+  run_until_result(bench, results_before);
+  CHECK_TEXT(bench.last_result(), result_of(wait.start, "confirmed"));
+  undo_start(bench, wait.start, alarm);
+  return start_ended_ms + bench.stove.*wait.wait_ms;
+}
+
+// Runs at the board's periods to the last bus loop before `due_by_ms + late_ms`, with the stove loop due last at
+// or before `due_by_ms` held until then. Returns that time: a step of the rest runs the stove loop on it.
+static uint32_t run_until_before_the_stove_loop_held_to(SimulatedBench &bench, uint32_t due_by_ms,
+                                                        uint32_t late_ms) {
+  while (bench.stove_loop_at_ms.back() + 2 * BOARD_STOVE_LOOP_INTERVAL_MS <= due_by_ms) {
+    bench.step();
+  }
+  const uint32_t due_ms = bench.stove_loop_at_ms.back() + BOARD_STOVE_LOOP_INTERVAL_MS;
+  const uint32_t run_at_ms = due_by_ms + late_ms;
+  bench.delay_next_stove_loop(run_at_ms - due_ms);
+  while (bench.now_ms + BOARD_BUS_LOOP_INTERVAL_MS < run_at_ms) {
+    bench.step();
+  }
+  return run_at_ms;
+}
+
+TEST(the_wait_after_a_start_still_holds_at_a_late_stove_loop_1_ms_before_its_end_at_the_board_loop_periods) {
+  for (const WaitAfterAStart &wait : WAITS_AFTER_A_START) {
+    for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
+      SimulatedBench bench;
+      const uint32_t wait_end_ms = begin_wait_after_a_start(bench, wait, phase_ms, stove_loop_first);
+      const uint32_t loop_ms = run_until_before_the_stove_loop_held_to(bench, wait_end_ms - 1 - late_ms, late_ms);
+      bench.step(loop_ms - bench.now_ms);
+      CHECK_EQUAL(bench.stove_loop_at_ms.back(), wait_end_ms - 1);
+      CHECK(!ask_for(bench, wait.refused));
+      CHECK_TEXT(bench.last_result(), result_of(wait.refused, wait.refused_text));
+    });
+  }
+}
+
+TEST(the_wait_after_a_start_ends_at_the_stove_loop_due_at_its_end_on_time_or_late_at_the_board_loop_periods) {
+  for (const WaitAfterAStart &wait : WAITS_AFTER_A_START) {
+    for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
+      SimulatedBench bench;
+      const uint32_t wait_end_ms = begin_wait_after_a_start(bench, wait, phase_ms, stove_loop_first);
+      const uint32_t loop_ms = run_until_before_the_stove_loop_held_to(bench, wait_end_ms, late_ms);
+      CHECK(bench.stove_loop_at_ms.back() < wait_end_ms);
+      CHECK(!ask_for(bench, wait.refused));
+      CHECK_TEXT(bench.last_result(), result_of(wait.refused, wait.refused_text));
+      bench.step(loop_ms - bench.now_ms);
+      CHECK_EQUAL(bench.stove_loop_at_ms.back(), wait_end_ms + late_ms);
+      const size_t results_before = bench.results.size();
+      CHECK(ask_for(bench, wait.refused));
+      run_until_result(bench, results_before);
+      CHECK_TEXT(bench.last_result(), result_of(wait.refused, "confirmed"));
+    });
+  }
+}
+
 TEST(a_setting_taken_before_the_firmware_code_read_another_code_is_not_sent_with_a_late_stove_loop) {
   for_every_board_loop_timing(
       "poll-round-off.txt",
@@ -5386,6 +5476,94 @@ TEST(a_clear_of_another_code_of_the_table_that_is_not_0_is_refused) {
   bench.run(1000);
   CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
   CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+}
+
+// The table in use with the row of `code` kept as one whole unsigned register of scale 1.
+static std::vector<CodeRow> rows_with_a_whole_register(const char *code) {
+  return rows_with_changed(code, [](CodeRow &row) {
+    row.type = ValueType::UNSIGNED;
+    row.bit = NO_BIT;
+    row.scale = 1;
+  });
+}
+
+// The row of `rows` that is one whole numeric holding register at `address`, written as a register; else nullptr.
+static const CodeRow *whole_register_at(const std::vector<CodeRow> &rows, uint16_t address) {
+  for (const CodeRow &row : rows) {
+    const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
+    if (row.address == address && row.location == ValueLocation::HOLDING_REGISTER && is_number && row.count == 1 &&
+        row.write == WriteMethod::REGISTER) {
+      return &row;
+    }
+  }
+  return nullptr;
+}
+
+TEST(a_start_type_code_kept_as_a_whole_register_takes_only_0_or_1) {
+  size_t codes_checked = 0;
+  for (const StartCommand &start_command : START_COMMANDS) {
+    const CodeRow *row = find_code(code_table(), start_command.code);
+    CHECK(row != nullptr);
+    // The clear and the motor runs are not written as a register
+    if (row->write != WriteMethod::REGISTER) {
+      continue;
+    }
+    codes_checked += 1;
+    const std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
+    const CodeTable table = code_table_with(rows);
+    SimulatedBench bench(0, bus_profile(), table);
+    CHECK(load_for_start(bench, start_command));
+    bench.run_until_ready();
+    const size_t sent_before = bench.sent.size();
+    const std::string code = start_command.code;
+    CHECK_TEXT(send(bench, start_command.code, 0.004f), code + "=0.00 not sent: not a valid value");
+    CHECK_TEXT(send(bench, start_command.code, -0.004f), code + "=-0.00 not sent: not a valid value");
+    CHECK_TEXT(send(bench, start_command.code, 0.5f), code + "=0.50 not sent: not a valid value");
+    CHECK_TEXT(send(bench, start_command.code, NAN), code + "=nan not sent: not a valid value");
+    bench.run(1500);
+    CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  }
+  CHECK(codes_checked > 0);
+}
+
+TEST(a_pair_with_a_start_type_code_kept_as_a_whole_register_is_not_written) {
+  bool is_start_code_first_checked = false;
+  bool is_start_code_second_checked = false;
+  for (const StartCommand &start_command : START_COMMANDS) {
+    const std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
+    const CodeRow *row = find_code(code_table_with(rows), start_command.code);
+    CHECK(row != nullptr);
+    if (whole_register_at(rows, row->address) != row) {
+      continue;
+    }
+    const CodeRow *next = whole_register_at(rows, row->address + 1);
+    const CodeRow *previous = whole_register_at(rows, row->address - 1);
+    for (const CodeRow *other : {next, previous}) {
+      if (other == nullptr) {
+        continue;
+      }
+      const CodeTable table = code_table_with(rows);
+      SimulatedBench bench(0, bus_profile(), table);
+      CHECK(load_for_start(bench, start_command));
+      bench.run_until_ready();
+      const size_t sent_before = bench.sent.size();
+      const CodeRow *first = other == next ? row : other;
+      const CodeRow *second = other == next ? other : row;
+      // A value the other register holds: inside its limits
+      const int held = static_cast<int>(bench.stove.get_number(other->code));
+      CHECK_TEXT(send_pair(bench, first->code, second->code, static_cast<float>(held)),
+                 std::string(first->code) + "+" + second->code + "=" + std::to_string(held) +
+                     " not sent: the code cannot be written");
+      bench.run(1500);
+      CHECK_EQUAL(frames_that_act(bench, sent_before), 0u);
+      CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+      is_start_code_first_checked = is_start_code_first_checked || other == next;
+      is_start_code_second_checked = is_start_code_second_checked || other == previous;
+    }
+  }
+  CHECK(is_start_code_first_checked);
+  CHECK(is_start_code_second_checked);
 }
 
 TEST(a_stove_with_no_one_listening_still_counts_its_commands_and_keeps_the_last_result) {

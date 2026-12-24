@@ -416,6 +416,16 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     run.check_safety("safety: api actions from a substitution expression",
                      device_file(shipped, "case-safety-expression", extra="api:\n  ${'act' ~ 'ions'}:\n" + actions),
                      api_actions)
+    case_button = "button:\n  - platform: template\n    name: Case button\n    id: case_button\n"
+    command_key = "is not a key an example may hold: an example sends no stove command"
+    run.check_safety("safety: a stove command key from a substitution",
+                     device_file(shipped, "case-safety-command-key", substitutions="start_action: button.press",
+                                 extra=case_button + "wifi:\n  on_connect:\n    - ${start_action}: case_button\n"),
+                     command_key)
+    run.check_safety("safety: a stove command key in a flow list",
+                     device_file(shipped, "case-safety-command-flow",
+                                 extra=case_button + "wifi:\n  on_connect: [{button.press: case_button}]\n"),
+                     command_key)
     restored_switch = "a switch without restore_mode: DISABLED"
     run.check_safety("safety: a switch as a flow mapping",
                      device_file(shipped, "case-safety-flow",

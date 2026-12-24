@@ -220,12 +220,14 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | A stop drops a "Stove" on whose write frame has not gone out | `Stove::send_register_write`, `ceza-stove.h`; `Bus::drop_unsent_bit_writes`, `Bus::finish_in_flight_request`, `ceza-bus.h` |
 | How a motor run shows on, and the wait of "Burner cleaning" | `Stove::is_motor_run_shown_on` |
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
+| A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
 | The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; `ceza-bus.h` |
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
 | No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
 | No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in [The examples' safety check](#the-examples-safety-check) |
+| No example sends a stove command by itself | the example device files; `tests/check-stove-safety.py` refuses an action of a switch, button, number, select, climate or uart, an `id:` on such an entity, and a lambda that names `ceza_modbus::` other than `is_connected()` or ESPHome's `App` object, as written and as ESPHome loads them |
 | Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
 | The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
@@ -387,8 +389,8 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
 ### The examples' safety check
 
 `tests/check-stove-safety.py` lets the example device files hold only the top-level keys of `EXAMPLE_KEYS`. Its
-docstring lists every other rule: the ways in, the parts from another file and the code fetched from elsewhere
-that it refuses. It reads the example device files only, not your device file.
+docstring lists every other rule: the ways in, the stove commands, the parts from another file and the code
+fetched from elsewhere that it refuses. It reads the example device files only, not your device file.
 
 It reads each example as written, and as ESPHome loads it (`make -C tests examples`), so a substitution, a merge
 key or a flow form does not hide a line. For the second read it parses the output of `esphome config` with PyYAML,
