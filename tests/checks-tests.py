@@ -51,6 +51,7 @@ def status_script(lambda_text: str) -> str:
 STOVE_SAFETY = load_module("check-stove-safety")
 WORKFLOWS = load_module("check-workflows")
 PRIVATE_DATA = load_module("check-private-data")
+HEADER_TABLES = load_module("check-header-tables")
 
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
@@ -490,6 +491,68 @@ PLANTED_WORKFLOW_PASSES = {
     "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n        with:\n"
                   "          fetch-depth: 0\n          persist-credentials: false\n",
 }
+
+# Planted headers of the header table check: each holds one table, `TABLE`, that each source file gets a copy of
+PLANTED_HEADER_BREAKS = {
+    "array": "constexpr CodeRow TABLE[] = {{1}, {2}};\n",
+    "array_of_numbers": "constexpr uint32_t TABLE[] = {1, 2};\n",
+    "array_of_texts": "constexpr const char *TABLE[] = {\"D001\"};\n",
+    "array_of_function_pointers": "constexpr bool (*TABLE[])(int) = {is_on};\n",
+    "array_with_a_call_in_its_bound": "constexpr CodeRow TABLE[sizeof(OTHER)] = {};\n",
+    "standard_array": "constexpr std::array<const char *, 6> TABLE = {};\n",
+    "calls_in_template_arguments": "constexpr std::array<Handler<void(int)>, std::max(1, 2)> TABLE = {};\n",
+    "struct": "constexpr BusProfile TABLE = {\n    .count = 1,\n};\n",
+    "struct_without_an_equals_sign": "constexpr BusProfile TABLE{1};\n",
+    "values_from_a_call": "constexpr auto TABLE = std::to_array<int>({1, 2});\n",
+    "aligned": "alignas(4) constexpr uint8_t TABLE[] = {1};\n",
+    "decltype": "constexpr decltype(OTHER) TABLE = {};\n",
+    "with_its_struct": "struct Row {\n  int code;\n} constexpr TABLE = {1};\n",
+    "const": "const CodeRow TABLE[] = {{1}};\n",
+    "static": "static CodeRow TABLE[] = {{1}};\n",
+    "static_inline": "static inline constexpr CodeRow TABLE[] = {{1}};\n",
+    "indented": "  constexpr CodeRow TABLE[] = {{1}};\n",
+    "on_two_lines": "constexpr CodeRow\n    TABLE[] = {{1}};\n",
+    "in_an_unnamed_namespace": "namespace {\ninline constexpr CodeRow TABLE[] = {{1}};\n}\n",
+    "in_a_namespace_in_an_unnamed_one": "namespace {\nnamespace a {\ninline constexpr CodeRow TABLE[] = {{1}};\n}\n}\n",
+    "in_a_namespace_with_an_attribute": "namespace [[deprecated]] a {\nconstexpr CodeRow TABLE[] = {{1}};\n}\n",
+    "in_an_extern_block": "extern \"C\" {\nconstexpr CodeRow TABLE[] = {{1}};\n}\n",
+    "after_a_function": "inline int f() {\n  if (true) {\n    return 1;\n  }\n}\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "after_a_class": "class A : public B {\n  int a{1};\n};\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "after_a_brace_in_a_comment": "// {\n/* {\n { */\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "after_a_brace_in_a_text": "constexpr const char *TEXT = \"\\\"{\";\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "after_a_brace_in_a_character": "constexpr char OPENING = '{';\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "after_a_brace_in_a_macro": "#define OPEN \\\n  {\nconstexpr CodeRow TABLE[] = {{1}};\n",
+    "between_digit_separators": ("constexpr int A = 1'000; constexpr CodeRow TABLE[] = {{1}}; "
+                                 "constexpr int B = 1'000;\n"),
+}
+# Planted headers the header table check must pass
+PLANTED_HEADER_PASSES = {
+    "inline_array": "inline constexpr CodeRow TABLE[] = {{1}, {2}};\n",
+    "inline_struct": PLANTED_TABLE_FILE,
+    "constexpr_inline": "constexpr inline CodeRow TABLE[] = {{1}};\n",
+    "numbers": "constexpr uint8_t A = 1;\nconstexpr std::size_t B{2};\nstatic const unsigned long C = 3;\n",
+    "count_of_a_table": "constexpr size_t COUNT = sizeof(TABLE) / sizeof(TABLE[0]);\n",
+    "texts": "constexpr const char *A = \"[\";\nstatic const char *const B = \"b\";\n",
+    "pointer": "static const CodeRow *const FIRST = TABLE;\n",
+    "reference": "static const CodeRow &FIRST = TABLE[0];\n",
+    "function_pointer": "constexpr bool (*CHECK)(int) = is_on;\n",
+    "functions": "constexpr bool f(const CodeRow *rows, int count = 1) { return true; }\n"
+                 "static const std::map<int, A> &g() {\n  static const int TABLE[] = {1};\n}\n"
+                 "constexpr const int *h (const int (&rows)[2]);\n",
+    "function_with_braces_in_its_parameters": "inline int f(A a = {}, const char *texts[] = {}) { return 1; }\n",
+    "operator": "constexpr A operator|=(A a, const A &b) { return a; }\n",
+    "in_a_class": "class A {\n  static constexpr int TABLE[] = {1};\n  void f() {}\n"
+                  "  static constexpr int OTHER[] = {1};\n};\n",
+    "in_a_function": "inline int f() {\n  constexpr int TABLE[] = {1};\n  return TABLE[0];\n}\n",
+    "declared_extern": "extern const CodeRow TABLE[];\n",
+    "template": "template <typename T> constexpr T TABLE[] = {T{1}};\n",
+    "type_name": "typedef const int Pair[2];\n",
+    "in_a_comment": "// constexpr CodeRow TABLE[] = {{1}};\n",
+    "in_a_macro": "#define ROWS \\\n  constexpr CodeRow TABLE[] = {{1}};\n",
+}
+# Where the header table check must read: each folder of the component and of the tests
+PLANTED_HEADER_PATHS = ("components/ceza_modbus/a.h", "components/ceza_modbus/sensor/a.h", "tests/a.h",
+                        "tests/fixtures/a.h", "tests/stubs/esphome/a.h")
 
 # The example with the status LED
 STATUS_LED_EXAMPLE = TESTS.parent / "examples" / "m5stack-atom-lite.yaml"
@@ -1137,6 +1200,53 @@ class WorkflowCheckTest(CheckTest):
     def test_stops_without_a_workflow(self):
         with self.assertRaisesRegex(SystemExit, "the check cannot run"):
             WORKFLOWS.problems(self.folder("empty"))
+
+
+class HeaderTableCheckTest(CheckTest):
+    NO_TABLE = "constexpr int ONE = 1;\n"
+    TABLE = "constexpr CodeRow TABLE[] = {{1}};\n"
+
+    def header_folder(self, name: str, files: dict[str, str]) -> Path:
+        """A folder with a header of the component and one of the tests that hold no table, and `files`."""
+        return files_folder(self.folder(name), {"components/ceza_modbus/none.h": self.NO_TABLE,
+                                                "tests/none.h": self.NO_TABLE, **files})
+
+    def test_passes_the_folder(self):
+        self.assertEqual(HEADER_TABLES.problems(), [])
+
+    def test_finds_each_planted_break(self):
+        for name, text in PLANTED_HEADER_BREAKS.items():
+            with self.subTest(name):
+                folder = self.header_folder(name, {"components/ceza_modbus/a.h": text})
+                problems = HEADER_TABLES.problems(folder)
+                self.assertEqual([problem.split(": ")[1] for problem in problems], ["TABLE"])
+
+    def test_passes_each_planted_near_miss(self):
+        for name, text in PLANTED_HEADER_PASSES.items():
+            with self.subTest(name):
+                folder = self.header_folder(name, {"components/ceza_modbus/a.h": text})
+                self.assertEqual(HEADER_TABLES.problems(folder), [])
+
+    def test_names_the_file_and_the_line_of_each_table(self):
+        text = f"/* two\n   lines */\nnamespace stove::tables {{\n\n{self.TABLE}\n  {self.TABLE}}}\n"
+        for index, path in enumerate(PLANTED_HEADER_PATHS):
+            with self.subTest(path):
+                problems = HEADER_TABLES.problems(self.header_folder(str(index), {path: text}))
+                self.assertEqual([problem.split(": ")[0] for problem in problems], [f"{path}:5", f"{path}:7"])
+
+    def test_leaves_out_the_build_folder(self):
+        folder = self.header_folder("build", {"tests/build/config-tests/a.h": self.TABLE})
+        self.assertEqual(HEADER_TABLES.problems(folder), [])
+
+    def test_stops_without_a_header(self):
+        for name, path in (("no_component", "tests/a.h"), ("no_tests", "components/ceza_modbus/a.h")):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, "no header found in .*the check cannot run"):
+                HEADER_TABLES.problems(files_folder(self.folder(name), {path: self.NO_TABLE}))
+
+    def test_stops_at_braces_that_do_not_pair(self):
+        for name, text in (("no_end", "namespace a {\n"), ("no_start", "}\n")):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, "a.h: a . without its .: the check cannot run"):
+                HEADER_TABLES.problems(self.header_folder(name, {"tests/a.h": text}))
 
 
 class StatusLedCheckTest(CheckTest):

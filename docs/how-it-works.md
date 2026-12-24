@@ -342,6 +342,8 @@ Step 1, the table file:
   write. Else the firmware refuses the write (`not sent: the code cannot be written`).
 - End it with `bus_profile()`, `code_table()` and `stove_profile()`, as `ceza-ph2-registers.h` does. Their fields
   are in `struct BusProfile` (`ceza-bus.h`) and `struct StoveProfile` (`ceza-stove.h`).
+- Write each table in a header as `inline constexpr`, so the program holds it once: `make -C tests checks` fails on
+  one that is not.
 - Fill in `board_info` of `struct BusProfile`, the registers the board info goes to. Keep no code of
   `START_COMMANDS` and no row the firmware writes in those registers. The tests check this.
 - Check the file before step 2. These commands build the tests of the table alone and run four of them:
