@@ -1,6 +1,8 @@
 # Live tests
 
-These tests are for the person who installs the firmware. Run them yourself, on a real stove.
+Run tests 1 to 6, 8, 12 and 13 (a) to (e) yourself, on a real stove, with the stove cold. The others start or stop
+the stove, need it burning, wait for an alarm, change the presets or the service count, cut the Wi-Fi, or need a
+clone of this repository or a restart button: they are for maintainers.
 
 Before you start:
 
@@ -9,7 +11,8 @@ Before you start:
 - Keep the stove's panel within reach.
 - Keep the log open.
 
-See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md) for what has already run.
+See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md), a page for
+maintainers, for what has already run.
 
 1. Validate and compile the device file. Run `esphome config <file>`, then `esphome compile <file>`. Expect no
    error.
@@ -22,10 +25,11 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 3. Read-only, with the stove off: a start goes out if the board is not read only. Set `read_only: true` and
    install. Check that the log over USB shows `master started, read only`. Only then turn "Stove" on. Expect "not
    sent: the board is set to read only" and no write in the log. Then set `read_only: false` again and install.
-4. Link loss: with the stove off, unplug the answer wire. Expect these results:
+4. Link loss: with the stove off, unplug the stove's cable or the answer wire at the ESP32 board, not at J4. Expect
+   these results:
    - After 10 s, "Stove connected" is off and "Stove alarm" is unknown.
    - Turn "Stove" on. Expect "not sent: no link to the stove".
-   - Plug the wire back. Expect reads only. With `send_board_info: true`, expect the board info and
+   - Plug it back. Expect reads only. With `send_board_info: true`, expect the board info and
      the clock too.
    - On an M5Stack Atom Lite, expect its LED to blink yellow while the stove does not answer. The blink ends
      once the stove answers again.
@@ -38,9 +42,11 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
    expect only the board info and the clock.
 7. This starts the stove, and stops it at once. Pick the moment. Rate limit: with the stove off, turn "Stove" on.
    Then turn it off at once. Then turn it on again within 30 s. Expect the second start refused with "not sent:
-   repeated too soon", and the stop sent. The stop lands during ignition.
+   repeated too soon". Expect either the first start "confirmed" and the stop sent, landing during ignition, or,
+   when the stop came before the start was written, the start "not sent: turned off before it was sent" and the
+   stop "confirmed: already set".
 8. Paired write: change "Pellet recipe" by one step. Expect one write and "confirmed". Change it back.
-9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "cooling" until the stove is off.
+9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "fan" until the stove is off.
 10. Refused start with an alarm: while the stove shows an alarm, turn "Stove" on and set the thermostat to heat.
     Expect "not sent: alarm present, clear it first" for both, and no write in the log. Run this test the first
     time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the refusal.
@@ -50,10 +56,11 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     itself. Do not cause an alarm.
 12. "Clear alarm" with no alarm: with the stove off, press it. Expect "D012=0 confirmed: already set" and nothing
     written.
-13. Pellet loading and burner cleaning, with the stove off. Leave 30 s between two "on" commands of the same
-    switch that were sent. A sooner one ends "not sent: repeated too soon". An "on" that was refused does not
-    count. Within 10 s after a run's "on" went out, any other start ends "not sent: pellet loading or burner
-    cleaning is on".
+13. This runs the pellet feeder and the fumes extractor, with the stove off. See
+    [Pellet loading and burner cleaning](safety.md#pellet-loading-and-burner-cleaning). Pellet loading and burner
+    cleaning: leave 30 s between two "on" commands of the same switch that were sent. A sooner one ends "not sent:
+    repeated too soon". An "on" that was refused does not count. Within 10 s after a run's "on" went out, any other
+    start ends "not sent: pellet loading or burner cleaning is on".
     - (a) Turn pellet loading on, then off. Expect "confirmed" both ways, and "Burner cleaning" off while the run
       ends.
     - (b) Turn burner cleaning on, then off. Expect "confirmed" both ways. Turn it off again. Expect "confirmed:
@@ -75,9 +82,9 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
     (`D009`) every 10 s, and note whether the stove relights.
 15. Unknown firmware: the firmware code check is on when `allow_unknown_firmware` is `false`. For this test only,
     use a clone of this repository, and name its `components` folder in `external_components:` with `type: local`.
-    See [Setup](setup.md#where-the-code-comes-from). Set `FIRMWARE_CODES` in your table file to a code no stove
-    has, such as `000000_00`. On a Ph2 controller, the table file is
-    `components/ceza_modbus/ceza-ph2-registers.h`. Install. Move "Target temperature" one step. Expect "not sent:
+    See [Setup](setup.md#where-the-code-comes-from). The table file is
+    `components/ceza_modbus/ceza-ph2-registers.h`. Set `FIRMWARE_CODES` in it to a code no stove has, such
+    as `000000_00`. Install. Move "Target temperature" one step. Expect "not sent:
     unknown controller firmware" and no write in the log, not even the board info and the clock. Then put the file
     back and install again.
 16. This starts the stove. Pick the moment. Thermostat heat with a target in one call: with the stove off, send one
@@ -89,11 +96,12 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 18. Service: note "Hours since service" and "Operating hours" (`D004`). Press "Reset service time". Expect
     `D005=0 confirmed` and "Operating hours" unchanged. Write the noted value back with the number "Hours since
     service". Expect "confirmed". Then move "Service interval" one step and back. Expect "confirmed" both ways.
-19. A start that is not refused here lights the stove. Pick the moment. Stove start during a run: with the stove
-    off, turn burner cleaning on. Wait 10 s after its "on", so the refusal comes from the run that shows. Then turn
-    "Stove" on and set the thermostat to heat. Expect "not sent: pellet loading or burner cleaning is on" for each,
-    no command taken in the log, and the cleaning still on. Turn burner cleaning off. Do the same during pellet
-    loading.
+19. A start that is not refused here lights the stove. Pick the moment. It also runs the pellet feeder and the
+    fumes extractor: see [Pellet loading and burner cleaning](safety.md#pellet-loading-and-burner-cleaning). Stove
+    start during a run: with the stove off, turn burner cleaning on. Wait 10 s after its "on", so the refusal
+    comes from the run that shows. Then turn "Stove" on and set the thermostat to heat. Expect "not sent: pellet
+    loading or burner cleaning is on" for each, no command taken in the log, and the cleaning still on. Turn burner
+    cleaning off. Do the same during pellet loading.
 20. This starts the stove. Pick the moment. Run after a stove start: with the stove off, turn "Stove" on. Within
     30 s, turn pellet loading on, then burner cleaning on. Expect "not sent: the stove is turned on or was just
     turned on" for both. Once "Stove state" left "off", expect "not sent: the stove is not off" instead. Expect no
@@ -103,3 +111,21 @@ See [Safety](safety.md) for what the checks refuse and why. See [What is tested]
 21. Wi-Fi drop, M5Stack Atom Lite, stove off: cut the board's Wi-Fi for a minute. For example, block it in your
     router. Then let it back. Expect its LED to blink blue while Wi-Fi is down, then to stay blue for 30 s, then to
     go off. It may show something else, if your device file says so. Expect the stove to go on as it was.
+22. Limits at boot, stove off: press "Restart". Expect the log line "stove limits read <n> ms after boot" with
+    `<n>` under 10000, "Limits from stove" on, and "Stove limits" the line of your stove. "Restart" is ESPHome's
+    restart button. The examples do not have it: for tests 22 and 23, add it as one more item of the `button:`
+    list your device file already has:
+
+    ```yaml
+    button:
+      # the items already there, then:
+      - platform: restart
+        name: Restart
+    ```
+
+23. Limits read late, stove off: unplug the stove's cable or the answer wire at the ESP32 board, not at J4. Then
+    unplug the board and plug it back. Plug the cable or the wire back after 10 s. Expect "the stove gave no limits
+    in 10 s", then "stove limits read after the boot wait: restarting once so every client gets the entities", one
+    restart, and the limits read at the next boot. Do it again with "Restart" in place of the power cut:
+    expect "restart the board to get the thermostat and the numbers" and no restart. Do it again with a flash over
+    USB in place of the power cut, and note which of the two you get.

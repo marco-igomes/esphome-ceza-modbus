@@ -45,17 +45,17 @@ TEST(a_read_request_equals_each_request_of_a_recorded_poll_round) {
 TEST(a_write_request_equals_the_recorded_write_of_one_register) {
   const Frame request = build_write_request(1, 0x0430, {2});
   CHECK(has_valid_crc(request));
-  CHECK_TEXT(to_hex(request).substr(0, 18), "011004300001020002");
+  CHECK_TEXT(to_hex(request), to_hex(with_crc("011004300001020002")));
 }
 
 TEST(a_write_request_holds_a_negative_value_as_twos_complement) {
   const Frame request = build_write_request(1, 0x001D, {static_cast<uint16_t>(-7)});
-  CHECK_TEXT(to_hex(request).substr(0, 18), "0110001d000102fff9");
+  CHECK_TEXT(to_hex(request), to_hex(with_crc("0110001d000102fff9")));
 }
 
 TEST(a_write_request_of_two_registers_equals_the_recorded_one) {
   const Frame request = build_write_request(1, 0x013D, {0x0000, 0x2168});
-  CHECK_TEXT(to_hex(request).substr(0, 22), "0110013d00020400002168");
+  CHECK_TEXT(to_hex(request), to_hex(with_crc("0110013d00020400002168")));
   CHECK(has_valid_crc(request));
 }
 

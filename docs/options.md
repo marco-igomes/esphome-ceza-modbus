@@ -11,13 +11,6 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
-  highest_power_level: 5
-  room_fan_automatic_level: 6
-  target_temperature_min: 5
-  target_temperature_max: 40
-  steps_min: -10
-  steps_max: 10
-  service_interval_max_hours: 50000
 ```
 
 `ceza_modbus:` with nothing under it is valid. It reads the stove and writes nothing, with every default below.
@@ -26,16 +19,11 @@ A device file has one `ceza_modbus:`, because one board serves one stove.
 | Option | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `id` | made by ESPHome | | The name other parts of the file use for the component. The examples use `device_ceza_modbus`. |
-| `read_only` | `true` | `true` or `false` | `true`: the board never writes to the stove. `false`: the controls send commands. |
+| `read_only` | `true` | `true` or `false` | `true`: the component never writes to the stove. `false`: the controls send commands. |
 | `allow_unknown_firmware` | `false` | `true` or `false` | `true`: writes go out whatever firmware code (`D002`) the stove reads. See the note below this table. |
-| `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal and the clock, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time). |
+| `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal, the clock and one state value, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time), and for the state value [What the board sends](setup.md#what-the-board-sends-to-the-stove). |
 | `uart_id` | the file's `uart:` entry | a `uart:` entry | The line to the stove. Set it when the file has more than one `uart:` entry. See the note below this table. |
 | `time_id` | the file's `time:` entry | a `time:` entry | The board's clock. Set it when the file has two `time:` entries. See [Setup](setup.md#the-boards-time). |
-| `highest_power_level` | `5` | whole number, 1 to 9 | `E600`: the highest power level. |
-| `room_fan_automatic_level` | `6` | whole number, 2 to 10 | `E601`: the room fan level that means automatic. |
-| `target_temperature_min`, `target_temperature_max` | `5`, `40` | whole numbers, min below max | `E001`: the limits of the target temperature, in °C. They are the range of the number and of the thermostat. The thermostat does not send a target outside them. |
-| `steps_min`, `steps_max` | `-10`, `10` | whole numbers, min below max | `E615` to `E618`: the limits of the combustion air offset and of the pellet recipe, in steps. |
-| `service_interval_max_hours` | `50000` | whole number, 0 or more | `C101`: the upper limit of the service interval, in hours. |
 
 About `allow_unknown_firmware`:
 
@@ -51,23 +39,64 @@ About `uart_id`:
 - ESPHome refuses the file at validate when one is wrong. See
   [Troubleshooting](troubleshooting.md#esphome-config-refuses-the-device-file).
 
-The seven limits at the end of the table are the limits of the air pellet insert the firmware was measured on. Change
-them only if your stove's own limits differ. "Log stove values" logs the stove's limits.
+## The stove's limits
 
-- The numbers' ranges, and the thermostat's range, presets and fan modes, come from these options. They are not set
-  per entity.
-- The thermostat's presets and fan modes take one digit. Power levels and room fan levels run from 1 to 9. The
-  thermostat's fan modes are the room fan's levels below the automatic level.
-- Some limits are plain numbers, not options:
-  - Power level and room fan level start at 1.
+No option sets a range, a preset or a fan mode. The board reads them from the stove itself at boot:
+
+| From the stove | Sets |
+| --- | --- |
+| `E001`, its minimum and maximum | the range of "Target temperature" and of the thermostat, in °C |
+| `E600`, its minimum and maximum | the range of "Power level"; the thermostat's presets `PL1` up to the maximum |
+| `E601`, its minimum and maximum | the range of "Room fan level"; the maximum is the level that means automatic, as on the stove it was measured on, and the thermostat's fan modes are the levels below it |
+| `E616`, `E618` | the ranges of "Combustion air offset" and "Pellet recipe", in steps |
+| `C101`, its minimum and maximum | the range of "Service interval", in hours |
+
+How the boot goes:
+
+```
+boot ──▶ read the limits from the stove (up to 10 s, before Wi-Fi starts)
+     ├─ read ──▶ each entity in the table above takes its range; the board saves nothing
+     │    └─ a code with no usable range ──▶ its number is not available at this boot,
+     │                                      nor is the thermostat for E001, E600 or E601
+     └─ the stove gives none in 10 s ──▶ the thermostat and the numbers in the table above are not available
+          └─ once the stove gives them: the board restarts once, when it is idle
+```
+
+- The wait holds every later component, Wi-Fi, the API and OTA among them, because each client gets the ranges
+  and lists only when it connects. A device file with neither the thermostat nor a number in the table above does
+  not wait: "Limits from stove" stays off and "Stove limits" reads `none`.
+- Not available: the board hides the entity before any client connects. No client lists it, reads it or sends it a
+  command. Home Assistant removes it from the device, and puts it back with its id and settings at the next boot
+  that gives it a range. A device file's own automation can still call it: the command ends "not sent: the stove's
+  limits are not read yet".
+- A code has no usable range when the register table has no such code, the stove gives no limit for it, or its
+  minimum is not below its maximum. The log names the code: "stove limits of E616 not used: ...".
+- The thermostat's presets and fan modes take one digit. With a highest power level above 9, or an automatic room
+  fan level above 10, the thermostat is not available; the numbers still are. The log says "the thermostat is not
+  available".
+- The restart once the stove gives its limits late, with at least one usable range, waits until no command is
+  unfinished, the logic state (`D006`) is read, no motor run is on or starting, and 30 s have passed since the last
+  start the board took. The board does not restart when this boot followed a restart by software (its own,
+  ESPHome's restart button (`platform: restart`, see [Live tests](live-tests.md)), a flash over the air, or one
+  ESPHome does by itself): the log says "restart the board to get the thermostat and the numbers".
+- The entities keep the ranges of the boot. A command of the thermostat or of a number in the table above goes only
+  while the stove gives the same range:
+  - its limits unread, as after a link loss: "not sent: the stove's limits are not read yet";
+  - another range: "not sent: the stove's limits changed, restart the board". The log says it once: "the stove
+    gives other limits than at boot: restart the board".
+
+  The thermostat's off, heat and preset none always go.
+- "Limits from stove" is on while the stove gives the limits the entities took at this boot. "Stove limits" shows
+  those as one line, `none` for a part with no usable range. See [Entities](entities.md#entity-keys).
+- Some limits are plain numbers:
   - "Hours since service" runs from 0 to 65535.
   - "Service interval" moves in steps of 100.
   - Every other step is 1.
-- The board also checks each setting against the limits the stove gives. This holds whatever an entity allows. The
-  board refuses a value outside those limits. The result is "not sent: outside the stove's limits".
+- The board also checks each command against the limits the stove gives at that moment. The board refuses a value
+  outside them. The result is "not sent: outside the stove's limits".
 
-No key picks the kind of stove or the controller family, and no key names a register table. The firmware has one of
-each.
+No key picks the kind of stove or the controller family, and no key names a register table. The firmware has one
+table, and reads the rest from the stove.
 
 ## Options of an entity key
 
@@ -78,7 +107,7 @@ are refused, with the text in [Troubleshooting](troubleshooting.md#esphome-confi
 | --- | --- | --- |
 | a switch | `restore_mode`, `initial_state`, `restore_state` | A stove switch sends no command at boot. |
 | a switch | `inverted` | With `inverted: true`, ESPHome swaps on and off, so "off" would send the "on" command: a start, for "Stove". |
-| a number | `min_value`, `max_value`, `step` | The hub options above set each range. |
+| a number | `min_value`, `max_value`, `step` | The stove's limits set each range: see [The stove's limits](#the-stoves-limits). |
 | the thermostat | `restore_mode` | The thermostat restores nothing. |
 
 Not options of the component: the board's pins and chip (`esp32:`, `uart:`), the Wi-Fi, the native API with its key,

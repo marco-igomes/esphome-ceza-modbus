@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <string>
@@ -75,6 +76,7 @@ enum class CommandResult {
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table lists
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
+  TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by a stop asked for before its write went out
   ALARM_PRESENT,     // not sent: a start while the stove shows an alarm
   ALARM_UNKNOWN,     // not sent: the alarm was not read yet
   STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of a run no read shows yet, needs the stove off
@@ -83,8 +85,9 @@ enum class CommandResult {
   STATE_UNKNOWN,     // not sent: a state the command needs is unread, or for a start read too long ago
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
+  LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
   INVALID_VALUE,     // not sent: the code cannot take this value
-  NOT_WRITABLE,      // not sent: the code is read only, or not in the table
+  NOT_WRITABLE,      // not sent: the code cannot be written, or not this way
 };
 
 // The user-facing text of a CommandResult.
@@ -118,6 +121,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: unknown controller firmware";
     case CommandResult::WRITES_BLOCKED:
       return "not sent: controller firmware unread or unknown";
+    case CommandResult::TURNED_OFF_BEFORE_SENT:
+      return "not sent: turned off before it was sent";
     case CommandResult::ALARM_PRESENT:
       return "not sent: alarm present, clear it first";
     case CommandResult::ALARM_UNKNOWN:
@@ -134,6 +139,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: outside the stove's limits";
     case CommandResult::LIMITS_UNKNOWN:
       return "not sent: the stove's limits are not read yet";
+    case CommandResult::LIMITS_CHANGED:
+      return "not sent: the stove's limits changed, restart the board";
     case CommandResult::INVALID_VALUE:
       return "not sent: not a valid value";
     case CommandResult::NOT_WRITABLE:
@@ -166,6 +173,8 @@ inline CommandResult to_command_result(WriteResult result) {
       return CommandResult::BUSY;
     case WriteResult::BLOCKED:
       return CommandResult::WRITES_BLOCKED;
+    case WriteResult::DROPPED:
+      return CommandResult::TURNED_OFF_BEFORE_SENT;
   }
   return CommandResult::NO_ANSWER;
 }
@@ -178,6 +187,13 @@ inline bool is_motor_run_code(const std::string &code) {
 // The kind of register a row's value is in. Not for CHRONO rows: they are read with function 0x43.
 inline RegisterKind register_kind(ValueLocation location) {
   return location == ValueLocation::HOLDING_REGISTER ? RegisterKind::HOLDING_REGISTER : RegisterKind::INPUT_REGISTER;
+}
+
+// True for a number kept in one whole holding register and written as a register.
+inline bool is_whole_register(const CodeRow &row) {
+  const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
+  return row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER && is_number &&
+         row.count == 1;
 }
 
 // True for a row whose registers hold a private value of the profile (overlaps_private_registers): kept out of
@@ -195,14 +211,14 @@ struct StartCommand {
   const char *code;
   float value;
 };
-constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {codes::ALARM, 0.0f},
-                                           {codes::PELLET_LOADING, 1.0f},  {codes::BURNER_CLEANING, 1.0f},
-                                           {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f},
-                                           {codes::MODE, 0.0f}};
+inline constexpr StartCommand START_COMMANDS[] = {{codes::STOVE_POWER, 1.0f},     {codes::ALARM, 0.0f},
+                                                  {codes::PELLET_LOADING, 1.0f},  {codes::BURNER_CLEANING, 1.0f},
+                                                  {codes::ECO_STOP, 0.0f},        {codes::ROOM_THERMOSTAT, 0.0f},
+                                                  {codes::MODE, 0.0f}};
 constexpr size_t START_COMMAND_COUNT = sizeof(START_COMMANDS) / sizeof(START_COMMANDS[0]);
 
 // The codes a start-type command needs read within Stove::start_state_max_age_ms.
-constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
+inline constexpr const char *START_STATE_CODES[] = {codes::ALARM, codes::STATE};
 
 // What the board remembers of the start-type commands of one code.
 struct StartRecord {
@@ -213,12 +229,96 @@ struct StartRecord {
   std::optional<uint32_t> taken_ms;
 };
 
-// True for a start-type command, one of START_COMMANDS: rate limited.
-inline bool is_start_command(const std::string &code, float value) {
-  const bool is_on = value != 0.0f;
+// The entry of START_COMMANDS for a code, or nullptr for a code that is not in it.
+inline const StartCommand *find_start_command(const std::string &code) {
   for (const StartCommand &start : START_COMMANDS) {
     if (code == start.code) {
-      return is_on == (start.value != 0.0f);
+      return &start;
+    }
+  }
+  return nullptr;
+}
+
+// True for a start-type command, one of START_COMMANDS: rate limited.
+inline bool is_start_command(const std::string &code, float value) {
+  const StartCommand *start = find_start_command(code);
+  const bool is_on = value != 0.0f;
+  return start != nullptr && is_on == (start->value != 0.0f);
+}
+
+// True for a code of START_COMMANDS, whatever the value.
+inline bool is_start_code(const std::string &code) { return find_start_command(code) != nullptr; }
+
+// The write methods with a function of their own, each with the one start-type code sent with it.
+struct OwnFunctionCode {
+  WriteMethod write;
+  const char *code;
+};
+inline constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
+    {WriteMethod::CLEAR_ALARM, codes::ALARM},
+    {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
+    {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
+};
+
+// True when the row's code and write method go together: D012, D100 and D104 each with its own function, any other
+// code with none of the three. Their start checks run only for that code with that function.
+inline bool is_written_with_the_function_of_its_code(const CodeRow &row) {
+  for (const OwnFunctionCode &own : OWN_FUNCTION_CODES) {
+    const bool has_function = row.write == own.write;
+    const bool is_its_code = std::strcmp(row.code, own.code) == 0;
+    if (has_function != is_its_code) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The bits of one register: a row's bit number is below it.
+constexpr uint8_t REGISTER_BIT_COUNT = 16;
+
+// Bits of holding registers: `mask` in each of `register_count` registers from `first_register`. No bit: mask 0.
+struct HoldingBits {
+  uint16_t first_register;
+  uint16_t register_count;
+  uint16_t mask;
+};
+
+// The bits a row is kept in when it is a holding register row, and the bits its write as a register changes.
+inline HoldingBits holding_bits(const CodeRow &row) {
+  const bool is_in_holding_registers =
+      row.location == ValueLocation::HOLDING_REGISTER || row.write == WriteMethod::REGISTER;
+  if (!is_in_holding_registers) {
+    return {0, 0, 0};
+  }
+  if (row.type == ValueType::BIT) {
+    // A bit number past the register counts as every bit of it
+    const uint16_t mask = row.bit < REGISTER_BIT_COUNT ? static_cast<uint16_t>(1u << row.bit) : UINT16_MAX;
+    return {row.address, 1, mask};
+  }
+  const uint16_t written_count = row.type == ValueType::UNSIGNED_32 ? 2 : 1;
+  return {row.address, std::max<uint16_t>(row.count, written_count), UINT16_MAX};
+}
+
+// True when both hold a bit of the same holding register.
+inline bool share_a_bit(const HoldingBits &first, const HoldingBits &second) {
+  const uint32_t first_end = static_cast<uint32_t>(first.first_register) + first.register_count;
+  const uint32_t second_end = static_cast<uint32_t>(second.first_register) + second.register_count;
+  const bool share_a_register = first.first_register < second_end && second.first_register < first_end;
+  return share_a_register && (first.mask & second.mask) != 0;
+}
+
+// True when the row's write as a register changes a bit that a start-type code of another name is kept in: a
+// command for the row would write that code with none of its start checks.
+inline bool writes_bits_of_another_start_code(const CodeTable &table, const CodeRow &row) {
+  if (row.write != WriteMethod::REGISTER) {
+    return false;
+  }
+  const HoldingBits written = holding_bits(row);
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &other = table.rows[index];
+    const bool is_another_start_code = is_start_code(other.code) && std::strcmp(other.code, row.code) != 0;
+    if (is_another_start_code && share_a_bit(written, holding_bits(other))) {
+      return true;
     }
   }
   return false;
@@ -226,6 +326,11 @@ inline bool is_start_command(const std::string &code, float value) {
 
 // What a text sensor shows while its value is not known.
 constexpr const char *UNKNOWN_TEXT = "unknown";
+
+// The code a command of two codes shows, such as `E615+E616`.
+inline std::string pair_code(const char *first_code, const char *second_code) {
+  return std::string(first_code) + "+" + second_code;
+}
 
 // One stove on one bus.
 class Stove {
@@ -274,6 +379,7 @@ class Stove {
   Stove &operator=(const Stove &) = delete;
 
   const CodeTable &table() const { return table_; }
+  const Bus &bus() const { return bus_; }
 
   // VALUES
 
@@ -411,13 +517,15 @@ class Stove {
     now_ms_ = now_ms;
     const CodeRow *first = find_code(table_, first_code);
     const CodeRow *second = find_code(table_, second_code);
-    const Command command = {std::string(first_code) + "+" + second_code, value, now_ms, source};
+    const Command command = {pair_code(first_code, second_code), value, now_ms, source};
     if (!is_sendable(first, command) || !is_sendable(second, command)) {
       return false;
     }
     const bool are_whole_adjacent_registers = is_whole_register(*first) && is_whole_register(*second) &&
                                               second->address == first->address + 1;
-    if (!are_whole_adjacent_registers) {
+    // A start-type code goes only through send, with its checks
+    const bool has_start_code = is_start_code(first_code) || is_start_code(second_code);
+    if (!are_whole_adjacent_registers || has_start_code) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     std::vector<uint16_t> registers;
@@ -501,6 +609,16 @@ class Stove {
     }
   }
 
+  // True while no command the board took is on the bus or waits for the stove's report, the logic state (D006) is
+  // read and shows no motor run on or starting, and no start's rate limit or wait after a stove start runs.
+  bool is_idle() const {
+    const bool is_start_remembered =
+        stove_start_went_out_ms_.has_value() ||
+        std::any_of(starts_.begin(), starts_.end(), [](const StartRecord &start) { return start.taken_ms.has_value(); });
+    return !bus_.has_unfinished_write() && waiting_for_confirmation_.empty() && has_value(codes::LOGIC_STATE) &&
+           !is_motor_run_on_or_starting() && !is_start_remembered;
+  }
+
  private:
   // One command: the code and value asked for, when and by whom.
   struct Command {
@@ -513,16 +631,21 @@ class Stove {
   };
 
   // Sends a command after every check: the path to the bus for each code, D012 included. Only
-  // send_command_pair writes on its own, and only whole numeric holding registers.
+  // send_command_pair writes on its own, and only whole numeric holding registers of codes outside START_COMMANDS.
   bool send(const Command &command) {
     const CodeRow *row = find_code(table_, command.code.c_str());
     if (!is_sendable(row, command)) {
       return false;
     }
     // Before the value is read as on or off: any other value would count as on. NAN is refused too
-    const bool is_on_off_code = row->type == ValueType::BIT || is_motor_run_code(command.code);
+    const bool is_on_off_code = row->type == ValueType::BIT || is_start_code(command.code);
     if (is_on_off_code && command.value != 0.0f && command.value != 1.0f) {
       return report(command, CommandResult::INVALID_VALUE);
+    }
+    // A stove stop drops a waiting stove start only as a bit write of its register
+    const bool is_stove_start = command.code == codes::STOVE_POWER && command.value != 0.0f;
+    if (is_stove_start && !is_one_register_bit(*row)) {
+      return report(command, CommandResult::NOT_WRITABLE);
     }
     const bool is_start = is_start_command(command.code, command.value);
     if (is_start && !is_start_state_fresh(command)) {
@@ -558,12 +681,6 @@ class Stove {
         return report(command, CommandResult::NOT_WRITABLE);
     }
     return is_taken;
-  }
-
-  static bool is_whole_register(const CodeRow &row) {
-    const bool is_number = row.type == ValueType::UNSIGNED || row.type == ValueType::SIGNED;
-    return row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER && is_number &&
-           row.count == 1;
   }
 
   // Reads the row's registers from the bus's image; for CHRONO the row's byte of its program.
@@ -645,12 +762,10 @@ class Stove {
 
   // The record of the command's code when the command is start-type, else nullptr.
   StartRecord *find_start(const Command &command) {
-    for (size_t index = 0; index < START_COMMAND_COUNT; index++) {
-      if (command.code == START_COMMANDS[index].code && is_start_command(command.code, command.value)) {
-        return &starts_[index];
-      }
+    if (!is_start_command(command.code, command.value)) {
+      return nullptr;
     }
-    return nullptr;
+    return &starts_[find_start_command(command.code) - START_COMMANDS];
   }
 
   // Counts a start-type command as on the bus. To call right before the bus call: the bus calls the command's
@@ -662,8 +777,8 @@ class Stove {
     }
   }
 
-  // To call first in the command's handler: the bus ended it. Forgets when a start that ended "already set" was
-  // taken; notes when a stove start (F000 = 1) or a motor-run start that may have gone out ended.
+  // To call first in the command's handler: the bus ended it. Empties `taken_ms` of a start that ended "already
+  // set"; notes when a stove start (F000 = 1) or a motor-run start that may have gone out ended.
   void end_on_bus(const Command &command, WriteResult result) {
     StartRecord *start = find_start(command);
     if (start == nullptr) {
@@ -680,7 +795,7 @@ class Stove {
     if (!is_frame_sent(result)) {
       return;
     }
-    // A result that sent a frame comes only from inside Bus::loop
+    // The master ended the write in the bus loop running now
     if (command.code == codes::STOVE_POWER) {
       stove_start_went_out_ms_ = bus_.loop_time_ms();
     } else if (is_motor_run_code(command.code)) {
@@ -729,11 +844,23 @@ class Stove {
     return command.code == codes::STOVE_POWER && command.value == 0.0f;
   }
 
+  // True for a row that is one bit, written as a register.
+  static bool is_one_register_bit(const CodeRow &row) {
+    return row.write == WriteMethod::REGISTER && row.type == ValueType::BIT;
+  }
+
   // The checks every command passes before its own: writable, not read only, connected, known firmware. The
   // firmware code (D002) must be read now; for F000 = 0 its last read since the link came up is enough. Reports
   // why not.
   bool is_sendable(const CodeRow *row, const Command &command) {
-    if (row == nullptr || row->write == WriteMethod::NONE) {
+    // "Stove" off goes out as one bit inside its register, whatever else the table keeps in that bit
+    const bool is_stop_of_one_bit =
+        row != nullptr && is_stove_stop(command) && is_one_register_bit(*row) && row->bit < REGISTER_BIT_COUNT;
+    // Any other start-type write goes out only for its own code, where its start checks run
+    const bool is_writable = row != nullptr && row->write != WriteMethod::NONE &&
+                             is_written_with_the_function_of_its_code(*row) &&
+                             (is_stop_of_one_bit || !writes_bits_of_another_start_code(table_, *row));
+    if (!is_writable) {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     if (bus_.read_only) {
@@ -918,8 +1045,14 @@ class Stove {
       const uint16_t bits = command.value != 0.0f ? mask : 0;
       begin_on_bus(command);
       // A stop does not wait for the poll that follows a request with no answer
-      return mark_taken_if(
+      const bool is_taken = mark_taken_if(
           bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
+      // A stove start whose write frame has not gone out is not sent after a stop, also a stop the bus did not take
+      if (is_stove_stop(command)) {
+        const uint16_t start_bits = mask;
+        bus_.drop_unsent_bit_writes(row.address, mask, start_bits);
+      }
+      return is_taken;
     }
     std::vector<uint16_t> registers;
     if (!encode_within_limits(row, command, registers)) {
@@ -934,9 +1067,6 @@ class Stove {
 
   // Sends the clear (function 0x42) when an alarm is present and its checks pass.
   bool send_clear_alarm_command(const Command &command) {
-    if (command.value != 0.0f) {
-      return report(command, CommandResult::INVALID_VALUE);
-    }
     if (!has_value(codes::ALARM)) {
       return report(command, CommandResult::ALARM_UNKNOWN);
     }

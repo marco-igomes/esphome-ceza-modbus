@@ -3,7 +3,17 @@
 The stove's Ceza Wi-Fi board connects to the stove with four wires. The ESP32 board takes its place on three of
 those wires. The fourth wire carries power. Leave it unconnected.
 
-**Unplug the Ceza Wi-Fi board first.** Two boards cannot both ask on the same wires.
+**Switch the stove off, let it cool, and unplug it from the mains before you touch J4 or connect a wire.** Do this on
+every stove, also on one where you can reach J4 while the stove is on. On the measured stove, an insert, J4 can be
+reached only after the stove is switched off.
+
+**Then unplug the Ceza Wi-Fi board.** Two boards cannot both ask on the same wires.
+
+The four wires end at J4, a four-pin header of the stove's adapter board. On the measured stove that board is
+labelled `FSECZ051P0`: see [What was measured](measured.md#the-stove-it-was-measured-on). The drawing shows J4, and
+the cable for a board with a Grove port.
+
+<img src="images/cable-j4-to-grove.svg" alt="The cable from the adapter's J4 header to the board's Grove port" width="640">
 
 ## The four wires
 
@@ -15,10 +25,18 @@ those wires. The fourth wire carries power. Leave it unconnected.
 | Ground | ground | 4, next to the RJ socket |
 
 The pins are those of the measured stove's adapter board. Another stove can differ. Check each wire with a meter before
-you connect anything. With nothing connected, you should read:
+you connect anything. Plug the stove in for this check only, do not start it, and touch only the pins of J4 with the
+probes. With each probe, touch one pin at a time. Pin 1 carries 25 V: a probe that touches pin 1 and pin 2 together
+puts 25 V on the stove's requests input. With nothing connected to J4, measure each pin from ground:
 
-- about 25 V from ground to power
-- about 5 V on each data wire
+- power: about 25 V
+- each data wire: at most about 5 V
+
+Then unplug the stove from the mains again. Connect nothing if the power pin did not read about 25 V, with no minus
+sign, or if a data wire read more than about 5 V: the pins of your stove may be in another order. If the readings fit,
+build [the circuit](#the-circuit) first. Only then connect its wires to J4.
+
+The readings behind these numbers are in [What was measured](measured.md#the-stove-it-was-measured-on).
 
 The link is plain 5 V serial: 19200 baud, 8 data bits, no parity, 1 stop bit. It is **not** RS-485. Do not use an
 RS-485 adapter.
@@ -46,13 +64,19 @@ power  (25 V)      not connected: USB powers the board
 - **Always connect ground.** Do this even when USB powers the board.
 - **Never connect the 25 V wire to the board.** A board takes 5 V at most.
 - A level shifter between 3.3 V and 5 V should also work in place of the resistors. It is not tested.
+- On a board with pins and no Grove port, the three wires run from J4 pins 2, 3 and 4 to the board's send pin
+  (`tx_pin`), receive pin (`rx_pin`) and GND, with the three resistors placed as the drawing above shows.
+- **Plug the stove in last.** Do it when every wire is connected.
+
+## If the stove does not answer
+
+Unplug the stove from the mains before you touch a wire. Check ground first. Then swap the requests and answers wires at
+J4. Another adapter board may have its pins in another order.
 
 ## The cable, for a board with a Grove port
 
 Use a Grove-to-DuPont cable. Its DuPont ends plug onto the adapter's header J4, and its Grove plug goes into the
-board. Solder the three resistors into its wires, as the table below shows.
-
-<img src="images/cable-j4-to-grove.svg" alt="The cable from the adapter's J4 header to the board's Grove port" width="640">
+board. Solder the three resistors into its wires, as the table below and the drawing at the top of this page show.
 
 | Grove wire | Goes to | In the wire |
 | --- | --- | --- |
@@ -62,17 +86,15 @@ board. Solder the three resistors into its wires, as the table below shows.
 | Red | nothing | 5 V, not used: leave its DuPont end off J4 and insulate it |
 
 - **Go by J4's pin numbers.** The colours in this table are the Grove cable's. Connect each wire to the J4 pin
-  that carries its signal.
-- **If the stove does not answer,** check ground first. Then swap white and yellow at J4. Another adapter board may
-  have its pins in another order.
+  that carries its signal. To swap the requests and answers wires, swap white and yellow at J4.
 
 ## The pins of each board
 
 The pins are the `tx_pin` and `rx_pin` of the `uart:` block in the device file. The examples set them as below.
 
-| Board | Example file | Port | Sends on (yellow) | Receives on (white) | While the stove does not answer |
+| Board | Example file | Port | Sends on (Grove: yellow) | Receives on (Grove: white) | While the stove does not answer |
 | --- | --- | --- | --- | --- | --- |
-| M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | G26 | G32 | The LED shows Wi-Fi and the stove link. |
+| M5Stack Atom Lite | `examples/m5stack-atom-lite.yaml` | Grove | GPIO26 | GPIO32 | The LED shows Wi-Fi and the stove link. |
 | Plain ESP32 development board | `examples/esp32-devkit.yaml` | pins | GPIO17 | GPIO16 | Nothing shows on the board. |
 
 The M5Stack Atom Lite has an LED. This table shows what it means:

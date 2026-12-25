@@ -1,8 +1,6 @@
-// What the test programs share: hex text, the fixture files, two stand-ins for the stove, and the start checks.
-//   RecordedStove   answers a request with the answer recorded for it in a fixture, byte for byte
-//   SimulatedStove  keeps registers, limits and chrono programs, loaded from fixtures, and answers like the
-//                   stove: it takes writes and commands
-// Bench puts one of them on a master and a stove, with a clock the test moves.
+// What the test programs share: hex text, the fixture files, the start checks, and two stand-ins for the stove:
+// RecordedStove gives the answer a fixture recorded, byte for byte; SimulatedStove keeps registers, limits and
+// chrono programs, takes writes and commands, and checks no request's address or checksum. Bench runs one.
 #pragma once
 
 #include <array>
@@ -12,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +20,7 @@
 #define CEZA_TABLE_HEADER "ceza-ph2-registers.h"
 #endif
 #include CEZA_TABLE_HEADER
+#include "ceza-stove-limits.h"
 #include "ceza-stove.h"
 #include "test-runner.h"
 
@@ -159,6 +159,7 @@ struct SimulatedStove {
   bool is_silent = false;            // answers nothing
   uint8_t silent_function = 0;       // a request with this function code: neither acted on nor answered
   uint8_t unanswered_function = 0;   // a request with this function code: acted on, not answered
+  std::optional<uint16_t> silent_limit_block;  // a limits request of the block that starts here: not answered
   bool refuses_writes = false;       // answers a write with an exception
   bool keeps_writes = true;          // false: confirms a write and keeps its old value
   bool keeps_alarm = false;          // confirms "clear alarm" and keeps the alarm
@@ -171,6 +172,12 @@ struct SimulatedStove {
 
   // Every request received, in order.
   std::vector<Frame> requests;
+
+  // Sets the limits given for one register: minimum and maximum as 16-bit values, step 1.
+  void set_limits(uint16_t address, uint16_t minimum, uint16_t maximum) {
+    limits[address] = {static_cast<uint8_t>(minimum >> 8), static_cast<uint8_t>(minimum),
+                       static_cast<uint8_t>(maximum >> 8), static_cast<uint8_t>(maximum), 1};
+  }
 
   // Loads registers, limits and chrono programs from the exchanges of a fixture.
   void load(const std::string &name) {
@@ -204,7 +211,9 @@ struct SimulatedStove {
 
   Frame answer(const Frame &request) {
     requests.push_back(request);
-    if (is_silent || request[1] == silent_function) {
+    const bool is_silent_limit_block =
+        request[1] == 0x41 && silent_limit_block == static_cast<uint16_t>(request[2] << 8 | request[3]);
+    if (is_silent || request[1] == silent_function || is_silent_limit_block) {
       return Frame();
     }
     Frame body = answer_body(request);
@@ -350,9 +359,14 @@ struct SimulatedStove {
 constexpr uint32_t STEP_MS = 5;
 // A late answer the master still takes: just under its answer timeout.
 constexpr uint32_t LATE_ANSWER_MS = 450;
-// The board's periods of the two loops.
+// The board's periods of its loops.
 constexpr uint32_t BOARD_BUS_LOOP_INTERVAL_MS = 10;
 constexpr uint32_t BOARD_STOVE_LOOP_INTERVAL_MS = 50;
+constexpr uint32_t BOARD_LIMITS_LOOP_INTERVAL_MS = 100;
+// The most steps a test waits for a result: 20 s on the bench clock, past every timeout.
+constexpr int RESULT_WAIT_STEPS_MAX = 4000;
+// Past the bus's connection timeout, after which the link is down.
+constexpr uint32_t LINK_LOST_AFTER_MS = 11000;
 // The board's serial line: 19200 baud, 8N1, so 10 bits a byte.
 constexpr uint32_t BOARD_BAUD_RATE = 19200;
 constexpr uint32_t BITS_PER_BYTE = 10;
@@ -360,7 +374,7 @@ constexpr uint32_t BITS_PER_BYTE = 10;
 constexpr uint32_t STOVE_ANSWER_DELAY_MS = 5;
 // A longer delay gives a longer poll round.
 constexpr uint32_t LONGER_STOVE_ANSWER_DELAY_MS = 12;
-constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STOVE_ANSWER_DELAY_MS};
+inline constexpr uint32_t STOVE_ANSWER_DELAYS_MS[] = {STOVE_ANSWER_DELAY_MS, LONGER_STOVE_ANSWER_DELAY_MS};
 // The latest a client's command comes after a bus loop: just before the next one.
 constexpr uint32_t CLIENT_COMMAND_AFTER_BUS_LOOP_MS = BOARD_BUS_LOOP_INTERVAL_MS - 1;
 // Longer than a poll round: every block that answers is read in it.
@@ -380,9 +394,9 @@ template<typename StandIn> struct Bench {
   bool runs_stove_loop = true;
   // One step is one Bus::loop, this far after the last.
   uint32_t bus_loop_interval_ms = STEP_MS;
-  // 0: Stove::loop runs in every step; else in the first step this long after its last run.
+  // 0: the stove loop runs in every step; else in the first step this long after its last run.
   uint32_t stove_loop_interval_ms = 0;
-  // In a step where both loops run, Stove::loop runs first.
+  // In a step where both loops run, the stove loop runs first.
   bool is_stove_loop_first = false;
   // The time of every run of the stove loop.
   std::vector<uint32_t> stove_loop_at_ms;
@@ -453,7 +467,7 @@ template<typename StandIn> struct Bench {
     return (bits * 1000 + BOARD_BAUD_RATE - 1) / BOARD_BAUD_RATE;
   }
 
-  // The next Stove::loop runs `late_ms` after it is due; the later ones count from it, as an ESPHome interval
+  // The next stove loop runs `late_ms` after it is due; the later ones count from it, as an ESPHome interval
   // does.
   void delay_next_stove_loop(uint32_t late_ms) { next_stove_loop_late_ms_ = late_ms; }
 
@@ -503,6 +517,17 @@ template<typename StandIn> struct Bench {
     run(POLL_ROUND_WAIT_MS);
   }
 
+  // Runs until the link is up. Ends the test when that takes too long.
+  void run_until_connected() {
+    for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && !bus.is_connected(now_ms); steps++) {
+      step();
+    }
+    if (!bus.is_connected(now_ms)) {
+      std::fprintf(stderr, "the link did not come up\n");
+      std::exit(1);
+    }
+  }
+
   // The stove answers the first holding read of the next poll round and nothing after it. The round's other
   // requests follow with no pause, so one of them is out when the link times out. Ends the test when no round
   // starts.
@@ -523,11 +548,15 @@ template<typename StandIn> struct Bench {
   }
 
   // For a stove that went silent: runs until a write taken now is the request on the wire when the link times
-  // out. The request sent before it ends first, unanswered.
+  // out. The request sent before it ends first, unanswered. Ends the test when the link does not time out.
   void run_until_a_write_taken_now_is_out_at_the_link_timeout() {
     const uint32_t unanswered_request_ms = bus.answer_timeout_ms + bus.late_answer_wait_ms;
-    while (bus.is_connected(now_ms + unanswered_request_ms)) {
+    for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && bus.is_connected(now_ms + unanswered_request_ms); steps++) {
       step();
+    }
+    if (bus.is_connected(now_ms + unanswered_request_ms)) {
+      std::fprintf(stderr, "the link did not time out\n");
+      std::exit(1);
     }
   }
 
@@ -535,7 +564,7 @@ template<typename StandIn> struct Bench {
   // later, after the link timed out. The stove answers every request from then on. Returns with that request
   // on the wire. Ends the test when the link times out with no such request.
   void run_until_a_request_is_out_at_the_link_timeout() {
-    while (bus.is_connected(now_ms + bus_loop_interval_ms)) {
+    for (int steps = 0; steps < RESULT_WAIT_STEPS_MAX && bus.is_connected(now_ms + bus_loop_interval_ms); steps++) {
       const bool is_answered_after_timeout = !bus.is_connected(now_ms + LATE_ANSWER_MS);
       wire.is_silent = !is_answered_after_timeout;
       answer_delay_ms = is_answered_after_timeout ? LATE_ANSWER_MS : 0;
@@ -695,6 +724,27 @@ inline bool ask_a_start_where_the_alarm_read_is_oldest(
     is_taken_at_every_offset = ask_a_start_at_the_alarm_read_age(bench, oldest_age_ms) && is_taken_at_every_offset;
   }
   return is_taken_at_every_offset;
+}
+
+// The limits the bench's master read; ends the test when it read none.
+template<typename StandIn> ceza_modbus::StoveLimits read_bench_limits(const Bench<StandIn> &bench) {
+  const std::optional<ceza_modbus::StoveLimits> read = ceza_modbus::read_stove_limits(bench.bus, bench.stove.table());
+  if (!read.has_value()) {
+    std::fprintf(stderr, "the master read no limits\n");
+    std::exit(1);
+  }
+  return *read;
+}
+
+// The range of `code` in `limits`, for a test to change; ends the test when `code` is not one of LIMIT_CODES.
+inline ceza_modbus::LimitRange &range_of(ceza_modbus::StoveLimits &limits, const char *code) {
+  for (size_t index = 0; index < ceza_modbus::LIMIT_CODES.size(); index++) {
+    if (std::strcmp(ceza_modbus::LIMIT_CODES[index], code) == 0) {
+      return limits.ranges[index];
+    }
+  }
+  std::fprintf(stderr, "%s is not a code of LIMIT_CODES\n", code);
+  std::exit(1);
 }
 
 }  // namespace test_support

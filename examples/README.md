@@ -6,8 +6,8 @@
 | `esp32-devkit.yaml` | The same device file for a plain ESP32 development board, without the LED. |
 | `secrets.example.yaml` | The keys that the device files read from your `secrets.yaml`. Placeholder text stands in for the values. |
 
-The examples start with `read_only: true`, so the board only reads. See [Setup](../docs/setup.md) for how to
-install one and when to turn writes on.
+The examples start with `read_only: true`, so the component only reads. See [Setup](../docs/setup.md#install) for how
+to install one, and step 4 of the [quick start](../README.md#quick-start) for when to turn writes on.
 
 - Each example names the component's latest release on GitHub. Copy it into your own device file as it is. For
   the other forms, see [Setup, Where the code comes from](../docs/setup.md#where-the-code-comes-from).
@@ -15,4 +15,3 @@ install one and when to turn writes on.
   [Entities](../docs/entities.md#entity-keys).
 - For another board, see [Setup, Install](../docs/setup.md#install) and
   [Wiring, The pins of each board](../docs/wiring.md#the-pins-of-each-board).
-- To check the examples against the code of a clone, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).

@@ -70,6 +70,8 @@ CONFIG_SCHEMA = cv.Schema(
 
 
 async def to_code(config):
+    # The hub comes first: its setup starts the stove the switches send through
+    await cg.get_variable(config[CONF_CEZA_MODBUS_ID])
     for key, row in SWITCHES.items():
         if key not in config:
             continue

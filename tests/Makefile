@@ -1,5 +1,5 @@
 # Builds and runs the host tests, then the checks of the folder.
-# Needs a C++20 compiler and python3 (3.9 or newer).
+# Needs a C++20 compiler, python3 (3.9 or newer) and, for the checks' own tests, git (2.32 or newer).
 #
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of the component; the tests assert
@@ -8,16 +8,19 @@
 #                                          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
 #   make checks PYTHON=<python>            runs only the checks, with another Python
 #   make examples ESPHOME=<esphome>        copies of the examples that build this clone's component, in
-#                                          build/examples/; runs esphome config on each (needs examples/secrets.yaml)
+#                                          build/examples/; runs esphome config on each, then the stove safety
+#                                          check on what ESPHome loaded and that read's tests (needs
+#                                          examples/secrets.yaml, and PyYAML in PYTHON: ESPHome's own Python has it)
 #   make config-tests ESPHOME=<esphome>    the component's config with ESPHome itself: controller_family,
-#                                          stove_type, the hub's options and UART, the thermostat's lists, the
-#                                          refused keys and framework; COMPILE=1 also compiles the build with the
-#                                          test table
+#                                          the hub's options and UART, the refused keys (the seven options of
+#                                          the stove's limits among them) and framework; needs PyYAML in PYTHON;
+#                                          COMPILE=1 also compiles the build with the test table
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each header of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
 #                                          llvm-cov (LLVM_PROFDATA=, LLVM_COV= to pick them)
-#   make clean                             removes the built programs
+#   make clean                             removes build/: the test programs, the coverage build, the example
+#                                          copies with their copy of secrets.yaml, and the config tests' copies
 
 CXX ?= c++
 PYTHON ?= python3
@@ -47,10 +50,16 @@ test: $(PROGRAMS)
 	@for program in $(PROGRAMS); do echo "$$program"; ./$$program || exit 1; done
 	@$(MAKE) --no-print-directory checks
 
+# The stove's tests are built from two source files. The second goes first on the link line: the program then keeps
+# that file's copy of each inline function both use
+SECOND_SOURCE :=
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: SECOND_SOURCE := $(CURDIR)/second-source-file.cpp
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: second-source-file.cpp
+
 # The full path of the source lets a test program find fixtures/ from wherever it runs
 $(BUILD)/%: %.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(CURDIR)/$<
+	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(SECOND_SOURCE) $(CURDIR)/$<
 
 checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
@@ -58,11 +67,18 @@ checks:
 
 # Not part of `test`, which needs no ESPHome
 examples:
-	$(PYTHON) example_source.py --out $(BUILD)/examples
+	rm -f $(BUILD)/examples/*.yaml $(BUILD)/examples/*.yaml.config
+	$(PYTHON) example-source.py --out $(BUILD)/examples
 	for example in $(BUILD)/examples/*.yaml; do \
-	  case "$$example" in */secrets.yaml) ;; *) $(ESPHOME) config "$$example" > /dev/null || exit 1 ;; esac; \
+	  case "$$example" in \
+	    */secrets.yaml) ;; \
+	    *) $(ESPHOME) config "$$example" > "$$example.config" || { cat "$$example.config"; exit 1; } ;; \
+	  esac; \
 	done
+	$(PYTHON) check-stove-safety.py --esphome-config $(BUILD)/examples/*.yaml.config
+	$(PYTHON) loaded-example-tests.py
 
+# Not part of `test`, which needs no ESPHome
 config-tests:
 	rm -rf $(BUILD)/config-tests
 	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) --work $(BUILD)/config-tests $(if $(COMPILE),--compile)
@@ -83,7 +99,8 @@ coverage: $(COVERAGE_PROGRAMS)
 
 $(COVERAGE)/%: %.cpp $(HEADERS)
 	@mkdir -p $(COVERAGE)
-	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(CURDIR)/$<
+	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(SECOND_SOURCE) \
+	  $(CURDIR)/$<
 
 clean:
 	rm -rf $(BUILD)

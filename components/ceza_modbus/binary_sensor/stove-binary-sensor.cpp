@@ -10,10 +10,13 @@ void StoveBinarySensor::loop() {
   if (this->code_ == nullptr) {
     return;
   }
-  const esphome::optional<bool> value = get_bool_if_connected(this->code_, this);
-  if (value.has_value()) {
-    this->publish_state(*value);
+  if (!stove().has_value_if_connected(this->code_, esphome::millis())) {
+    if (this->has_state()) {
+      this->invalidate_state();
+    }
+    return;
   }
+  this->publish_state(stove().is_on(this->code_));
 }
 
 }  // namespace ceza_modbus

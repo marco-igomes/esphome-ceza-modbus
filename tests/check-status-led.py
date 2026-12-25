@@ -5,7 +5,8 @@
     when Wi-Fi connects it shows blue for 30 s first, then the state
   - device_script_show_status: blink blue with no Wi-Fi, blink yellow while the stove does not answer, else the
     blink stops and device_script_show_when_connected runs; each turns the LED on
-  - "Blink blue" and "Blink yellow" each blink their colour, on and off every 250 ms
+  - "Blink blue" and "Blink yellow" each blink their colour, on and off every 250 ms, on the LED's channels in GRB
+    order
   - device_script_show_when_connected turns the LED off, only while Wi-Fi is up, the 30 s of blue are over and the
     stove answers
   - the 30 s of blue restart on each connect and end at their delay
@@ -13,7 +14,8 @@
   - every effect the file starts is "none" or an effect of the LED: ESPHome only logs a name it does not find
   - each rule's lines are their whole block, under their top-level key, and no other line but the LED's id names
     the LED or a script of the rules
-Comments are left out before the file is compared. Other device files are not read.
+Comments are left out before the file is compared. Other device files are not read. The LED's pin, chipset and
+num_leds are not checked.
 """
 
 import re
@@ -27,7 +29,7 @@ TRAILING_COMMENT = re.compile(r"\s+#\s.*$")
 STATUS_LED_ID = "device_status_led"
 STATUS_LED_ID_LINE = f"    id: {STATUS_LED_ID}"
 STATUS_LED = re.compile(f"^{STATUS_LED_ID_LINE}$", re.MULTILINE)
-INTERNAL_STATUS_LED = re.compile(r"^    id: device_status_led\n    internal: true$", re.MULTILINE)
+INTERNAL_STATUS_LED = re.compile(f"^{STATUS_LED_ID_LINE}\n    internal: true$", re.MULTILINE)
 STOVE_CONNECTED = "device_binary_sensor_stove_connected"
 EFFECT_NAME = re.compile(r'^          name: "([^"]+)"$', re.MULTILINE)
 EFFECT_STARTED = re.compile(r'set_effect\("([^"]*)"\)|^\s+effect: "?([^"\n]+?)"?$', re.MULTILINE)
@@ -67,6 +69,7 @@ RULES = {
   on_disconnect:
     - script.stop: device_script_show_wifi_connected
     - script.execute: device_script_show_status"""),
+    "the LED's channels are in GRB order": ("light", "    channel_colors: GRB"),
     "\"Blink blue\" blinks blue": ("light", strobe("Blink blue", "0%", "0%", "100%")),
     "\"Blink yellow\" blinks yellow": ("light", strobe("Blink yellow", "100%", "100%", "0%")),
     "a change of \"Stove connected\" shows the state": ("binary_sensor", f"""\
@@ -167,7 +170,7 @@ def example_problems(code: str) -> list[str]:
         found += [f"{EXAMPLE_FILE}: {held_id} is named outside the lines check-status-led.py holds"
                   for held_id in HELD_IDS if re.search(rf"\b{held_id}\b", other_lines)]
     if not INTERNAL_STATUS_LED.search(code):
-        found.append(f"{EXAMPLE_FILE}: device_status_led is not followed by internal: true")
+        found.append(f"{EXAMPLE_FILE}: {STATUS_LED_ID} is not followed by internal: true")
     effects = {name.lower() for name in EFFECT_NAME.findall(code)}
     for called, written in EFFECT_STARTED.findall(code):
         started = called or written
@@ -182,7 +185,7 @@ def problems(folder: Path = FOLDER) -> list[str]:
         sys.exit(f"no {EXAMPLE_FILE} found: the check cannot run")
     code = code_text(example.read_text(encoding="utf-8-sig"))
     if not STATUS_LED.search(code):
-        sys.exit(f"no light with id device_status_led in {EXAMPLE_FILE}: the check cannot run")
+        sys.exit(f"no light with id {STATUS_LED_ID} in {EXAMPLE_FILE}: the check cannot run")
     return example_problems(code)
 
 

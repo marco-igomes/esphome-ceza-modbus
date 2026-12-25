@@ -3,8 +3,11 @@
 #define CEZA_TABLE_HEADER "fixtures/ceza-made-up-registers.h"
 #include "test-support.h"
 
+#include "ceza-stove-limits.h"
+
 using namespace ceza_modbus;
 using test_support::POLL_ROUND_WAIT_MS;
+using test_support::RESULT_WAIT_STEPS_MAX;
 
 using SimulatedBench = test_support::Bench<test_support::SimulatedStove>;
 
@@ -20,8 +23,6 @@ constexpr uint16_t PH2_TARGET_REGISTER = 0x0008;
 constexpr uint16_t FIRMWARE_REGISTER = 0x0000;
 constexpr uint16_t PH2_FIRMWARE[] = {48, 6, 11, 6};
 constexpr uint16_t MADE_UP_FIRMWARE[] = {0, 0, 0, 0};
-// The most steps a test waits for a result: 20 s on the bench clock.
-constexpr int RESULT_WAIT_STEPS_MAX = 4000;
 
 // A stand-in stove that holds every register of the made-up table's poll blocks, with D002 set to `firmware`.
 static void load_made_up_stove(SimulatedBench &bench, const uint16_t (&firmware)[4]) {
@@ -91,4 +92,18 @@ TEST(writes_follow_the_firmware_list_of_the_picked_table) {
   CHECK_TEXT(send(bench, codes::TARGET_TEMPERATURE, 22.0f), "E001=22 confirmed");
   CHECK(bench.has_sent("01100100"));
   CHECK_EQUAL(bench.wire.holding[TARGET_REGISTER], 22u);
+}
+
+TEST(a_code_the_table_does_not_hold_is_unset_and_does_not_hold_back_the_read) {
+  SimulatedBench bench;
+  load_made_up_stove(bench, MADE_UP_FIRMWARE);
+  bench.wire.set_limits(TARGET_REGISTER, 5, 40);
+  bench.run_until_ready();
+  const std::optional<StoveLimits> limits = read_stove_limits(bench.bus, code_table());
+  CHECK(limits.has_value());
+  CHECK(*limits->find(codes::TARGET_TEMPERATURE) == (LimitRange{5, 40, true}));
+  CHECK(limits->find("C101") == nullptr);
+  LimitRange range;
+  CHECK(read_limit(bench.bus, code_table(), "C101", range) == LimitsProblem::NOT_IN_TABLE);
+  CHECK(read_limit(bench.bus, code_table(), codes::POWER_LEVEL, range) == LimitsProblem::WHOLE_RANGE);
 }
