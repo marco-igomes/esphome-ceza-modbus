@@ -26,7 +26,8 @@ the cable for a board with a Grove port.
 
 The pins are those of the measured stove's adapter board. Another stove can differ. Check each wire with a meter before
 you connect anything. Plug the stove in for this check only, do not start it, and touch only the pins of J4 with the
-probes. With nothing connected to J4, measure each pin from ground:
+probes. With each probe, touch one pin at a time. Pin 1 carries 25 V: a probe that touches pin 1 and pin 2 together
+puts 25 V on the stove's requests input. With nothing connected to J4, measure each pin from ground:
 
 - power: about 25 V
 - each data wire: at most about 5 V
