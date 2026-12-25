@@ -410,7 +410,7 @@ def example_problems(relative: Path, text: str) -> list[str]:
     found += api_problems(relative, entries)
     found += fetch_problems(relative, entries)
     found += framework_problems(relative, entries)
-    found += secret_problems(relative, entries)
+    found += secret_path_problems(relative, entries)
     found += file_tag_problems(relative, entries)
     found += external_component_problems(relative, text)
     return found
@@ -428,7 +428,7 @@ def loaded_example_problems(path: Path, text: str) -> list[str]:
     found += loaded_api_problems(path, root)
     found += loaded_fetch_problems(path, root)
     found += loaded_framework_problems(path, root)
-    found += loaded_secret_problems(path, root)
+    found += loaded_secret_path_problems(path, root)
     found += loaded_local_source_problems(path, root)
     return found
 
@@ -592,7 +592,7 @@ def file_tag_problems(relative: Path, entries: list[Entry]) -> list[str]:
             for entry in entries for tag in FILE_TAG.findall(entry.content)]
 
 
-def secret_problems(relative: Path, entries: list[Entry]) -> list[str]:
+def secret_path_problems(relative: Path, entries: list[Entry]) -> list[str]:
     """Each `!secret` outside SECRET_PATHS."""
     return [f"{relative}:{entry.number}: !secret is allowed only on the Wi-Fi ssid and password and the API key"
             for entry in entries if SECRET_TAG.search(entry.content)
@@ -825,7 +825,7 @@ def loaded_framework_problems(path: Path, root: yaml.MappingNode) -> list[str]:
             if not (is_text(value) and ESPHOME_FETCH_ADDRESSES[name].fullmatch(value.value))]
 
 
-def loaded_secret_problems(path: Path, root: yaml.MappingNode) -> list[str]:
+def loaded_secret_path_problems(path: Path, root: yaml.MappingNode) -> list[str]:
     """Each `!secret` that is not the value at a path of SECRET_PATHS."""
     return [f"{path}:{line_of(scalar)}: !secret is allowed only on the Wi-Fi ssid and password and the API key"
             for scalar, key_path in scalars(root) if scalar.tag == LOADED_SECRET_TAG and key_path not in SECRET_PATHS]
