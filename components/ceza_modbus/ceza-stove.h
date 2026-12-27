@@ -82,7 +82,7 @@ enum class CommandResult {
   STOVE_NOT_OFF,     // not sent: a motor-run start, or the stop of a run no read shows yet, needs the stove off
   STOVE_TURNED_ON,   // not sent: a motor run starts only while F000 reads 0 and no F000 = 1 waits or just went out
   MOTOR_RUN_ON,      // not sent: the stove and a motor run start only while no motor run is on or starting
-  STATE_UNKNOWN,     // not sent: a state the command needs is unread, or for a start read too long ago
+  STATE_UNKNOWN,     // not sent: a state the command needs is unread; for a start read too long ago or not known
   OUT_OF_LIMITS,     // not sent: outside the limits the stove gave for the setting
   LIMITS_UNKNOWN,    // not sent: the stove's limits for the setting are not read yet
   LIMITS_CHANGED,    // not sent: the stove gives other limits than the entity took at boot
@@ -330,6 +330,21 @@ constexpr const char *UNKNOWN_TEXT = "unknown";
 // The code a command of two codes shows, such as `E615+E616`.
 inline std::string pair_code(const char *first_code, const char *second_code) {
   return std::string(first_code) + "+" + second_code;
+}
+
+// STATES
+
+// True for a value of codes::STATE the profile names.
+inline bool is_known_state(int state) {
+  const StoveProfile &profile = stove_profile();
+  return state == profile.state_off || state == profile.state_igniting || state == profile.state_on ||
+         state == profile.state_extinguishing || state == profile.state_failure;
+}
+
+// True for a value of codes::STATE in which the stove burns: igniting, on or extinguishing.
+inline bool is_burning_state(int state) {
+  const StoveProfile &profile = stove_profile();
+  return state == profile.state_igniting || state == profile.state_on || state == profile.state_extinguishing;
 }
 
 // One stove on one bus.
@@ -899,13 +914,20 @@ class Stove {
     return true;
   }
 
-  // A start goes out only with every code of START_STATE_CODES read. Reports why not.
+  // A start goes out only with every code of START_STATE_CODES read, and the stove state one the profile names.
+  // Reports why not.
   bool is_start_state_read(const Command &command) {
     for (const char *code : START_STATE_CODES) {
       uint32_t unused_age_ms = 0;
       if (!get_read_age_ms(code, command.at_ms, unused_age_ms)) {
         return report_unread(command, code);
       }
+    }
+    // The stove reads 0 while it resets after a power cut
+    const float state = get_number(codes::STATE);
+    if (!is_known_state(static_cast<int>(state))) {
+      return report(command, CommandResult::STATE_UNKNOWN,
+                    std::string("not a known state: ") + codes::STATE + "=" + format_number(state, 0));
     }
     return true;
   }
@@ -1208,21 +1230,6 @@ class Stove {
   // after it, or a pellet loading start of the board was last unfinished.
   uint32_t pellet_loading_last_seen_ms_ = 0;
 };
-
-// STATES
-
-// True for a value of codes::STATE the profile names.
-inline bool is_known_state(int state) {
-  const StoveProfile &profile = stove_profile();
-  return state == profile.state_off || state == profile.state_igniting || state == profile.state_on ||
-         state == profile.state_extinguishing || state == profile.state_failure;
-}
-
-// True for a value of codes::STATE in which the stove burns: igniting, on or extinguishing.
-inline bool is_burning_state(int state) {
-  const StoveProfile &profile = stove_profile();
-  return state == profile.state_igniting || state == profile.state_on || state == profile.state_extinguishing;
-}
 
 // ON TIME
 

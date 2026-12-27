@@ -1383,6 +1383,36 @@ TEST(a_write_past_the_most_waiting_ends_busy) {
   CHECK(results.ended[0] == WriteResult::BUSY);
 }
 
+TEST(a_stop_past_the_most_waiting_is_taken_once) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+    bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  }
+  CHECK(bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, results.handler(), true));
+  CHECK(!bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, results.handler()));
+  CHECK(!bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler()));
+  CHECK_EQUAL(results.ended.size(), 2u);
+  CHECK(results.ended[0] == WriteResult::BUSY);
+  CHECK(results.ended[1] == WriteResult::BUSY);
+}
+
+TEST(a_motor_run_stop_past_the_most_waiting_is_taken) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+    bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
+  }
+  CHECK(!bench.bus.run_motor(command_groups::PELLET_FEEDER, true, bench.now_ms, results.handler()));
+  CHECK(bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, results.handler()));
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(results.ended[0] == WriteResult::BUSY);
+}
+
 TEST(every_waiting_write_ends_when_the_link_goes_down) {
   SimulatedBench bench;
   load_stove_off(bench);

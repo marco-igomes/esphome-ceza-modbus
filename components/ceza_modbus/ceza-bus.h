@@ -156,7 +156,8 @@ class Bus {
   uint32_t connection_timeout_ms = 10000;
   // A write still waiting this long after it was asked for ends EXPIRED, unsent.
   uint32_t command_max_age_ms = 2000;
-  // The most writes that may wait. Limits requests, read-backs and board info are not counted.
+  // The most writes that may wait; a stop may wait as one more. Limits requests, read-backs and board info are not
+  // counted.
   size_t max_waiting_writes = 8;
   // The board info is sent when the link comes up and again this often.
   uint32_t board_info_interval_ms = 15 * 60 * 1000;
@@ -298,17 +299,18 @@ class Bus {
 
   // Changes the bits of `mask` in one holding register to those of `bits`: reads it, writes the new bits, reads
   // it back; the other bits keep what the stove holds then. NOT_CONNECTED, nothing written, when the link went
-  // down while the first read was out. See is_input_poll_next for `skips_poll_after_no_answer`.
+  // down while the first read was out. A stop (`is_stop`) may wait as one more than max_waiting_writes, and goes
+  // before the poll due after a request with no answer (see is_input_poll_next).
   bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done,
-                           bool skips_poll_after_no_answer = false) {
-    if (!accepts_write(now_ms, on_done)) {
+                           bool is_stop = false) {
+    if (!accepts_write(now_ms, on_done, is_stop)) {
       return false;
     }
     Request request = command_request(now_ms, on_done);
     request.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, address, 1);
     request.written_first = address;
     request.written_count = 1;
-    request.skips_poll_after_no_answer = skips_poll_after_no_answer;
+    request.skips_poll_after_no_answer = is_stop;
     request.bit_mask = mask;
     request.bits = static_cast<uint16_t>(bits & mask);
     const uint32_t link_losses_before = link_loss_count_;
@@ -374,9 +376,9 @@ class Bus {
   }
 
   // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED on any
-  // valid 0x43 answer.
+  // valid 0x43 answer. A stop may wait as one more than max_waiting_writes.
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
-    if (!accepts_write(now_ms, on_done)) {
+    if (!accepts_write(now_ms, on_done, !is_on)) {
       return false;
     }
     Request request = command_request(now_ms, on_done);
@@ -581,7 +583,7 @@ class Bus {
 
   bool is_write_blocked() const { return !is_write_allowed || !is_write_allowed(); }
 
-  bool accepts_write(uint32_t now_ms, const WriteHandler &on_done) const {
+  bool accepts_write(uint32_t now_ms, const WriteHandler &on_done, bool is_stop = false) const {
     if (!on_done) {
       return false;
     }
@@ -597,7 +599,9 @@ class Bus {
       on_done(WriteResult::BLOCKED);
       return false;
     }
-    if (waiting_write_count() >= max_waiting_writes) {
+    // A stop is not refused for the writes that wait before it
+    const size_t waiting_limit = is_stop ? max_waiting_writes + 1 : max_waiting_writes;
+    if (waiting_write_count() >= waiting_limit) {
       on_done(WriteResult::BUSY);
       return false;
     }

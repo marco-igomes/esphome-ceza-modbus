@@ -1697,29 +1697,76 @@ TEST(a_start_while_the_stove_is_extinguishing_is_sent) {
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
 }
 
-TEST(a_start_with_the_logic_state_0_or_a_stove_state_outside_1_to_5_is_sent) {
+TEST(a_start_while_the_stove_state_is_outside_1_to_5_is_not_sent) {
   const uint16_t outside_states[] = {0, 6, 0xFFFF};
   for (const uint16_t state : outside_states) {
     SimulatedBench bench;
     start(bench, "poll-round-off.txt");
+    const size_t sent_before = bench.sent.size();
     bench.wire.input[STATE_REGISTER] = state;
     bench.run(1500);
-    CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+    CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the stove's state is not read yet");
+    CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
   }
-  SimulatedBench logic_state_0;
-  start(logic_state_0, "poll-round-off.txt");
-  logic_state_0.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
-  logic_state_0.run(1500);
-  CHECK_EQUAL(logic_state_0.stove.get_number(codes::LOGIC_STATE), 0.0f);
-  CHECK_TEXT(send(logic_state_0, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
 }
 
-TEST(a_stop_is_refused_while_max_waiting_writes_wait) {
+TEST(a_start_while_the_stove_resets_after_a_power_cut_is_not_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  // Seen live for about 10 s after the stove's power came back: logic state 0 (Reset) and stove state 0
+  bench.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
+  bench.wire.input[STATE_REGISTER] = 0;
+  bench.run(1500);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the stove's state is not read yet");
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+}
+
+TEST(manual_mode_while_the_stove_state_is_outside_1_to_5_is_not_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  bench.wire.input[STATE_REGISTER] = 0;
+  bench.run(1500);
+  CHECK_TEXT(send(bench, "F001", 0.0f), "F001=0 not sent: the stove's state is not read yet");
+}
+
+TEST(a_start_with_the_logic_state_0_and_a_known_stove_state_is_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  bench.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
+  bench.run(1500);
+  CHECK_EQUAL(bench.stove.get_number(codes::LOGIC_STATE), 0.0f);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
+TEST(a_clear_while_the_stove_state_is_outside_1_to_5_is_not_sent) {
+  SimulatedBench bench;
+  start(bench, "poll-round-alarm.txt");
+  bench.wire.input[STATE_REGISTER] = 0;
+  bench.run(1500);
+  CHECK_TEXT(clear_alarm(bench), "D012=0 not sent: the stove's state is not read yet");
+  CHECK_EQUAL(bench.wire.requests_with_function(functions::CLEAR_ALARM).size(), 0u);
+}
+
+TEST(a_stop_is_sent_while_max_waiting_writes_wait) {
   SimulatedBench bench;
   start(bench, "poll-round-on.txt");
   for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
     bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
   }
+  const size_t results_before = bench.results.size();
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "test"));
+  run_until_result(bench, results_before);
+  CHECK_TEXT(bench.last_result(), "F000=0 confirmed");
+}
+
+TEST(a_second_stop_is_refused_while_a_stop_waits_past_max_waiting_writes) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+    bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
+  }
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "test"));
   CHECK(!bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "test"));
   CHECK_TEXT(bench.last_result(), "F000=0 not sent: too many commands waiting");
 }
@@ -3576,7 +3623,7 @@ TEST(a_stove_stop_drops_no_other_bit_write_of_its_register) {
   CHECK_TEXT(bench.result(results_before + 1), "F000=0 confirmed: already set");
 }
 
-TEST(a_stove_stop_refused_while_max_waiting_writes_wait_still_drops_the_waiting_stove_start) {
+TEST(a_stove_stop_while_max_waiting_writes_wait_drops_the_waiting_stove_start) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
   const size_t sent_before = bench.sent.size();
@@ -3586,14 +3633,31 @@ TEST(a_stove_stop_refused_while_max_waiting_writes_wait_still_drops_the_waiting_
   for (size_t index = 1; index < bench.bus.max_waiting_writes; index++) {
     bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
   }
+  CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
+  CHECK_EQUAL(bench.results.size(), results_before + 1);
+  CHECK_TEXT(bench.result(results_before), "F000=1 not sent: turned off before it was sent");
+  run_until_result(bench, results_before + 1);
+  CHECK_TEXT(bench.result(results_before + 1), "F000=0 confirmed: already set");
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+}
+
+TEST(a_stove_stop_refused_while_a_stop_waits_past_max_waiting_writes_still_drops_the_waiting_stove_start) {
+  SimulatedBench bench;
+  start(bench, "poll-round-off.txt");
+  const size_t sent_before = bench.sent.size();
+  const size_t results_before = bench.results.size();
+  bench.stove.send_start(bench.now_ms, "switch Stove");
+  for (size_t index = 1; index < bench.bus.max_waiting_writes; index++) {
+    bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
+  }
+  // A motor-run stop takes the one place past max_waiting_writes
+  CHECK(bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, [](WriteResult) {}));
   CHECK(!bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "switch Stove"));
   CHECK_EQUAL(bench.results.size(), results_before + 2);
   CHECK_TEXT(bench.result(results_before), "F000=0 not sent: too many commands waiting");
   CHECK_TEXT(bench.result(results_before + 1), "F000=1 not sent: turned off before it was sent");
   bench.run(3000);
-  CHECK_EQUAL(bench.results.size(), results_before + 2);
   CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
-  CHECK_EQUAL(power_writes(bench, false, sent_before), 0u);
 }
 
 // LINK LOSS
