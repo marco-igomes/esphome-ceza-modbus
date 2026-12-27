@@ -10,6 +10,8 @@ Before you start:
   burning, says so in its first line.
 - Keep the stove's panel within reach.
 - Keep the log open.
+- After the board starts, and after the link comes back, every start-type command is refused for 35 s with "not
+  sent: the link just came up". Wait that long before a test that sends one.
 
 See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md), a page for
 maintainers, for what has already run.
@@ -34,7 +36,9 @@ maintainers, for what has already run.
    - On an M5Stack Atom Lite, expect its LED to blink yellow while the stove does not answer. The blink ends
      once the stove answers again.
 5. Board power cut, with the stove off: unplug the board, wait, and plug it back. Expect nothing written at boot.
-   With `send_board_info: true`, expect only the board info and the clock. On an M5Stack Atom Lite,
+   With `send_board_info: true`, expect only the board info and the clock. Less than 35 s after "Stove connected"
+   turns on, press "Clear alarm". Expect "not sent: the link just came up" and nothing written. 35 s later, press
+   it again. Expect "confirmed: already set". On an M5Stack Atom Lite,
    expect its LED to blink blue until Wi-Fi connects, then to stay blue for 30 s, then to go off. It may show
    something else, if your device file says so.
 6. No client: disconnect every client of the native API for a few minutes. For example, in Home Assistant, disable

@@ -207,6 +207,10 @@ class Bus {
   // Times the link went down since boot.
   uint32_t link_loss_count() const { return link_loss_count_; }
 
+  // Times the link came up since boot, and when it last did: at the first answer after boot or after a link loss.
+  uint32_t link_up_count() const { return link_up_count_; }
+  uint32_t link_up_ms() const { return link_up_ms_; }
+
   // The time given to the loop() call in progress, else to the last one: in a write handler called from loop(),
   // when the master ended the write.
   uint32_t loop_time_ms() const { return now_ms_; }
@@ -742,9 +746,9 @@ class Bus {
 
   // LINK STATE
 
-  // When the link changes: at link-up asks the stove's limits and makes the board info due; at link-down counts
-  // the loss, forgets every value, limit and chrono program read, ends the poll round and drops the writes and
-  // requests of urgent_ (each on_dropped gets NOT_CONNECTED).
+  // When the link changes: at link-up counts it and keeps its time, asks the stove's limits and makes the board
+  // info due; at link-down counts the loss, forgets every value, limit and chrono program read, ends the poll round
+  // and drops the writes and requests of urgent_ (each on_dropped gets NOT_CONNECTED).
   void update_link_state(uint32_t now_ms) {
     const bool is_connected_now = is_connected(now_ms);
     if (is_connected_now == was_connected_) {
@@ -753,6 +757,8 @@ class Bus {
     was_connected_ = is_connected_now;
     data_version_ += 1;
     if (is_connected_now) {
+      link_up_count_ += 1;
+      link_up_ms_ = now_ms;
       for (size_t index = 0; index < profile_.limit_block_count; index++) {
         urgent_.push_back(limits_request(index));
       }
@@ -1129,6 +1135,8 @@ class Bus {
   uint32_t last_answer_ms_ = 0;
   bool was_connected_ = false;
   uint32_t link_loss_count_ = 0;
+  uint32_t link_up_count_ = 0;
+  uint32_t link_up_ms_ = 0;
 
   BoardInfo board_info_;
   bool is_board_info_due_ = false;

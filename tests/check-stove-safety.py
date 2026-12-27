@@ -106,9 +106,9 @@ BOARD_CHECK_MEMBERS = (
     "silent_interval_ms", "late_answer_wait_ms", "frame_gap_ms", "poll_interval_ms", "stale_block_ms",
     "input_block_max_age_ms", "connection_timeout_ms", "command_max_age_ms", "max_waiting_writes",
     "board_info_interval_ms", "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms",
-    "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_state_max_age_ms",
-    "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result", "on_exchange", "on_clock_result",
-    "on_stove_clock_read",
+    "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_after_link_up_ms",
+    "start_state_max_age_ms", "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result",
+    "on_exchange", "on_clock_result", "on_stove_clock_read",
 )
 # One of those members, named in the component's code
 WRITE_CONTROL = re.compile(rf"(?:\.|->)(?:{'|'.join(BOARD_CHECK_MEMBERS)})\b")

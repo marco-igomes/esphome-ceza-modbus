@@ -418,6 +418,8 @@ template<typename StandIn> struct Bench {
   explicit Bench(uint32_t start_ms = 0, const ceza_modbus::BusProfile &profile = ceza_modbus::bus_profile(),
                  const ceza_modbus::CodeTable &table = ceza_modbus::code_table())
       : bus(profile), stove(bus, table), now_ms(start_ms) {
+    // Off, so a test can send a start right after the link came up: the tests of that wait turn it on
+    stove.start_after_link_up_ms = 0;
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);

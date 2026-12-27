@@ -211,6 +211,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | --- | --- |
 | The order of a command's checks | `Stove::send`, `ceza-stove.h` |
 | Writable code, read only, link up, firmware code read and known | `Stove::is_sendable`, `Stove::is_write_allowed` (set on `Bus` as the wire's own refusal) |
+| No start for 35 s after the link came up | `Stove::is_link_up_long_enough`, `Stove::start_after_link_up_ms`; the time from `Bus::link_up_ms` |
 | Alarm and stove state read recently enough for a start, and the stove state one of its five values | `Stove::is_start_state_fresh`, `Stove::is_start_state_read`, `Stove::start_state_max_age_ms`, `is_known_state` |
 | No start with an alarm | `Stove::is_free_of_alarm` |
 | No start during or just after a motor run | `Stove::is_free_of_motor_run` |

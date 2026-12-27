@@ -1714,7 +1714,8 @@ TEST(a_start_while_the_stove_resets_after_a_power_cut_is_not_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
   const size_t sent_before = bench.sent.size();
-  // Seen live for about 10 s after the stove's power came back: logic state 0 (Reset) and stove state 0
+  // Seen live for about 21 s, from about 12 s after the stove's power came back: logic state 0 (Reset) and stove
+  // state 0
   bench.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
   bench.wire.input[STATE_REGISTER] = 0;
   bench.run(1500);
@@ -4574,6 +4575,111 @@ TEST(a_stove_that_is_gone_leaves_the_master_taking_no_write) {
   CHECK(results.size() == 1u && results[0] == WriteResult::BLOCKED);
 }
 
+// THE WAIT AFTER LINK-UP
+
+// Turns on the wait after link-up, which the bench turns off, with the stove's default.
+static void use_the_wait_after_link_up(SimulatedBench &bench) {
+  Bus bus(bus_profile());
+  const Stove stove(bus, code_table());
+  bench.stove.start_after_link_up_ms = stove.start_after_link_up_ms;
+}
+
+TEST(every_start_type_command_is_refused_right_after_the_link_came_up) {
+  for (const StartCommand &start_command : START_COMMANDS) {
+    SimulatedBench bench;
+    use_the_wait_after_link_up(bench);
+    CHECK(load_for_start(bench, start_command));
+    bench.run_until_ready();
+    CHECK(!ask_for(bench, start_command));
+    CHECK_TEXT(bench.last_result(), result_of(start_command, "not sent: the link just came up"));
+    bench.run(300);
+    CHECK_EQUAL(bench.stove.commands_taken_count, 0u);
+  }
+}
+
+TEST(a_start_refused_for_the_wait_after_link_up_logs_how_long_the_link_was_up_rounded_down) {
+  SimulatedBench bench;
+  use_the_wait_after_link_up(bench);
+  start(bench, "poll-round-off.txt");
+  bench.run(12345 - (bench.now_ms - bench.bus.link_up_ms()));
+  CHECK(bench.now_ms - bench.bus.link_up_ms() < 12400);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the link just came up");
+  CHECK_TEXT(bench.last_detail(), "link up 12.3 s ago");
+}
+
+TEST(every_start_type_command_is_refused_until_the_wait_after_link_up_has_passed_to_the_millisecond_at_the_board_loop_periods) {
+  for (const StartCommand &start_command : START_COMMANDS) {
+    for_every_board_loop_line_up(STOVE_LOOP_LATE_MS, [&](uint32_t late_ms, uint32_t phase_ms, bool stove_loop_first) {
+      SimulatedBench bench;
+      use_the_wait_after_link_up(bench);
+      CHECK(load_for_start(bench, start_command));
+      // At the board's periods from the start, so the link comes up in a bus loop at them
+      bench.use_board_loop_timing(phase_ms, stove_loop_first);
+      bench.run_until_ready();
+      const uint32_t wait_end_ms = bench.bus.link_up_ms() + bench.stove.start_after_link_up_ms;
+      // The stove loop due last before the end of the wait runs late_ms late
+      while (bench.now_ms + BOARD_STOVE_LOOP_INTERVAL_MS < wait_end_ms) {
+        bench.step();
+      }
+      bench.delay_next_stove_loop(late_ms);
+      while (bench.now_ms + BOARD_BUS_LOOP_INTERVAL_MS < wait_end_ms) {
+        bench.step();
+      }
+      CHECK(!ask_for_at(bench, start_command, wait_end_ms - 1));
+      CHECK_TEXT(bench.last_result(), result_of(start_command, "not sent: the link just came up"));
+      CHECK_TEXT(bench.last_detail(), "link up 34.9 s ago");
+      bench.step();
+      CHECK_EQUAL(bench.now_ms, wait_end_ms);
+      const size_t results_before = bench.results.size();
+      CHECK(ask_for(bench, start_command));
+      run_until_result(bench, results_before);
+      CHECK_TEXT(bench.last_result(), result_of(start_command, "confirmed"));
+    });
+  }
+}
+
+TEST(the_wait_after_link_up_starts_again_after_a_link_loss) {
+  SimulatedBench bench;
+  use_the_wait_after_link_up(bench);
+  start(bench, "poll-round-off.txt");
+  bench.run(bench.stove.start_after_link_up_ms);
+  const uint32_t first_link_up_ms = bench.bus.link_up_ms();
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  bench.wire.is_silent = false;
+  bench.run_until_ready();
+  CHECK(bench.bus.link_up_ms() != first_link_up_ms);
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the link just came up");
+  bench.run(bench.stove.start_after_link_up_ms);
+  CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
+TEST(no_stop_is_refused_right_after_the_link_came_up) {
+  SimulatedBench bench;
+  use_the_wait_after_link_up(bench);
+  start(bench, "poll-round-on.txt");
+  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed: already set");
+  CHECK_TEXT(send(bench, codes::BURNER_CLEANING, 0.0f), "D104=0 confirmed: already set");
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  CHECK(bench.now_ms - bench.bus.link_up_ms() < bench.stove.start_after_link_up_ms);
+}
+
+TEST(the_wait_after_link_up_holds_across_the_millisecond_wrap) {
+  SimulatedBench bench(UINT32_MAX - 20000);
+  use_the_wait_after_link_up(bench);
+  start(bench, "poll-round-off.txt");
+  CHECK(bench.bus.link_up_ms() > UINT32_MAX - 20000);
+  // The link came up just before the wrap, the starts are asked for after it
+  bench.run(UINT32_MAX - bench.now_ms + 1000);
+  CHECK(bench.now_ms < 2000);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the link just came up");
+  bench.run(bench.stove.start_after_link_up_ms);
+  CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+}
+
 // STALE INPUT REGISTERS
 // The firmware code (D002), the alarm (D012), the logic state (D006), the stove state (D009) and the feeder bit
 // (D100) are in one block of input registers.
@@ -4958,6 +5064,10 @@ TEST(the_timings_of_the_stove_are_the_approved_ones) {
   CHECK_EQUAL(bench.stove.feeder_off_before_motor_run_end_ms, 5000u);
   CHECK_EQUAL(bench.stove.start_after_motor_run_start_ms, 10000u);
   CHECK_EQUAL(bench.stove.start_state_max_age_ms, 1500u);
+  // The bench turns the wait after link-up off
+  Bus bus(bus_profile());
+  const Stove stove(bus, code_table());
+  CHECK_EQUAL(stove.start_after_link_up_ms, 35000u);
 }
 
 // WORDS
@@ -4968,11 +5078,11 @@ TEST(every_command_result_has_its_own_text) {
       CommandResult::NOT_KEPT,         CommandResult::REFUSED,        CommandResult::NO_ANSWER,
       CommandResult::NOT_READ_BACK,    CommandResult::NOT_CONNECTED,  CommandResult::READ_ONLY,
       CommandResult::EXPIRED,          CommandResult::BUSY,           CommandResult::RATE_LIMITED,
-      CommandResult::UNKNOWN_FIRMWARE, CommandResult::ALARM_PRESENT,  CommandResult::ALARM_UNKNOWN,
-      CommandResult::STOVE_NOT_OFF,    CommandResult::OUT_OF_LIMITS,  CommandResult::LIMITS_UNKNOWN,
-      CommandResult::INVALID_VALUE,    CommandResult::NOT_WRITABLE,   CommandResult::STATE_UNKNOWN,
-      CommandResult::WRITES_BLOCKED,   CommandResult::MOTOR_RUN_ON,   CommandResult::STOVE_TURNED_ON,
-      CommandResult::LIMITS_CHANGED,   CommandResult::TURNED_OFF_BEFORE_SENT,
+      CommandResult::LINK_JUST_UP,     CommandResult::UNKNOWN_FIRMWARE, CommandResult::ALARM_PRESENT,
+      CommandResult::ALARM_UNKNOWN,    CommandResult::STOVE_NOT_OFF,  CommandResult::OUT_OF_LIMITS,
+      CommandResult::LIMITS_UNKNOWN,   CommandResult::INVALID_VALUE,  CommandResult::NOT_WRITABLE,
+      CommandResult::STATE_UNKNOWN,    CommandResult::WRITES_BLOCKED, CommandResult::MOTOR_RUN_ON,
+      CommandResult::STOVE_TURNED_ON,  CommandResult::LIMITS_CHANGED, CommandResult::TURNED_OFF_BEFORE_SENT,
   };
   std::vector<std::string> texts;
   for (const CommandResult result : results) {

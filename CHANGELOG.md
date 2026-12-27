@@ -20,6 +20,9 @@
 - A stove start (`F000` = 1, `F004` = 0, `F003` = 0, `F001` = 0) and "Clear alarm" are refused while the stove
   state (`D009`) is none of its five values. While the stove resets after its power comes back, `D009` reads 0 for
   about 20 s. Before, a start went out then. It ends "not sent: the stove's state is not read yet".
+- Every start-type command, the clear and the motor runs among them, is refused for 35 s after the link comes up:
+  after the board starts, and after a link loss. After a power cut the stove first reads the state it had, then
+  resets. It ends with a new result, "not sent: the link just came up". Stops are not held.
 - A stop may wait as one more than the 8 waiting commands, so a busy queue no longer refuses it. A second stop
   while 9 wait is still refused.
 - **Change your device file:** delete `highest_power_level`, `room_fan_automatic_level`, `target_temperature_min`,

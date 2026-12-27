@@ -772,6 +772,8 @@ TEST(a_bus_loop_held_past_the_link_timeout_brings_the_link_up_with_every_block_u
     bench.step(bench.bus.connection_timeout_ms + 2000);
     CHECK_EQUAL(bench.bus.link_loss_count(), 1u);
     CHECK(bench.bus.is_connected(bench.now_ms));
+    CHECK_EQUAL(bench.bus.link_up_count(), 2u);
+    CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
     CHECK(!bench.bus.is_ready());
     uint32_t read_ms = 0;
     CHECK(!bench.bus.read_time_ms(RegisterKind::INPUT_REGISTER, 0x0013, read_ms));
@@ -782,6 +784,26 @@ TEST(a_bus_loop_held_past_the_link_timeout_brings_the_link_up_with_every_block_u
                 limits_requests_before + bus_profile().limit_block_count);
     CHECK_EQUAL(check_the_read_time_of_every_block(bench), bus_profile().poll_block_count);
   }
+}
+
+TEST(each_link_up_is_counted_with_the_time_of_its_first_answer) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  CHECK_EQUAL(bench.bus.link_up_count(), 0u);
+  bench.run_until_connected();
+  CHECK_EQUAL(bench.bus.link_up_count(), 1u);
+  CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
+  const uint32_t first_link_up_ms = bench.now_ms;
+  bench.run_until_ready();
+  CHECK_EQUAL(bench.bus.link_up_ms(), first_link_up_ms);
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  CHECK_EQUAL(bench.bus.link_up_count(), 1u);
+  bench.wire.is_silent = false;
+  bench.run_until_connected();
+  CHECK_EQUAL(bench.bus.link_up_count(), 2u);
+  CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
 }
 
 TEST(a_stale_block_still_gives_the_last_value_it_held_since_the_link_came_up) {
