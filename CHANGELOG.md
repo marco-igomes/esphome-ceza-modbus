@@ -18,9 +18,8 @@
   with a new result, "not sent: turned off before it was sent". Before, the start was written first and the stop
   went right after it. See [Safety](docs/safety.md).
 - A stove start (`F000` = 1, `F004` = 0, `F003` = 0, `F001` = 0) and "Clear alarm" are refused while the stove
-  state (`D009`) is none of its five values. For about 10 s
-  after the stove's power comes back, the stove resets and `D009` reads 0. Before, a start went out then. It ends
-  "not sent: the stove's state is not read yet".
+  state (`D009`) is none of its five values. While the stove resets after its power comes back, `D009` reads 0 for
+  about 20 s. Before, a start went out then. It ends "not sent: the stove's state is not read yet".
 - A stop may wait as one more than the 8 waiting commands, so a busy queue no longer refuses it. A second stop
   while 9 wait is still refused.
 - **Change your device file:** delete `highest_power_level`, `room_fan_automatic_level`, `target_temperature_min`,

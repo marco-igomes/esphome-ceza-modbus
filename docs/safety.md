@@ -97,9 +97,12 @@ A start-type command is one that can start the stove or a motor run. These are t
   A run started on the stove's panel after the board's last read of `D006` is not seen by this check. Every table
   keeps `D006` in the block of the alarm and the stove state, so that read is at most 1.5 s old.
 - If it is `F000` = 1, `F004` = 0, `F003` = 0, `F001` = 0 or the clear, it is refused while the stove state (`D009`)
-  is not one of its five values: off, igniting, on, extinguishing, failure. For about 10 s after the stove's power
-  comes back, the stove resets and `D009` reads 0. The log line names the value, such as
+  is not one of its five values: off, igniting, on, extinguishing, failure. The log line names the value, such as
   `(not a known state: D009=0)`. A motor run needs the stove off, so it ends "not sent: the stove is not off" then.
+
+  After the stove's power comes back, the stove resets. On firmware `480611_06`, `D009` reads 0 for about 20 s,
+  from about 12 s after the power came back. Before that, `D009` still reads the state it had, so a start asked in
+  those seconds is sent.
 - It is refused when the board took the same start less than 30 s ago, sent or not.
   - A start refused by any check does not count.
   - A stop is never refused for this.
@@ -146,7 +149,8 @@ app or a script. A client should ask before these commands:
   - a start of either run waits;
   - a start of either run went out less than 10 s before.
 
-  It also sends nothing while the alarm, the stove state or the logic state is not read.
+  It also sends nothing while the alarm, the stove state or the logic state is not read, or while the stove state
+  is none of its five values.
 - A clear the stove has not confirmed when the link goes down ends "not confirmed by the stove".
 
 ## Pellet loading and burner cleaning
