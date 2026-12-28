@@ -60,7 +60,7 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 ## What you need
 
 - A pellet stove with a Ceza controller.
-- An ESP32 board with Wi-Fi, and the USB cable that powers it. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
+- An ESP32 board with Wi-Fi, and a USB cable: it installs the first firmware, and it powers the board unless you use [power from the stove](docs/wiring.md#power-from-the-stove). See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
 - Three resistors (two of 1 kΩ, one of 2 kΩ) and three wires. The stove's Ceza Wi-Fi board connects with four
   wires, at the header J4 of the stove's adapter board; the ESP32 board takes three of them. For a board with a
   Grove port: a Grove-to-DuPont cable and a soldering iron. See [Wiring](docs/wiring.md) for where they go.
