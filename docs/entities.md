@@ -251,9 +251,9 @@ translates them.
 | `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
 | `not sent in time` | The command waited more than 2 s for its turn. | Press again. |
 | `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off or the thermostat's off came before the board wrote it. This holds also when the board refused the off. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
-| `not sent: too many commands waiting` | 8 commands already waited, or 9 for a stop. | Wait, then press again. |
+| `not sent: too many commands waiting` | 8 commands already waited, or 16 for a stop. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |
-| `not sent: the link just came up` | The command was a start-type command (see [the start checks](safety.md#the-start-checks)), and the link came up less than 35 s ago: the board started, or the link was lost. The log line says how long the link was up. | Wait, then press again. |
+| `not sent: the stove just started answering` | The command was a start-type command (see [the start checks](safety.md#the-start-checks)), and the stove started answering less than 35 s ago: the board started, the link was lost, or the stove gave no valid answer for 3 s or more. The log line says how long the stove was answering. | Wait, then press again. |
 | `not sent: unknown controller firmware` | `D002` is not one the table lists. | See [Setup](setup.md#a-firmware-code-the-table-does-not-list). |
 | `not sent: controller firmware unread or unknown` | When the command's turn came, `D002` had read a code the table does not list. | Check "Stove firmware code", then press again. |
 | `not sent: alarm present, clear it first` | The command was a start, "Eco stop" off, "Room thermostat" off or `F001` = 0 ("Stove mode" manual, a preset), and the stove shows an alarm. | Read the alarm. Then press "Clear alarm". |

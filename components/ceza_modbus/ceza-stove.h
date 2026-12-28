@@ -74,7 +74,7 @@ enum class CommandResult {
   EXPIRED,           // not sent: it waited too long for its turn
   BUSY,              // not sent: too many commands wait
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
-  LINK_JUST_UP,      // not sent: a start less than Stove::start_after_link_up_ms after the link came up
+  JUST_ANSWERING,    // not sent: a start sooner than Stove::start_after_answering_start_ms after answers started
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table lists
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
   TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by a stop asked for before its write went out
@@ -118,8 +118,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: too many commands waiting";
     case CommandResult::RATE_LIMITED:
       return "not sent: repeated too soon";
-    case CommandResult::LINK_JUST_UP:
-      return "not sent: the link just came up";
+    case CommandResult::JUST_ANSWERING:
+      return "not sent: the stove just started answering";
     case CommandResult::UNKNOWN_FIRMWARE:
       return "not sent: unknown controller firmware";
     case CommandResult::WRITES_BLOCKED:
@@ -369,9 +369,9 @@ class Stove {
   // Every start-type command is refused for this long after a motor-run start of the board went out, also
   // across a link loss.
   uint32_t start_after_motor_run_start_ms = 10000;
-  // Every start-type command is refused for this long after the link came up (Bus::link_up_ms): after a power
-  // cut the stove first reads the state it had, then resets.
-  uint32_t start_after_link_up_ms = 35000;
+  // Every start-type command is refused for this long after the stove started answering (Bus::answering_start_ms):
+  // after a power cut the stove first reads the state it had, then resets.
+  uint32_t start_after_answering_start_ms = 35000;
   // A start-type command is refused when a code of START_STATE_CODES was read longer ago than this when it was
   // asked for.
   uint32_t start_state_max_age_ms = 1500;
@@ -583,7 +583,7 @@ class Stove {
 
   // To call every few milliseconds: ends the commands the stove reported, and those it did not report in time or
   // before the link went down; notes when pellet loading was last seen, for is_motor_run_shown_on; forgets the
-  // starts whose rate limit or wait is over, and the link-up whose start_after_link_up_ms is over.
+  // starts whose rate limit or wait is over, and the start of answering whose start_after_answering_start_ms is over.
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
     // Forgotten once over: 49.7 days later the 32-bit clock reads the same time again
@@ -600,8 +600,9 @@ class Stove {
         now_ms - *motor_run_start_went_out_ms_ >= start_after_motor_run_start_ms) {
       motor_run_start_went_out_ms_.reset();
     }
-    if (bus_.link_up_count() != link_ups_waited_ && link_up_for_ms(now_ms) >= start_after_link_up_ms) {
-      link_ups_waited_ = bus_.link_up_count();
+    if (bus_.answering_start_count() != answering_starts_waited_ &&
+        answering_for_ms(now_ms) >= start_after_answering_start_ms) {
+      answering_starts_waited_ = bus_.answering_start_count();
     }
     if (is_start_unfinished(codes::PELLET_LOADING)) {
       // The stove may run a pellet loading no read has shown: its end can read as a run with the feeder bit off
@@ -672,7 +673,7 @@ class Stove {
       return report(command, CommandResult::NOT_WRITABLE);
     }
     const bool is_start = is_start_command(command.code, command.value);
-    if (is_start && (!is_link_up_long_enough(command) || !is_start_state_fresh(command))) {
+    if (is_start && (!is_answering_long_enough(command) || !is_start_state_fresh(command))) {
       return false;
     }
     // The clear and the motor runs have checks of their own
@@ -908,25 +909,27 @@ class Stove {
     return true;
   }
 
-  // How long the link was up at `at_ms`, since Bus::link_up_ms: 0 for a time before it.
-  uint32_t link_up_for_ms(uint32_t at_ms) const {
-    // Signed: the bus may take the link-up at a later time than a loop or a command of the stove
-    const int32_t since_link_up_ms = static_cast<int32_t>(at_ms - bus_.link_up_ms());
-    return since_link_up_ms > 0 ? static_cast<uint32_t>(since_link_up_ms) : 0;
+  // How long the stove was answering at `at_ms`, since Bus::answering_start_ms: 0 for a time before it.
+  uint32_t answering_for_ms(uint32_t at_ms) const {
+    // Signed: the bus may take the start at a later time than a loop or a command of the stove
+    const int32_t since_start_ms = static_cast<int32_t>(at_ms - bus_.answering_start_ms());
+    return since_start_ms > 0 ? static_cast<uint32_t>(since_start_ms) : 0;
   }
 
-  // A start goes out only once the link was up for start_after_link_up_ms when it was asked for. Reports why not.
-  bool is_link_up_long_enough(const Command &command) {
-    if (bus_.link_up_count() == link_ups_waited_) {
+  // A start goes out only once the stove was answering for start_after_answering_start_ms when it was asked for.
+  // Reports why not.
+  bool is_answering_long_enough(const Command &command) {
+    if (bus_.answering_start_count() == answering_starts_waited_) {
       return true;
     }
-    const uint32_t up_ms = link_up_for_ms(command.at_ms);
-    if (up_ms >= start_after_link_up_ms) {
+    const uint32_t answering_ms = answering_for_ms(command.at_ms);
+    if (answering_ms >= start_after_answering_start_ms) {
       return true;
     }
     // Rounded down to a tenth, so a refused time never shows as the wait
-    const float up_seconds = std::floor(static_cast<float>(up_ms) / 100.0f) / 10.0f;
-    return report(command, CommandResult::LINK_JUST_UP, "link up " + format_number(up_seconds, 1) + " s ago");
+    const float answering_seconds = std::floor(static_cast<float>(answering_ms) / 100.0f) / 10.0f;
+    return report(command, CommandResult::JUST_ANSWERING,
+                  "answering for " + format_number(answering_seconds, 1) + " s");
   }
 
   // A start goes out only with no read of a code of START_STATE_CODES older than start_state_max_age_ms when it
@@ -1253,9 +1256,9 @@ class Stove {
   // When the bus last ended a motor-run start that may have gone out. Empty once start_after_motor_run_start_ms
   // is over.
   std::optional<uint32_t> motor_run_start_went_out_ms_;
-  // Bus::link_up_count() once the start_after_link_up_ms of that link-up was over: 0 before the first link-up.
-  // link_up_for_ms alone would hold starts again from 24.8 days of link on.
-  uint32_t link_ups_waited_ = 0;
+  // Bus::answering_start_count() once the start_after_answering_start_ms of that start was over: 0 before the
+  // first. answering_for_ms alone would hold starts again from 24.8 days of answers on.
+  uint32_t answering_starts_waited_ = 0;
   // True from pellet loading, or a pellet loading start of the board that is unfinished, until a read shows the
   // logic state left the motor run.
   bool has_seen_pellet_loading_ = false;

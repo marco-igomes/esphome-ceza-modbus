@@ -406,6 +406,8 @@ template<typename StandIn> struct Bench {
   std::vector<uint32_t> sent_at_ms;
   // For each of them: true when the master took an answer to it that is not an exception.
   std::vector<bool> is_answered;
+  // When the master last took a valid answer, an exception answer among them.
+  uint32_t last_answer_ms = 0;
   // Every command result, the source of its command and its detail for the log, in order.
   std::vector<std::string> results;
   std::vector<std::string> sources;
@@ -418,8 +420,8 @@ template<typename StandIn> struct Bench {
   explicit Bench(uint32_t start_ms = 0, const ceza_modbus::BusProfile &profile = ceza_modbus::bus_profile(),
                  const ceza_modbus::CodeTable &table = ceza_modbus::code_table())
       : bus(profile), stove(bus, table), now_ms(start_ms) {
-    // Off, so a test can send a start right after the link came up: the tests of that wait turn it on
-    stove.start_after_link_up_ms = 0;
+    // Off, so a test can send a start right after the stove started answering: the tests of that wait turn it on
+    stove.start_after_answering_start_ms = 0;
     bus.transmit = [this](const Frame &request) {
       sent.push_back(request);
       sent_at_ms.push_back(now_ms);
@@ -432,6 +434,9 @@ template<typename StandIn> struct Bench {
     // The request that ends is the last one sent: one is out at a time
     bus.on_exchange = [this](const Frame &, ceza_modbus::AnswerStatus status, const Frame &) {
       is_answered.back() = status == ceza_modbus::AnswerStatus::ANSWERED;
+      if (status != ceza_modbus::AnswerStatus::NO_ANSWER) {
+        last_answer_ms = now_ms;
+      }
     };
     stove.on_command_taken = [this](const std::string &line) { taken_lines.push_back(line); };
     stove.on_command_result = [this](const std::string &result, const std::string &source,
@@ -547,6 +552,28 @@ template<typename StandIn> struct Bench {
     }
     std::fprintf(stderr, "no poll round started\n");
     std::exit(1);
+  }
+
+  // Leaves the stove silent until `silent_ms` after the master's last valid answer, then runs until the master
+  // takes the next one. Returns the time of the last valid answer before the silence. Ends the test when the
+  // stove does not answer again.
+  uint32_t answer_again_after(uint32_t silent_ms) {
+    wire.is_silent = true;
+    // The answer to a request already out still comes
+    run(bus.answer_timeout_ms + bus.late_answer_wait_ms);
+    const uint32_t silence_start_ms = last_answer_ms;
+    while (now_ms - silence_start_ms < silent_ms) {
+      step();
+    }
+    wire.is_silent = false;
+    for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX && last_answer_ms == silence_start_ms; steps++) {
+      step();
+    }
+    if (last_answer_ms == silence_start_ms) {
+      std::fprintf(stderr, "the stove did not answer again\n");
+      std::exit(1);
+    }
+    return silence_start_ms;
   }
 
   // For a stove that went silent: runs until a write taken now is the request on the wire when the link times

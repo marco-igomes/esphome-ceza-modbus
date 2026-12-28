@@ -211,7 +211,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | --- | --- |
 | The order of a command's checks | `Stove::send`, `ceza-stove.h` |
 | Writable code, read only, link up, firmware code read and known | `Stove::is_sendable`, `Stove::is_write_allowed` (set on `Bus` as the wire's own refusal) |
-| No start for 35 s after the link came up | `Stove::is_link_up_long_enough`, `Stove::start_after_link_up_ms`; the time from `Bus::link_up_ms` |
+| No start for 35 s after the stove started answering | `Stove::is_answering_long_enough`, `Stove::start_after_answering_start_ms`; the time from `Bus::answering_start_ms`, the 3 s gap from `Bus::answer_gap_ms` |
 | Alarm and stove state read recently enough for a start, and the stove state one of its five values | `Stove::is_start_state_fresh`, `Stove::is_start_state_read`, `Stove::start_state_max_age_ms`, `is_known_state` |
 | No start with an alarm | `Stove::is_free_of_alarm` |
 | No start during or just after a motor run | `Stove::is_free_of_motor_run` |
@@ -223,7 +223,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
 | A start-type write goes out only as its own code | `is_written_with_the_function_of_its_code` and `writes_bits_of_another_start_code`, in `Stove::is_sendable`; `F000` = 1 only as one bit: `Stove::send`; `F000` = 0 as one bit goes out whatever else the table keeps in that bit: `Stove::is_sendable`, `ceza-stove.h` |
-| The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; a stop's one more: `Bus::accepts_write`; `ceza-bus.h` |
+| The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; twice as many for a stop: `Bus::accepts_write`; `ceza-bus.h` |
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |

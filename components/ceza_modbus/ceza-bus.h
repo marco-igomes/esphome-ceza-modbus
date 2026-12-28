@@ -154,9 +154,11 @@ class Bus {
   uint32_t input_block_max_age_ms = 2000;
   // The link is down after this long without a valid answer.
   uint32_t connection_timeout_ms = 10000;
+  // A valid answer after this long without one counts as the stove starting to answer (answering_start_ms).
+  uint32_t answer_gap_ms = 3000;
   // A write still waiting this long after it was asked for ends EXPIRED, unsent.
   uint32_t command_max_age_ms = 2000;
-  // The most writes that may wait; a stop may wait as one more. Limits requests, read-backs and board info are not
+  // The most writes that may wait, twice as many for a stop. Limits requests, read-backs and board info are not
   // counted.
   size_t max_waiting_writes = 8;
   // The board info is sent when the link comes up and again this often.
@@ -207,9 +209,10 @@ class Bus {
   // Times the link went down since boot.
   uint32_t link_loss_count() const { return link_loss_count_; }
 
-  // Times the link came up since boot, and when it last did: at the first answer after boot or after a link loss.
-  uint32_t link_up_count() const { return link_up_count_; }
-  uint32_t link_up_ms() const { return link_up_ms_; }
+  // Times the stove started answering since boot, and when it last did: its first valid answer after boot, after a
+  // link loss, or after answer_gap_ms without one.
+  uint32_t answering_start_count() const { return answering_start_count_; }
+  uint32_t answering_start_ms() const { return answering_start_ms_; }
 
   // The time given to the loop() call in progress, else to the last one: in a write handler called from loop(),
   // when the master ended the write.
@@ -303,8 +306,8 @@ class Bus {
 
   // Changes the bits of `mask` in one holding register to those of `bits`: reads it, writes the new bits, reads
   // it back; the other bits keep what the stove holds then. NOT_CONNECTED, nothing written, when the link went
-  // down while the first read was out. A stop (`is_stop`) may wait as one more than max_waiting_writes, and goes
-  // before the poll due after a request with no answer (see is_input_poll_next).
+  // down while the first read was out. A stop (`is_stop`) may wait while fewer than twice max_waiting_writes wait,
+  // and goes before the poll due after a request with no answer (see is_input_poll_next).
   bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done,
                            bool is_stop = false) {
     if (!accepts_write(now_ms, on_done, is_stop)) {
@@ -380,7 +383,7 @@ class Bus {
   }
 
   // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED on any
-  // valid 0x43 answer. A stop may wait as one more than max_waiting_writes.
+  // valid 0x43 answer. A stop may wait while fewer than twice max_waiting_writes wait.
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done, !is_on)) {
       return false;
@@ -603,8 +606,8 @@ class Bus {
       on_done(WriteResult::BLOCKED);
       return false;
     }
-    // A stop is not refused for the writes that wait before it
-    const size_t waiting_limit = is_stop ? max_waiting_writes + 1 : max_waiting_writes;
+    // The other writes fill at most max_waiting_writes places, so they never refuse a stop
+    const size_t waiting_limit = is_stop ? 2 * max_waiting_writes : max_waiting_writes;
     if (waiting_write_count() >= waiting_limit) {
       on_done(WriteResult::BUSY);
       return false;
@@ -718,6 +721,12 @@ class Bus {
       if (status == AnswerStatus::REFUSED) {
         last_exception_code_ = exception_code(answer);
       }
+      // Signed, as in is_connected: a time before the last answer is no gap
+      const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answer_ms_);
+      if (!has_answer_ || since_answer_ms >= static_cast<int32_t>(answer_gap_ms)) {
+        answering_start_count_ += 1;
+        answering_start_ms_ = now_ms;
+      }
       has_answer_ = true;
       last_answer_ms_ = now_ms;
     } else {
@@ -746,9 +755,9 @@ class Bus {
 
   // LINK STATE
 
-  // When the link changes: at link-up counts it and keeps its time, asks the stove's limits and makes the board
-  // info due; at link-down counts the loss, forgets every value, limit and chrono program read, ends the poll round
-  // and drops the writes and requests of urgent_ (each on_dropped gets NOT_CONNECTED).
+  // When the link changes: at link-up asks the stove's limits and makes the board info due; at link-down counts
+  // the loss, forgets every value, limit and chrono program read, ends the poll round and drops the writes and
+  // requests of urgent_ (each on_dropped gets NOT_CONNECTED).
   void update_link_state(uint32_t now_ms) {
     const bool is_connected_now = is_connected(now_ms);
     if (is_connected_now == was_connected_) {
@@ -757,8 +766,6 @@ class Bus {
     was_connected_ = is_connected_now;
     data_version_ += 1;
     if (is_connected_now) {
-      link_up_count_ += 1;
-      link_up_ms_ = now_ms;
       for (size_t index = 0; index < profile_.limit_block_count; index++) {
         urgent_.push_back(limits_request(index));
       }
@@ -1135,8 +1142,8 @@ class Bus {
   uint32_t last_answer_ms_ = 0;
   bool was_connected_ = false;
   uint32_t link_loss_count_ = 0;
-  uint32_t link_up_count_ = 0;
-  uint32_t link_up_ms_ = 0;
+  uint32_t answering_start_count_ = 0;
+  uint32_t answering_start_ms_ = 0;
 
   BoardInfo board_info_;
   bool is_board_info_due_ = false;

@@ -137,6 +137,7 @@ TEST(the_timings_and_the_queue_size_of_the_master_are_the_approved_ones) {
   CHECK_EQUAL(bus.stale_block_ms, 5000u);
   CHECK_EQUAL(bus.input_block_max_age_ms, 2000u);
   CHECK_EQUAL(bus.connection_timeout_ms, 10000u);
+  CHECK_EQUAL(bus.answer_gap_ms, 3000u);
   CHECK_EQUAL(bus.command_max_age_ms, 2000u);
   CHECK_EQUAL(bus.max_waiting_writes, 8u);
   CHECK_EQUAL(bus.board_info_interval_ms, 15u * 60u * 1000u);
@@ -772,8 +773,8 @@ TEST(a_bus_loop_held_past_the_link_timeout_brings_the_link_up_with_every_block_u
     bench.step(bench.bus.connection_timeout_ms + 2000);
     CHECK_EQUAL(bench.bus.link_loss_count(), 1u);
     CHECK(bench.bus.is_connected(bench.now_ms));
-    CHECK_EQUAL(bench.bus.link_up_count(), 2u);
-    CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
+    CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+    CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
     CHECK(!bench.bus.is_ready());
     uint32_t read_ms = 0;
     CHECK(!bench.bus.read_time_ms(RegisterKind::INPUT_REGISTER, 0x0013, read_ms));
@@ -786,24 +787,76 @@ TEST(a_bus_loop_held_past_the_link_timeout_brings_the_link_up_with_every_block_u
   }
 }
 
-TEST(each_link_up_is_counted_with_the_time_of_its_first_answer) {
+TEST(the_stove_starts_answering_at_the_first_answer_after_boot_and_after_a_link_loss) {
   SimulatedBench bench;
   load_stove_off(bench);
-  CHECK_EQUAL(bench.bus.link_up_count(), 0u);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 0u);
   bench.run_until_connected();
-  CHECK_EQUAL(bench.bus.link_up_count(), 1u);
-  CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
-  const uint32_t first_link_up_ms = bench.now_ms;
+  CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
+  CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+  const uint32_t first_start_ms = bench.now_ms;
   bench.run_until_ready();
-  CHECK_EQUAL(bench.bus.link_up_ms(), first_link_up_ms);
+  CHECK_EQUAL(bench.bus.answering_start_ms(), first_start_ms);
   bench.wire.is_silent = true;
   bench.run(bench.bus.connection_timeout_ms + 1000);
   CHECK(!bench.bus.is_connected(bench.now_ms));
-  CHECK_EQUAL(bench.bus.link_up_count(), 1u);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
   bench.wire.is_silent = false;
   bench.run_until_connected();
-  CHECK_EQUAL(bench.bus.link_up_count(), 2u);
-  CHECK_EQUAL(bench.bus.link_up_ms(), bench.now_ms);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+  CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+}
+
+TEST(the_stove_starts_answering_again_after_answer_gap_ms_without_a_valid_answer) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
+  const uint32_t last_answer_ms = bench.answer_again_after(bench.bus.answer_gap_ms);
+  CHECK(bench.now_ms - last_answer_ms < bench.bus.connection_timeout_ms);
+  CHECK_EQUAL(bench.bus.link_loss_count(), 0u);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+  CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+}
+
+// Whether the stove starts answering again when it answers after a silence of `silent_ms`, with answer_gap_ms
+// at `answer_gap_ms`. `gap_ms`: the time between the valid answers on either side of the silence.
+static bool starts_answering_again(uint32_t silent_ms, uint32_t answer_gap_ms, uint32_t &gap_ms) {
+  SimulatedBench bench;
+  bench.bus.answer_gap_ms = answer_gap_ms;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  const uint32_t starts_before = bench.bus.answering_start_count();
+  const uint32_t last_answer_ms = bench.answer_again_after(silent_ms);
+  gap_ms = bench.now_ms - last_answer_ms;
+  return bench.bus.answering_start_count() != starts_before;
+}
+
+TEST(the_stove_starts_answering_again_from_a_gap_of_answer_gap_ms_to_the_millisecond) {
+  const uint32_t default_gap_ms = Bus(bus_profile()).answer_gap_ms;
+  for (const uint32_t silent_ms : {default_gap_ms - 1000, default_gap_ms, default_gap_ms + 2000}) {
+    // The same silence leaves the same gap: the bench runs the same way each time
+    uint32_t gap_ms = 0;
+    const bool is_start_at_the_default = starts_answering_again(silent_ms, default_gap_ms, gap_ms);
+    CHECK_EQUAL(is_start_at_the_default, gap_ms >= default_gap_ms);
+    uint32_t same_gap_ms = 0;
+    CHECK(starts_answering_again(silent_ms, gap_ms, same_gap_ms));
+    CHECK_EQUAL(same_gap_ms, gap_ms);
+    CHECK(!starts_answering_again(silent_ms, gap_ms + 1, same_gap_ms));
+    CHECK_EQUAL(same_gap_ms, gap_ms);
+  }
+}
+
+TEST(a_bus_loop_held_for_answer_gap_ms_starts_the_answering_again_with_the_link_up) {
+  for (const uint32_t stove_delay_ms : test_support::STOVE_ANSWER_DELAYS_MS) {
+    SimulatedBench bench;
+    start_at_the_wire_speed(bench, stove_delay_ms);
+    run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+    bench.step(bench.bus.answer_gap_ms);
+    CHECK_EQUAL(bench.bus.link_loss_count(), 0u);
+    CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+    CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+  }
 }
 
 TEST(a_stale_block_still_gives_the_last_value_it_held_since_the_link_came_up) {
@@ -1405,7 +1458,7 @@ TEST(a_write_past_the_most_waiting_ends_busy) {
   CHECK(results.ended[0] == WriteResult::BUSY);
 }
 
-TEST(a_stop_past_the_most_waiting_is_taken_once) {
+TEST(stops_are_taken_past_the_most_waiting_until_twice_as_many_wait) {
   SimulatedBench bench;
   load_stove_off(bench);
   bench.run_until_ready();
@@ -1413,12 +1466,29 @@ TEST(a_stop_past_the_most_waiting_is_taken_once) {
   for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
     bench.bus.write_registers(0x0008, {2}, bench.now_ms, results.handler());
   }
-  CHECK(bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, results.handler(), true));
-  CHECK(!bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, results.handler()));
   CHECK(!bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler()));
+  CHECK_EQUAL(results.ended.size(), 1u);
+  for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+    CHECK(bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, results.handler(), true));
+  }
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(!bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, results.handler()));
   CHECK_EQUAL(results.ended.size(), 2u);
   CHECK(results.ended[0] == WriteResult::BUSY);
   CHECK(results.ended[1] == WriteResult::BUSY);
+}
+
+TEST(only_stops_fill_the_places_past_the_most_waiting) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  Results results;
+  for (size_t index = 0; index < 2 * bench.bus.max_waiting_writes; index++) {
+    CHECK(bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, results.handler(), true));
+  }
+  CHECK(!bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, results.handler(), true));
+  CHECK_EQUAL(results.ended.size(), 1u);
+  CHECK(results.ended[0] == WriteResult::BUSY);
 }
 
 TEST(a_motor_run_stop_past_the_most_waiting_is_taken) {

@@ -83,9 +83,10 @@ A start-type command is one that can start the stove or a motor run. These are t
   lambda) that sends one is a command with nobody asking: the board cannot tell it from a press, and sends it when
   the checks below pass.
 - It is logged with who asked, such as "from switch Stove" or "from thermostat".
-- It is refused for 35 s after the link came up: after the board starts, and after a link loss. After a power cut
-  the stove first reads the state it had, then resets: see the stove state below. The log line says how long the
-  link was up, such as `(link up 12.3 s ago)`.
+- It is refused for 35 s after the stove started answering: after the board starts, after a link loss, and after
+  3 s or more with no valid answer from the stove. After a power cut the stove first reads the state it had, then
+  resets: see the stove state below. The log line says how long the stove was answering, such as
+  `(answering for 12.3 s)`.
 - If it is `F000` = 1, `F004` = 0, `F003` = 0 or `F001` = 0, it is refused while an alarm is present or not read yet. The clear
   and the motor runs have checks of their own, below.
 - It is refused when the alarm (`D012`) or the stove state (`D009`) was read more than 1.5 s before the command was
@@ -105,10 +106,12 @@ A start-type command is one that can start the stove or a motor run. These are t
 
   After the stove's power comes back, the stove resets. On firmware `480611_06`, `D009` reads 0 for about 21 s,
   from 11 to 12 s after the power came back. Before that, `D009` still reads the state it had. The reset ended about
-  33 s after the power came back. A board powered by the stove starts after the power comes back, so its 35 s wait
-  after link-up, above, lasts past the reset. A board with its own power keeps the link when the stove answers
-  again less than 10 s after its last answer. Then the wait does not start again, and a start asked before `D009`
-  reads 0 is sent. How soon the stove answers after its power comes back is not measured.
+  33 s after the power came back. A board powered by the stove starts after the power comes back, so its 35 s wait,
+  above, lasts past the reset. A board with its own power starts that wait when the stove answers again after 3 s
+  or more with no valid answer. When the stove answers again sooner, the wait does not start, and a start asked
+  before `D009` reads 0 is sent. A start asked up to 1.5 s after the stove's last answer can also be sent when the
+  stove answers again up to 4 s after that answer: its checks passed before the board saw the gap, and it may wait
+  2 s for its turn. How soon the stove answers after its power comes back is not measured.
 - It is refused when the board took the same start less than 30 s ago, sent or not.
   - A start refused by any check does not count.
   - A stop is never refused for this.
@@ -119,8 +122,8 @@ A start-type command is one that can start the stove or a motor run. These are t
   - `F001` = 0 is refused also when the stove already reads manual, because the checks come before the read.
     One that ends "already set" does not count.
 - The checks run in this order. For "Stove" on, the thermostat's heat, "Eco stop" off, "Room thermostat" off and `F001` = 0, the
-  checks above come before the 30 s limit. For the clear and the motor runs, only the 35 s wait after link-up and
-  the 1.5 s age come first. Then comes the 30 s limit, then their own checks.
+  checks above come before the 30 s limit. For the clear and the motor runs, only the 35 s wait and the 1.5 s age
+  come first. Then comes the 30 s limit, then their own checks.
 - It is dropped when it waited more than 2 s for its turn.
 - It is refused in these cases, unless the device file sets `allow_unknown_firmware: true`:
   - the stove's firmware code (`D002`) is not read since the link came up, or not read for 5 s;
@@ -156,8 +159,8 @@ app or a script. A client should ask before these commands:
   - a start of either run waits;
   - a start of either run went out less than 10 s before.
 
-  It also sends nothing for 35 s after the link came up, while the alarm, the stove state or the logic state is not
-  read, or while the stove state is none of its five values.
+  It also sends nothing for 35 s after the stove started answering, while the alarm, the stove state or the logic
+  state is not read, or while the stove state is none of its five values.
 - A clear the stove has not confirmed when the link goes down ends "not confirmed by the stove".
 
 ## Pellet loading and burner cleaning
@@ -209,11 +212,11 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
 - A stop is not sent in these cases:
   - the board is set to read only;
   - the link is down;
-  - 9 commands already wait: a stop may wait as one more than the 8 of any other command;
+  - 16 commands already wait: any other command is refused once 8 wait, so only stops fill the last 8;
   - it waited more than 2 s for its turn;
   - the firmware rule refuses it.
 - "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends
-  "not sent: turned off before it was sent". It does so also when the board refuses the stop because 9 commands
+  "not sent: turned off before it was sent". It does so also when the board refuses the stop because 16 commands
   already wait; the stop then ends "not sent: too many commands waiting". A stop that goes out ends as any stop:
   "confirmed: already set" on a stove that was off, "confirmed" on one that was on. Once the start's write went
   out, the stop goes after it.
@@ -237,13 +240,13 @@ The right column shows what a client such as Home Assistant shows.
 
 | Fault | What the board does | What a client shows |
 | --- | --- | --- |
-| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. Every start-type command is refused for 35 s after the link came up again, see [The start checks](#the-start-checks). | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
+| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. Every start-type command is refused for 35 s after the stove answers again, see [The start checks](#the-start-checks). A silence of 3 s or more that ends before the 10 s keeps the link, and starts that 35 s wait too. So does a board loop held for 3 s or more. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
 | A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests), a page for maintainers. | The command's result |
-| 8 commands waiting | The next command is refused. A stop is refused only once 9 wait. | "not sent: too many commands waiting" |
+| 8 commands waiting | The next command is refused, unless it is a stop. A stop is refused only once 16 wait. | "not sent: too many commands waiting" |
 | A stove state the table does not know | The state reads "unknown". A stove start and the clear are refused, see [The start checks](#the-start-checks). The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |
-| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. The component writes nothing at boot or link-up, except the board info and the clock when `send_board_info` is `true`. The board forgets the starts it took, so the 30 s rules of [The start checks](#the-start-checks) and [Pellet loading and burner cleaning](#pellet-loading-and-burner-cleaning) start again empty. A start of a motor run is still refused while `F000` reads 1. Every start-type command is refused for 35 s after the link came up. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
+| Board reboot, power cut, crash | The board starts passive. Switches and thermostat restore nothing. The component writes nothing at boot or link-up, except the board info and the clock when `send_board_info` is `true`. The board forgets the starts it took, so the 30 s rules of [The start checks](#the-start-checks) and [Pellet loading and burner cleaning](#pellet-loading-and-burner-cleaning) start again empty. A start of a motor run is still refused while `F000` reads 1. Every start-type command is refused for 35 s after the stove started answering. | Until the first read: sensors unknown. Switches and the board's thermostat off. Anything a client built on it unavailable. |
 | The stove gives no limits in the 10 s after boot | Every later component, Wi-Fi, the API and OTA among them, starts only after those 10 s. The thermostat and the numbers whose range comes from the stove are not available at this boot. Once the stove gives its limits, the board restarts once, when it is idle, and sends no command for it. After that restart, as after any, the 30 s rules start again empty: see the row above. When the board restarts and when it does not: [Options](options.md#the-stoves-limits). | Those entities missing. "Limits from stove" off, "Stove limits" `none`. |
 | The stove gives other limits than at boot | A command of the thermostat's target, fan mode or `PL` preset, or of a number whose range comes from the stove, is not sent until the board restarts. Off, heat and preset none still go. | "not sent: the stove's limits changed, restart the board"; "Limits from stove" off |
 | Stove alarm | The alarm is shown. The board clears it only through "Clear alarm". | "Stove alarm" on, with code and message |
