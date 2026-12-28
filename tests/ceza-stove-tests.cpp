@@ -1714,7 +1714,7 @@ TEST(a_start_while_the_stove_resets_after_a_power_cut_is_not_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
   const size_t sent_before = bench.sent.size();
-  // Seen live for about 21 s, from about 12 s after the stove's power came back: logic state 0 (Reset) and stove
+  // Seen live for about 21 s, from 11 to 12 s after the stove's power came back: logic state 0 (Reset) and stove
   // state 0
   bench.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
   bench.wire.input[STATE_REGISTER] = 0;
@@ -3658,7 +3658,9 @@ TEST(a_stove_stop_refused_while_a_stop_waits_past_max_waiting_writes_still_drops
   CHECK_TEXT(bench.result(results_before), "F000=0 not sent: too many commands waiting");
   CHECK_TEXT(bench.result(results_before + 1), "F000=1 not sent: turned off before it was sent");
   bench.run(3000);
+  CHECK_EQUAL(bench.results.size(), results_before + 2);
   CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+  CHECK_EQUAL(power_writes(bench, false, sent_before), 0u);
 }
 
 // LINK LOSS
@@ -4601,7 +4603,8 @@ TEST(a_start_refused_for_the_wait_after_link_up_logs_how_long_the_link_was_up_ro
   SimulatedBench bench;
   use_the_wait_after_link_up(bench);
   start(bench, "poll-round-off.txt");
-  bench.run(12345 - (bench.now_ms - bench.bus.link_up_ms()));
+  // Rounded to the nearest tenth it would read 12.4
+  bench.run(12360 - (bench.now_ms - bench.bus.link_up_ms()));
   CHECK(bench.now_ms - bench.bus.link_up_ms() < 12400);
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 not sent: the link just came up");
   CHECK_TEXT(bench.last_detail(), "link up 12.3 s ago");
@@ -4660,11 +4663,35 @@ TEST(the_wait_after_link_up_starts_again_after_a_link_loss) {
 TEST(no_stop_is_refused_right_after_the_link_came_up) {
   SimulatedBench bench;
   use_the_wait_after_link_up(bench);
-  start(bench, "poll-round-on.txt");
-  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed: already set");
-  CHECK_TEXT(send(bench, codes::BURNER_CLEANING, 0.0f), "D104=0 confirmed: already set");
+  start_turned_on_with_the_state_off(bench);
+  show_motor_run(bench, true);
+  const size_t sent_before = bench.sent.size();
+  CHECK_TEXT(send(bench, codes::PELLET_LOADING, 0.0f), "D100=0 confirmed");
+  CHECK(bench.has_sent("0143050000000000", sent_before));
+  show_motor_run(bench, false);
   CHECK_TEXT(send(bench, codes::STOVE_POWER, 0.0f), "F000=0 confirmed");
+  CHECK_EQUAL(power_writes(bench, false, sent_before), 1u);
+  CHECK_TEXT(send(bench, codes::BURNER_CLEANING, 0.0f), "D104=0 confirmed");
+  CHECK(bench.has_sent("0143060000000000", sent_before));
   CHECK(bench.now_ms - bench.bus.link_up_ms() < bench.stove.start_after_link_up_ms);
+}
+
+TEST(no_start_is_held_again_once_the_wait_after_link_up_is_over_however_long_the_link_stays_up) {
+  // 24.8 days on, the signed time since the link-up reads below 0. 49.7 days less 20 s on, the 32-bit clock reads
+  // 16 s after the link-up again
+  for (const uint32_t later_ms : {0x80000000u + 5000u, 0u - 20000u}) {
+    SimulatedBench bench;
+    use_the_wait_after_link_up(bench);
+    start(bench, "poll-round-off.txt");
+    bench.run(bench.stove.start_after_link_up_ms + 1000);
+    // The link stays up through the jump: Bus::is_connected takes a time before the last answer as connected
+    bench.jump(later_ms);
+    bench.run_until_ready();
+    CHECK_EQUAL(bench.bus.link_up_count(), 1u);
+    CHECK(static_cast<int32_t>(bench.now_ms - bench.bus.link_up_ms()) <
+          static_cast<int32_t>(bench.stove.start_after_link_up_ms));
+    CHECK_TEXT(send(bench, codes::STOVE_POWER, 1.0f), "F000=1 confirmed");
+  }
 }
 
 TEST(the_wait_after_link_up_holds_across_the_millisecond_wrap) {

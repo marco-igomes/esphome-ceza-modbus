@@ -1254,6 +1254,7 @@ class Stove {
   // is over.
   std::optional<uint32_t> motor_run_start_went_out_ms_;
   // Bus::link_up_count() once the start_after_link_up_ms of that link-up was over: 0 before the first link-up.
+  // link_up_for_ms alone would hold starts again from 24.8 days of link on.
   uint32_t link_ups_waited_ = 0;
   // True from pellet loading, or a pellet loading start of the board that is unfinished, until a read shows the
   // logic state left the motor run.

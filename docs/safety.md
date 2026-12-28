@@ -103,8 +103,8 @@ A start-type command is one that can start the stove or a motor run. These are t
   is not one of its five values: off, igniting, on, extinguishing, failure. The log line names the value, such as
   `(not a known state: D009=0)`. A motor run needs the stove off, so it ends "not sent: the stove is not off" then.
 
-  After the stove's power comes back, the stove resets. On firmware `480611_06`, `D009` reads 0 for about 20 s,
-  from about 12 s after the power came back. Before that, `D009` still reads the state it had. The reset ended about
+  After the stove's power comes back, the stove resets. On firmware `480611_06`, `D009` reads 0 for about 21 s,
+  from 11 to 12 s after the power came back. Before that, `D009` still reads the state it had. The reset ended about
   33 s after the power came back. A board powered by the stove starts after the power comes back, so its 35 s wait
   after link-up, above, lasts past the reset. A board with its own power keeps the link when the stove answers
   again less than 10 s after its last answer. Then the wait does not start again, and a start asked before `D009`
@@ -146,7 +146,8 @@ app or a script. A client should ask before these commands:
 ## Clear alarm
 
 - It is the only way to send `D012`. Any other command for `D012` ends "not sent: the code cannot be written".
-- It sends `D012` = 0 and nothing after it. With no alarm it sends nothing and ends "confirmed: already set".
+- It sends `D012` = 0 and nothing after it. With no alarm it sends nothing and ends "confirmed: already set", once
+  the checks that come first pass: see their order in [The start checks](#the-start-checks).
 - On firmware `480611_06`, the stove keeps `F000` = 1 during an alarm and relights by itself after the clear. On a
   stove that does not, start it with "Stove" after the clear.
 - The start checks hold the clear, because a stove that keeps `F000` = 1 relights by itself after it. The clear
@@ -155,8 +156,8 @@ app or a script. A client should ask before these commands:
   - a start of either run waits;
   - a start of either run went out less than 10 s before.
 
-  It also sends nothing while the alarm, the stove state or the logic state is not read, or while the stove state
-  is none of its five values.
+  It also sends nothing for 35 s after the link came up, while the alarm, the stove state or the logic state is not
+  read, or while the stove state is none of its five values.
 - A clear the stove has not confirmed when the link goes down ends "not confirmed by the stove".
 
 ## Pellet loading and burner cleaning
