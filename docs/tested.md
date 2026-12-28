@@ -47,6 +47,7 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Read only, stove off (test 3) | nothing written at boot; "F000=1 not sent: the board is set to read only" |
 | Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
 | Board power cut, stove off, about 3 min (test 5) | back on: "Stove connected" on, the clock written, no command |
+| "Restart" in place of the power cut, stove burning, no alarm, on the `ceza_modbus` component v0.2.0: "Clear alarm" 15 s after the stove started answering, then 7 min later (test 5) | "D012=0 not sent: the stove just started answering", then "D012=0 confirmed: already set"; with `send_board_info: true` only the board info written |
 | No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | nothing written |
 | Pellet recipe one step and back, `E617`+`E618` (test 8) | one write each way, both "confirmed" |
 | Pellet loading and burner cleaning on, then off, stove off (test 13) | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |

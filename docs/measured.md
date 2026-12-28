@@ -32,9 +32,9 @@ factory values it holds.
 
 ## Not tested
 
-- **The `ceza_modbus` component on a stove.** The rows of [What is tested](tested.md#on-a-real-stove) ran on a
-  build with the same C++ checks, and YAML packages to list the entities. The component's entities, its thermostat
-  updates and its hub loops have run on a computer and in builds only.
+- **Most of the `ceza_modbus` component on a stove.** Of the rows of [What is tested](tested.md#on-a-real-stove),
+  only the one that names the component ran on it. The others ran on a build with the same C++ checks, and YAML
+  packages to list the entities.
 - The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17), on an older build of this code that did not refuse `F001` = 0 like a stove start.
 - A whole burn, from the start to the end of the shutdown.
 - The M5Stack Atom Lite on its own Grove port (the pins of `examples/m5stack-atom-lite.yaml`).
