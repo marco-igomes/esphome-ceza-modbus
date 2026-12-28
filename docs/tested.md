@@ -37,7 +37,8 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | "confirmed" |
 | Eco stop off (`F004` = 0) after that eco stop, "Stove" on throughout | "confirmed"; no start command from the board |
 | Stop (`F000` = 0) at logic state 12, igniting | "confirmed" |
-| Stop (`F000` = 0) from the thermostat's off, alarm 2, state failure | "confirmed"; the thermostat and "Stove" off; the alarm and the failure state stayed |
+| Stop (`F000` = 0) from the thermostat's off, alarm 2, state failure, on the `ceza_modbus` component v0.1.0 | "confirmed"; the thermostat and "Stove" off; the alarm and the failure state stayed |
+| A whole burn, on the `ceza_modbus` component v0.1.0: the thermostat's heat with the stove off, then fan mode 1, then its off 8 h 42 min later | "F000=1 confirmed", then "E601=1 confirmed"; "Stove state" igniting 2 s after the heat, on 9 min later; "F000=0 confirmed"; extinguishing 2 s after the off, off 18 min later |
 | Room thermostat off (`F003` = 0), stove off | "confirmed" |
 | Pellet loading on, then off (`D100` = 1, `D100` = 0), stove off | "confirmed" both ways |
 | Board restart, stove burning | no command at boot |
@@ -49,13 +50,21 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Board power cut, stove off, about 3 min (test 5) | back on: "Stove connected" on, the clock written, no command |
 | "Restart" in place of the power cut, stove burning, no alarm, on the `ceza_modbus` component v0.2.0: "Clear alarm" 15 s after the stove started answering, then 7 min later (test 5) | "D012=0 not sent: the stove just started answering", then "D012=0 confirmed: already set"; with `send_board_info: true` only the board info written |
 | No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | nothing written |
+| No client on the native API: the integration entry disabled in Home Assistant for 3 min 13 s, stove off, on the `ceza_modbus` component v0.2.0 (test 6) | the board logged "waiting for client connection" until Home Assistant came back; nothing written |
 | Pellet recipe one step and back, `E617`+`E618` (test 8) | one write each way, both "confirmed" |
+| Pellet recipe one step and back, `E617`+`E618`, stove off, on the `ceza_modbus` component v0.2.0 (test 8) | one write each way: "E617+E618=-7 confirmed", then "E617+E618=-8 confirmed" |
+| Stop (`F000` = 0) from the thermostat's off, stove burning, on the `ceza_modbus` component v0.2.0 (test 9) | "confirmed"; the thermostat's action "fan" for the 18 min "Stove state" read extinguishing, then off |
+| "Stove" off 35 s after that stop, stove extinguishing, on the `ceza_modbus` component v0.2.0 | "F000=0 confirmed: already set" |
+| "Clear alarm" with no alarm, stove off, on the `ceza_modbus` component v0.2.0 (test 12) | "D012=0 confirmed: already set"; nothing written |
 | Pellet loading and burner cleaning on, then off, stove off (test 13) | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |
 | Burner cleaning on during pellet loading | refused, nothing sent |
 | Pellet loading on, then off, with the "Burner cleaning" wait | "confirmed" both ways; "Burner cleaning" stayed off; no gap, so the wait did not come into play |
 | Unknown firmware, a build with `FIRMWARE_CODES` set to `000000_00` (test 15) | no board info or clock at boot; "E001=22 not sent: unknown controller firmware". Back on the real list: "E001=22 confirmed" |
 | Thermostat presets PL2, none, then PL5 (test 17), on an older build that did not refuse `F001` = 0 like a stove start | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=5 confirmed", "F001=0 confirmed" |
+| Thermostat presets PL2, none, then PL1, stove off, on the `ceza_modbus` component v0.2.0 (test 17) | "E600=2 confirmed", "F001=0 confirmed: already set"; "F001=1 confirmed"; "E600=1 confirmed", "F001=0 confirmed"; "Stove" and "Stove state" stayed off |
 | "Reset service time", then the hours and "Service interval" back (test 18) | "D005=0 confirmed", "Operating hours" unchanged; "D005=8560 confirmed"; "Service interval" 2100 → 2200 → 2100, "confirmed" both ways |
+| "Reset service time", then the hours and "Service interval" back, stove off, on the `ceza_modbus` component v0.2.0 (test 18) | "D005=0 confirmed", "Operating hours" unchanged; "D005=8687 confirmed"; "C101=2200 confirmed", then "C101=2100 confirmed" |
+| "Restart", stove off, on the `ceza_modbus` component v0.2.0 (test 22) | the native API back 7.2 s after the restart; "Limits from stove" on; "Stove limits" "power levels 1 to 5, room fan levels 1 to 5 and automatic, target 5 to 40 °C, combustion air offset -10 to 10, pellet recipe -10 to 10, service interval 0 to 50000 h"; with `send_board_info: true` only the board info written. The log over Wi-Fi does not have the line "stove limits read <n> ms after boot": it comes before Wi-Fi |
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | "confirmed" each way |
 | Clock write, `send_board_info: true` | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
 | Install, stove off: the clock line at boot | "clock write <date and time> confirmed", then the line of the clock registers |
@@ -65,10 +74,10 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | The other run's off during a run, stove off | burner cleaning off during pellet loading, and pellet loading off during burner cleaning: "confirmed: already set" |
 | The wait before "Burner cleaning" shows on, with the feeder bit off before the run ended | "Burner cleaning" stayed off |
 | "Operating hours" through a day in failure, "Stove" on (Home Assistant's history) | one more hour each hour |
-| "Operating hours" in failure after "Stove" off (Home Assistant's history) | unchanged until "Stove" on |
-| "Service due" in failure (Home Assistant's history) | on while "Stove" was on; off 1 s after "Stove" off; on 2 s after "Stove" on |
+| "Operating hours" in failure after "Stove" off, on the `ceza_modbus` component v0.1.0 (Home Assistant's history) | unchanged until "Stove" on |
+| "Service due" in failure, on the `ceza_modbus` component v0.1.0 (Home Assistant's history) | on while "Stove" was on; off 1 s after "Stove" off; on 2 s after "Stove" on |
 | "Clear alarm" in failure, "Stove" on (Home Assistant's history) | "Stove state" off, then igniting 3 s after the press; "Stove" stayed on |
-| "Clear alarm" in failure, "Stove" off (Home Assistant's history) | "Stove state" off; igniting only after "Stove" on |
+| "Clear alarm" in failure, "Stove" off, on the `ceza_modbus` component v0.1.0 (Home Assistant's history) | "Stove state" off; igniting only after "Stove" on |
 
 ## Table rows not proven
 

@@ -33,10 +33,10 @@ factory values it holds.
 ## Not tested
 
 - **Most of the `ceza_modbus` component on a stove.** Of the rows of [What is tested](tested.md#on-a-real-stove),
-  only the one that names the component ran on it. The others ran on a build with the same C++ checks, and YAML
+  only the rows that name the component ran on it. The others ran on a build with the same C++ checks, and YAML
   packages to list the entities.
-- The thermostat's heat, off, target and fan modes. Of the thermostat, only its presets ran (test 17), on an older build of this code that did not refuse `F001` = 0 like a stove start.
-- A whole burn, from the start to the end of the shutdown.
+- The thermostat's target on the `ceza_modbus` component.
+- A whole burn on the `ceza_modbus` component v0.2.0, from the start to the end of the shutdown.
 - The M5Stack Atom Lite on its own Grove port (the pins of `examples/m5stack-atom-lite.yaml`).
 - The plain ESP32 board on a stove.
 - Any other stove, and any stove that heats water. Its codes are in the table, but they were read from a stove
@@ -55,9 +55,9 @@ factory values it holds.
 ### Not tested, in detail
 
 - "Clear alarm" sending nothing during a motor run.
-- Every start-type command refused for 35 s after the stove started answering: after the board starts, after a
-  link loss, and when the board gets a valid answer 3 s or more after it sent the request of the last one. Live
-  test 5 checks the first.
+- Every start-type command refused for 35 s after the stove started answering: after a link loss, and when the
+  board gets a valid answer 3 s or more after it sent the request of the last one. After the board starts, only
+  "Clear alarm" was refused on a stove (test 5).
 - A start-type command dropped at its turn when the stove started answering again after it was asked for, or 2.5 s
   after the request of the stove's last valid answer went out.
 - A stove start and "Clear alarm" refused while the stove state (`D009`) is none of its five values.
