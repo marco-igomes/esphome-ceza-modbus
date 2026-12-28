@@ -179,13 +179,14 @@ Bus::write_register_bits ──▶ queued
    │      └── "Stove" off before the 0x10 write goes out ──▶ "turned off before it was sent"
    ▼
 at its turn, as a start (Bus::send):
-   ├── no valid answer for 2.5 s ──▶ "stopped answering"
+   ├── the request of the last valid answer went out 2.5 s ago or more ──▶ "stopped answering"
    ├── the stove started answering again since it was asked for ──▶ "just started answering"
    └── else 0x03 read ──▶ bit already set? "already set"
           ├── its answer is the stove starting to answer again ──▶ "just started answering"
-          └── else, at the 0x10 write's turn, the bus asks again (Bus::is_write_allowed, set by Stove):
-                 ├── no  ──▶ "controller firmware unread or unknown"
-                 └── yes ──▶ 0x10 write ──▶ read-back ──▶ confirmed, or why not
+          └── else, at the 0x10 write's turn:
+                 ├── Bus::is_write_allowed (set by Stove) says no ──▶ "controller firmware unread or unknown"
+                 ├── the two start checks above ──▶ "stopped answering" or "just started answering"
+                 └── else 0x10 write ──▶ read-back ──▶ confirmed, or why not
 
 every branch ──▶ "Stove last command result" and the log
 ```
@@ -216,7 +217,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The order of a command's checks | `Stove::send`, `ceza-stove.h` |
 | Writable code, read only, link up, firmware code read and known | `Stove::is_sendable`, `Stove::is_write_allowed` (set on `Bus` as the wire's own refusal) |
 | No start for 35 s after the stove started answering | `Stove::is_answering_long_enough`, `Stove::start_after_answering_start_ms`; the time from `Bus::answering_start_ms`, the 3 s gap from `Bus::answer_gap_ms` |
-| A waiting start dropped once the stove started answering again or gave no answer for 2.5 s | `Bus::send` and the read handler in `Bus::write_register_bits`, `ceza-bus.h`; the start marked by `Stove::send_register_write`, `Bus::clear_alarm` and `Bus::run_motor` |
+| A waiting start dropped once the stove started answering again, or 2.5 s after the request of its last valid answer went out | `Bus::send` and the read handler in `Bus::write_register_bits`, `ceza-bus.h`; both times, and the 3 s gap, count from the send of the last valid answer's request (`Bus::finish_in_flight_request`); the start marked by `Stove::send_register_write`, `Stove::send_chrono_write`, `Bus::clear_alarm` and `Bus::run_motor` |
 | Alarm and stove state read recently enough for a start, and the stove state one of its five values | `Stove::is_start_state_fresh`, `Stove::is_start_state_read`, `Stove::start_state_max_age_ms`, `is_known_state` |
 | No start with an alarm | `Stove::is_free_of_alarm` |
 | No start during or just after a motor run | `Stove::is_free_of_motor_run` |

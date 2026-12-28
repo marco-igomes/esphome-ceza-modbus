@@ -112,7 +112,7 @@ enum class WriteResult {
   BLOCKED,        // not sent: is_write_allowed said no, or is not set
   DROPPED,        // not sent: drop_unsent_bit_writes ended it before its write frame went out
   JUST_ANSWERING,  // not sent: a start, and the stove started answering again after it was asked for
-  NOT_ANSWERING,  // not sent: a start, and no valid answer came for answer_gap_ms - answer_timeout_ms
+  NOT_ANSWERING,  // not sent: a start, its turn answer_gap_ms - answer_timeout_ms after the last answer's request
 };
 
 using WriteHandler = std::function<void(WriteResult)>;
@@ -156,7 +156,8 @@ class Bus {
   uint32_t input_block_max_age_ms = 2000;
   // The link is down after this long without a valid answer.
   uint32_t connection_timeout_ms = 10000;
-  // A valid answer after this long without one counts as the stove starting to answer (answering_start_ms).
+  // A valid answer this long or more after the request of the last one went out counts as the stove starting to
+  // answer (answering_start_ms).
   uint32_t answer_gap_ms = 3000;
   // A write still waiting this long after it was asked for ends EXPIRED, unsent.
   uint32_t command_max_age_ms = 2000;
@@ -212,7 +213,7 @@ class Bus {
   uint32_t link_loss_count() const { return link_loss_count_; }
 
   // Times the stove started answering since boot, and when it last did: its first valid answer after boot, after a
-  // link loss, or after answer_gap_ms without one.
+  // link loss, or answer_gap_ms or more after the request of the last one went out.
   uint32_t answering_start_count() const { return answering_start_count_; }
   uint32_t answering_start_ms() const { return answering_start_ms_; }
 
@@ -295,10 +296,11 @@ class Bus {
   // WRITES
   // Each returns true when it took the write, and calls `on_done` once: at once when the write is not taken,
   // else when it ends. `now_ms` is when the write was asked for: it ages from then.
-  // A start (`is_start`, a clear, a motor run start) can light the stove or run a motor. Its first request goes at
-  // its turn only while the last valid answer is less than answer_gap_ms - answer_timeout_ms old, else it ends
-  // NOT_ANSWERING; and only while the stove has not started answering again since it was asked for, else it ends
-  // JUST_ANSWERING. So any answer to a start comes less than answer_gap_ms after the stove's last answer.
+  // A start (`is_start`, a clear, a motor run start) can light the stove or run a motor. Its first request, and a
+  // bit write's write, go at their turn only while the request of the last valid answer went out less than
+  // answer_gap_ms - answer_timeout_ms before, else it ends NOT_ANSWERING; and only while the stove has not started
+  // answering again since it was asked for, else it ends JUST_ANSWERING. So a stove that answers each frame within
+  // answer_timeout_ms answers a start less than answer_gap_ms after its last answer before it.
 
   // Writes whole holding registers from `first_register`, then reads them back.
   bool write_registers(uint16_t first_register, const std::vector<uint16_t> &values, uint32_t now_ms,
@@ -314,7 +316,7 @@ class Bus {
   // it back; the other bits keep what the stove holds then. NOT_CONNECTED, nothing written, when the link went
   // down while the first read was out. A stop (`is_stop`) may wait while fewer than twice max_waiting_writes wait,
   // and goes before the poll due after a request with no answer (see is_input_poll_next). A start writes nothing
-  // when the answer to its read is the stove starting to answer again: JUST_ANSWERING.
+  // when the answer to its read is the stove starting to answer again: JUST_ANSWERING; its write is a start too.
   bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done,
                            bool is_stop = false, bool is_start = false) {
     if (!accepts_write(now_ms, on_done, is_stop)) {
@@ -352,7 +354,8 @@ class Bus {
         on_done(WriteResult::JUST_ANSWERING);
         return;
       }
-      queue_register_write(address, {wanted}, on_done, now_ms, true, mask, static_cast<uint16_t>(bits & mask), false);
+      queue_register_write(address, {wanted}, on_done, now_ms, true, mask, static_cast<uint16_t>(bits & mask),
+                           is_start);
     };
     urgent_.push_back(std::move(request));
     return true;
@@ -414,12 +417,13 @@ class Bus {
     return true;
   }
 
-  // Writes one chrono program, then reads all six back.
-  bool write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done) {
+  // Writes one chrono program, then reads all six back. `is_start`: the program change is a start (see WRITES).
+  bool write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done,
+                            bool is_start = false) {
     if (!accepts_write(now_ms, on_done)) {
       return false;
     }
-    Request request = command_request(now_ms, on_done);
+    Request request = command_request(now_ms, on_done, is_start);
     request.frame = build_write_chrono_request(profile_.address, program);
     request.is_write = true;
     request.on_done = [this, program, on_done](AnswerStatus status, const Frame &answer) {
@@ -536,7 +540,7 @@ class Bus {
     uint16_t bits = 0;
     // Set by drop_unsent_bit_writes while it was on the wire: it ends with on_dropped once its answer is in.
     bool is_dropped = false;
-    // The first request of a start (see WRITES), and answering_start_count() when the start was asked for.
+    // A request of a start checked at its turn (see WRITES), and answering_start_count() when it was queued.
     bool is_start = false;
     uint32_t answering_starts_before = 0;
     std::function<void(AnswerStatus, const Frame &)> on_done;
@@ -683,9 +687,9 @@ class Bus {
       return;
     }
     if (request.is_start) {
-      // Signed, as in is_connected: a time before the last answer is no wait
-      const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answer_ms_);
-      // Any answer to it then comes before answer_gap_ms, which a stove whose power was cut is taken to stay silent
+      // From the send of the last valid answer's request, as the gap; signed, as in is_connected
+      const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answered_sent_ms_);
+      // So an answer within answer_timeout_ms comes before answer_gap_ms: a stove whose power was cut is silent longer
       const bool is_answering = since_answer_ms < static_cast<int32_t>(answer_gap_ms - answer_timeout_ms);
       if (!is_answering || answering_start_count_ != request.answering_starts_before) {
         request.on_dropped(is_answering ? WriteResult::JUST_ANSWERING : WriteResult::NOT_ANSWERING);
@@ -751,14 +755,16 @@ class Bus {
       if (status == AnswerStatus::REFUSED) {
         last_exception_code_ = exception_code(answer);
       }
-      // Signed, as in is_connected: a time before the last answer is no gap
-      const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answer_ms_);
+      // From the send of the last valid answer's request, so a late loop hides no part of a gap; signed, as in
+      // is_connected
+      const int32_t since_answer_ms = static_cast<int32_t>(now_ms - last_answered_sent_ms_);
       if (!has_answer_ || since_answer_ms >= static_cast<int32_t>(answer_gap_ms)) {
         answering_start_count_ += 1;
         answering_start_ms_ = now_ms;
       }
       has_answer_ = true;
       last_answer_ms_ = now_ms;
+      last_answered_sent_ms_ = sent_ms_;
     } else {
       failed_request_count += 1;
     }
@@ -953,7 +959,7 @@ class Bus {
 
   // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting, as the next step
   // of a bit write; `bit_mask` and `bits` are that bit write's, 0 for a write of whole registers. `is_start`: the
-  // write is the first request of a start.
+  // write is of a start (see WRITES).
   void queue_register_write(uint16_t first_register, const std::vector<uint16_t> &values, WriteHandler on_done,
                             uint32_t command_ms, bool is_next, uint16_t bit_mask, uint16_t bits, bool is_start) {
     const uint16_t count = static_cast<uint16_t>(values.size());
@@ -1171,6 +1177,8 @@ class Bus {
 
   bool has_answer_ = false;
   uint32_t last_answer_ms_ = 0;
+  // When the request of the last valid answer went out: the stove answered after it, however late the loop took it.
+  uint32_t last_answered_sent_ms_ = 0;
   bool was_connected_ = false;
   uint32_t link_loss_count_ = 0;
   uint32_t answering_start_count_ = 0;

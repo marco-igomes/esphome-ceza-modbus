@@ -25,9 +25,10 @@
   cut the stove first reads the state it had, then resets. It ends with a new result, "not sent: the stove just
   started answering". Stops are not held.
 - A start-type command that waits for its turn is dropped at its turn when the stove started answering again after
-  it was asked for, with the same result. It is also dropped at its turn when no valid answer came for 2.5 s, with
-  a new result, "not sent: the stove stopped answering". Before, such a start could reach a stove that had just
-  started answering again.
+  it was asked for, with the same result. It is also dropped at its turn 2.5 s after the board sent the request of
+  the stove's last valid answer, with a new result, "not sent: the stove stopped answering". The 3 s with no valid
+  answer count from that request too. Before, such a start could reach a stove that had just started answering
+  again.
 - A stop may wait while fewer than 16 commands wait. Any other command is still refused once 8 wait, so 8 waiting
   commands no longer refuse a stop.
 - **Change your device file:** delete `highest_power_level`, `room_fan_automatic_level`, `target_temperature_min`,

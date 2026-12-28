@@ -808,15 +808,22 @@ TEST(the_stove_starts_answering_at_the_first_answer_after_boot_and_after_a_link_
 }
 
 TEST(the_stove_starts_answering_again_after_answer_gap_ms_without_a_valid_answer) {
-  SimulatedBench bench;
-  load_stove_off(bench);
-  bench.run_until_ready();
-  CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
-  const uint32_t last_answer_ms = bench.answer_again_after(bench.bus.answer_gap_ms);
-  CHECK(bench.now_ms - last_answer_ms < bench.bus.connection_timeout_ms);
-  CHECK_EQUAL(bench.bus.link_loss_count(), 0u);
-  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
-  CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+  SimulatedBench probe;
+  load_stove_off(probe);
+  probe.run_until_ready();
+  // From 0, and from a start that puts the silence across the millisecond wrap
+  for (const uint32_t start_ms : {0u, UINT32_MAX - 1000 - probe.now_ms}) {
+    SimulatedBench bench(start_ms);
+    load_stove_off(bench);
+    bench.run_until_ready();
+    CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
+    const uint32_t last_answer_ms = bench.answer_again_after(bench.bus.answer_gap_ms);
+    CHECK_EQUAL(bench.now_ms < last_answer_ms, start_ms != 0);
+    CHECK(bench.now_ms - last_answer_ms < bench.bus.connection_timeout_ms);
+    CHECK_EQUAL(bench.bus.link_loss_count(), 0u);
+    CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+    CHECK_EQUAL(bench.bus.answering_start_ms(), bench.now_ms);
+  }
 }
 
 // Whether the stove starts answering again when it answers after a silence of `silent_ms`, with answer_gap_ms
@@ -2162,13 +2169,13 @@ static void free_the_line(SimulatedBench &bench) {
   bench.run(1000);
 }
 
-// How `write` ends when its first request's turn comes `turn_after_ms` after the master's last valid answer, and in
-// `is_sent` whether that request went out.
+// How `write` ends when its first request's turn comes `turn_after_ms` after the request of the master's last valid
+// answer went out, and in `is_sent` whether that request went out. `start_ms`: the bench clock's first reading.
 static std::vector<WriteResult> end_of_a_write_whose_turn_comes(const BusWrite &write, uint32_t turn_after_ms,
-                                                                bool &is_sent) {
-  SimulatedBench bench;
+                                                                bool &is_sent, uint32_t start_ms = 0) {
+  SimulatedBench bench(start_ms);
   free_the_line(bench);
-  const uint32_t turn_ms = bench.last_answer_ms + turn_after_ms;
+  const uint32_t turn_ms = bench.last_answered_sent_ms + turn_after_ms;
   // Asked for at once, so it is not too old at its turn
   CHECK(turn_ms - bench.now_ms <= bench.bus.command_max_age_ms);
   Results results;
@@ -2194,6 +2201,75 @@ TEST(a_start_goes_only_while_the_last_answer_is_less_than_answer_gap_ms_minus_an
   }
 }
 
+TEST(a_start_goes_only_while_the_last_answer_is_less_than_2500_ms_old_also_across_the_millisecond_wrap) {
+  const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
+  // The bench runs the same way from any start: the request of the last answer goes out 1500 ms before the wrap
+  SimulatedBench probe;
+  free_the_line(probe);
+  const uint32_t start_ms = UINT32_MAX - 1500 - probe.last_answered_sent_ms;
+  for (const BusWrite &write : BUS_WRITES) {
+    bool is_sent = false;
+    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms - 1, is_sent, start_ms) ==
+          std::vector<WriteResult>{write.sent_result});
+    CHECK(is_sent);
+    const WriteResult result_at_the_limit = write.is_start ? WriteResult::NOT_ANSWERING : write.sent_result;
+    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms, is_sent, start_ms) ==
+          std::vector<WriteResult>{result_at_the_limit});
+    CHECK_EQUAL(is_sent, !write.is_start);
+  }
+}
+
+// A ready bench whose input poll, the last request of its round, is answered and taken by a bus loop held
+// `held_ms`. No poll round follows. Returns when that poll went out.
+static uint32_t take_the_input_poll_answer_late(SimulatedBench &bench, uint32_t held_ms) {
+  load_stove_off(bench);
+  bench.run_until_ready();
+  run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+  const uint32_t poll_sent_ms = bench.now_ms;
+  bench.bus.poll_interval_ms = 60000;
+  bench.bus.input_block_max_age_ms = 60000;
+  bench.step(held_ms);
+  CHECK_EQUAL(bench.last_answered_sent_ms, poll_sent_ms);
+  CHECK_EQUAL(bench.last_answer_ms, poll_sent_ms + held_ms);
+  return poll_sent_ms;
+}
+
+TEST(a_late_bus_loop_that_takes_the_last_answer_lets_no_start_go_later) {
+  const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
+  for (const BusWrite &write : BUS_WRITES) {
+    for (const uint32_t turn_after_ms : {limit_ms - 1, limit_ms}) {
+      SimulatedBench bench;
+      const uint32_t poll_sent_ms = take_the_input_poll_answer_late(bench, 1000);
+      const size_t sent_before = bench.sent.size();
+      Results results;
+      CHECK(write.ask(bench, results.handler()));
+      // One late loop gives the write its turn: less than the limit after the loop took the answer
+      bench.step(poll_sent_ms + turn_after_ms - bench.now_ms);
+      bench.run(1000);
+      const bool is_held = write.is_start && turn_after_ms == limit_ms;
+      CHECK(results.ended == std::vector<WriteResult>{is_held ? WriteResult::NOT_ANSWERING : write.sent_result});
+      CHECK_EQUAL(bench.has_sent(write.first_request_prefix_hex, sent_before), !is_held);
+    }
+  }
+}
+
+TEST(a_late_bus_loop_that_takes_the_last_answer_hides_no_part_of_the_gap) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+  const uint32_t poll_sent_ms = bench.now_ms;
+  // The stove goes silent once it answered that poll, and the loop that takes the answer runs late
+  bench.wire.is_silent = true;
+  bench.step(1000);
+  CHECK_EQUAL(bench.last_answered_sent_ms, poll_sent_ms);
+  const uint32_t taken_ms = bench.last_answer_ms;
+  CHECK_EQUAL(bench.answer_again_after(bench.bus.answer_gap_ms), poll_sent_ms);
+  // Less than answer_gap_ms after the late loop took the answer, but more after its request went out
+  CHECK(bench.now_ms - taken_ms < bench.bus.answer_gap_ms);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+}
+
 TEST(a_start_asked_for_before_the_stove_started_answering_again_is_not_sent) {
   for (const BusWrite &write : BUS_WRITES) {
     SimulatedBench bench;
@@ -2214,8 +2290,8 @@ TEST(a_start_asked_for_before_the_stove_started_answering_again_is_not_sent) {
 }
 
 // How a bit write of 1 to bit 0 of 0x0007 ends when the answer to its read is the stove starting to answer again: the
-// read goes less than answer_gap_ms - answer_timeout_ms after the last answer, and a bus loop held until answer_gap_ms
-// after that answer takes its answer.
+// read goes less than answer_gap_ms - answer_timeout_ms after the request of the last answer, and a bus loop held
+// until answer_gap_ms after that request takes the read's answer.
 static std::vector<WriteResult> end_of_a_bit_write_whose_read_answer_starts_the_answering(bool is_start,
                                                                                           bool is_bit_set) {
   SimulatedBench bench;
@@ -2223,7 +2299,7 @@ static std::vector<WriteResult> end_of_a_bit_write_whose_read_answer_starts_the_
   if (is_bit_set) {
     bench.wire.holding[0x0007] |= 1;
   }
-  const uint32_t answer_ms = bench.last_answer_ms;
+  const uint32_t answer_ms = bench.last_answered_sent_ms;
   const uint32_t read_ms = answer_ms + bench.bus.answer_gap_ms - bench.bus.answer_timeout_ms - 1;
   // Asked for just before its turn, so its write is not too old after the held loop
   bench.run(read_ms - 100 - bench.now_ms);
@@ -2247,6 +2323,45 @@ TEST(a_bit_write_start_whose_read_answer_starts_the_answering_again_writes_nothi
         std::vector<WriteResult>{WriteResult::CONFIRMED});
   CHECK(end_of_a_bit_write_whose_read_answer_starts_the_answering(true, true) ==
         std::vector<WriteResult>{WriteResult::ALREADY_SET});
+}
+
+// How a bit write of 1 to bit 0 of 0x0007 ends, and in `is_written` whether its write went out, when the bus loop
+// that takes its read's answer runs `held_ms` late (0: on time). No write is too old to go.
+static std::vector<WriteResult> end_of_a_bit_write_whose_read_answer_is_taken_late(bool is_start, uint32_t held_ms,
+                                                                                   bool &is_written) {
+  SimulatedBench bench;
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.bus.command_max_age_ms = 60000;
+  run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+  bench.bus.poll_interval_ms = 60000;
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  CHECK(bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler(), false, is_start));
+  run_until_sent(bench, BIT_REGISTER_READ_HEX);
+  const uint32_t read_ms = bench.now_ms;
+  bench.step(held_ms);
+  // That answer starts no answering: it is taken less than answer_gap_ms after the input poll went out
+  CHECK_EQUAL(bench.bus.answering_start_count(), 1u);
+  CHECK_EQUAL(bench.last_answered_sent_ms, read_ms);
+  bench.run(1000);
+  is_written = bench.has_sent(BIT_REGISTER_WRITE_HEX, sent_before);
+  return results.ended;
+}
+
+TEST(the_write_of_a_bit_write_start_goes_only_while_its_read_went_out_less_than_2500_ms_before) {
+  const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
+  bool is_written = false;
+  // Its turn comes the bus loop after the one that took the read's answer
+  CHECK(end_of_a_bit_write_whose_read_answer_is_taken_late(true, limit_ms, is_written) ==
+        std::vector<WriteResult>{WriteResult::NOT_ANSWERING});
+  CHECK(!is_written);
+  CHECK(end_of_a_bit_write_whose_read_answer_is_taken_late(false, limit_ms, is_written) ==
+        std::vector<WriteResult>{WriteResult::CONFIRMED});
+  CHECK(is_written);
+  CHECK(end_of_a_bit_write_whose_read_answer_is_taken_late(true, 0, is_written) ==
+        std::vector<WriteResult>{WriteResult::CONFIRMED});
+  CHECK(is_written);
 }
 
 // READ ONLY

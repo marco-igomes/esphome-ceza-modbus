@@ -4700,12 +4700,11 @@ TEST(every_start_type_command_is_refused_again_when_the_stove_answers_after_answ
   }
 }
 
-// Runs a loaded bench past the wait after the stove started answering, then asks for `start_command` 1.4 s after a
-// read of the stove's state, with no poll round to come: the start waits for the next bus loop. Returns when that
-// read's answer came.
-static uint32_t ask_for_a_start_with_the_line_free(SimulatedBench &bench, const StartCommand &start_command) {
+// Runs a loaded bench past the wait after the stove started answering, until 1.4 s after a read of the stove's
+// state, with no poll round to come: a command asked for then waits for the next bus loop. Returns when that read's
+// answer came.
+static uint32_t run_to_a_free_line(SimulatedBench &bench) {
   use_the_wait_after_answering_start(bench);
-  CHECK(load_for_start(bench, start_command));
   bench.run_until_ready();
   bench.run(bench.stove.start_after_answering_start_ms);
   run_until_an_input_read_is_out(bench);
@@ -4714,6 +4713,21 @@ static uint32_t ask_for_a_start_with_the_line_free(SimulatedBench &bench, const 
   bench.step();
   const uint32_t answer_ms = bench.last_answer_ms;
   bench.run(1400);
+  return answer_ms;
+}
+
+// Sets what the stand-in stove holds after it was loaded.
+using StoveSetter = std::function<void(SimulatedBench &)>;
+
+// Loads the bench for `start_command`, then `set_stove` when given, and asks for it as run_to_a_free_line leaves
+// it. Returns when the read before it was answered.
+static uint32_t ask_for_a_start_with_the_line_free(SimulatedBench &bench, const StartCommand &start_command,
+                                                   const StoveSetter &set_stove = nullptr) {
+  CHECK(load_for_start(bench, start_command));
+  if (set_stove) {
+    set_stove(bench);
+  }
+  const uint32_t answer_ms = run_to_a_free_line(bench);
   CHECK(ask_for(bench, start_command));
   return answer_ms;
 }
@@ -4721,8 +4735,9 @@ static uint32_t ask_for_a_start_with_the_line_free(SimulatedBench &bench, const 
 // Asks for `start_command` with the line free; the input block's poll goes first, answer_gap_ms after the last
 // answer, and its answer starts the answering again. Checks that nothing of the start is sent.
 static void check_not_sent_when_the_stove_starts_answering_again(SimulatedBench &bench,
-                                                                 const StartCommand &start_command) {
-  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command);
+                                                                 const StartCommand &start_command,
+                                                                 const StoveSetter &set_stove = nullptr) {
+  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command, set_stove);
   const size_t results_before = bench.results.size();
   const size_t sent_before = bench.sent.size();
   bench.step(answer_ms + bench.bus.answer_gap_ms - bench.now_ms);
@@ -4736,8 +4751,9 @@ static void check_not_sent_when_the_stove_starts_answering_again(SimulatedBench 
 
 // Asks for `start_command` with the line free; the stove stops answering, and the input block's poll that goes
 // first gets no answer. Checks that nothing of the start is sent.
-static void check_not_sent_when_the_stove_stops_answering(SimulatedBench &bench, const StartCommand &start_command) {
-  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command);
+static void check_not_sent_when_the_stove_stops_answering(SimulatedBench &bench, const StartCommand &start_command,
+                                                          const StoveSetter &set_stove = nullptr) {
+  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command, set_stove);
   const size_t results_before = bench.results.size();
   const size_t sent_before = bench.sent.size();
   bench.wire.is_silent = true;
@@ -6105,6 +6121,45 @@ TEST(a_start_type_code_kept_as_a_whole_register_is_not_sent_when_the_stove_start
     check_not_sent_when_the_stove_stops_answering(silent_bench, start_command);
   }
   CHECK(codes_checked > 0);
+}
+
+TEST(a_start_type_code_kept_in_a_chrono_program_is_not_sent_when_the_stove_starts_or_stops_answering) {
+  // A table that keeps F004 as the Sunday bit of chrono program 0 (Z320), here held on
+  const CodeRow sunday_row = *find_code(code_table(), "Z320");
+  const std::vector<CodeRow> rows = rows_with_changed(codes::ECO_STOP, [&sunday_row](CodeRow &row) {
+    const char *code = row.code;
+    row = sunday_row;
+    row.code = code;
+  });
+  const CodeTable table = code_table_with(rows);
+  const StartCommand eco_stop_off = {codes::ECO_STOP, 0.0f};
+  const StoveSetter turn_sunday_on = [](SimulatedBench &bench) { bench.wire.chrono[0][6] |= 1; };
+  SimulatedBench answering_bench(0, bus_profile(), table);
+  check_not_sent_when_the_stove_starts_answering_again(answering_bench, eco_stop_off, turn_sunday_on);
+  SimulatedBench silent_bench(0, bus_profile(), table);
+  check_not_sent_when_the_stove_stops_answering(silent_bench, eco_stop_off, turn_sunday_on);
+}
+
+TEST(no_setting_is_held_when_the_stove_starts_answering_again) {
+  // A whole register, a chrono program, and the values of start-type codes that are not starts
+  for (const char *code : {codes::TARGET_TEMPERATURE, "Z320", codes::MODE, codes::ROOM_THERMOSTAT, codes::ECO_STOP}) {
+    SimulatedBench bench;
+    CHECK(load_for_start(bench, {codes::STOVE_POWER, 1.0f}));
+    // Each setting changes what the stand-in stove holds
+    bench.wire.holding[MODE_REGISTER] &= static_cast<uint16_t>(~MODE_MASK);
+    bench.wire.holding[ECO_STOP_REGISTER] &= static_cast<uint16_t>(~ECO_STOP_MASK);
+    bench.wire.holding[ROOM_THERMOSTAT_REGISTER] &= static_cast<uint16_t>(~ROOM_THERMOSTAT_MASK);
+    const bool is_register = code == std::string(codes::TARGET_TEMPERATURE);
+    const int value = is_register ? bench.wire.holding[TARGET_REGISTER] + 1 : 1;
+    const uint32_t answer_ms = run_to_a_free_line(bench);
+    const size_t results_before = bench.results.size();
+    CHECK(bench.stove.send_command(code, static_cast<float>(value), bench.now_ms, "test"));
+    // The input block's poll goes first, answer_gap_ms after the last answer: its answer starts the answering again
+    bench.step(answer_ms + bench.bus.answer_gap_ms - bench.now_ms);
+    run_until_result(bench, results_before);
+    CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+    CHECK_TEXT(bench.last_result(), std::string(code) + "=" + std::to_string(value) + " confirmed");
+  }
 }
 
 // A code no table has; it sorts after every code of the table in use.
