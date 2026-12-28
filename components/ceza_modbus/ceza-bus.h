@@ -159,7 +159,7 @@ class Bus {
   // A valid answer this long or more after the request of the last one went out counts as the stove starting to
   // answer (answering_start_ms).
   uint32_t answer_gap_ms = 3000;
-  // A write still waiting this long after it was asked for ends EXPIRED, unsent; a stop never does.
+  // A write still waiting this long after it was asked for ends EXPIRED, unsent; a stop (`is_stop`) never does.
   uint32_t command_max_age_ms = 2000;
   // The most writes that may wait, twice as many for a stop. Limits requests, read-backs and board info are not
   // counted.
@@ -295,9 +295,8 @@ class Bus {
 
   // WRITES
   // Each returns true when it took the write, and calls `on_done` once: at once when the write is not taken,
-  // else when it ends. `now_ms` is when the write was asked for: it ages from then. A stop (`is_stop`, a motor run
-  // stop) never expires: it waits for its turn as long as it takes, and may wait while fewer than twice
-  // max_waiting_writes wait.
+  // else when it ends. `now_ms` is when the write was asked for: it ages from then. A stop (`is_stop`) never
+  // expires: it waits for its turn as long as it takes, and may wait while fewer than twice max_waiting_writes wait.
   // A start (`is_start`, a clear, a motor run start) can light the stove or run a motor. Its first request, and a
   // bit write's write, go at their turn only while the request of the last valid answer went out less than
   // answer_gap_ms - answer_timeout_ms before, else it ends NOT_ANSWERING; and only while the stove has not started
@@ -403,7 +402,8 @@ class Bus {
   }
 
   // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED on any
-  // valid 0x43 answer. A run start is a start, a run stop a stop (see WRITES).
+  // valid 0x43 answer. A run start is a start (see WRITES); a stop may wait while fewer than twice
+  // max_waiting_writes wait, and expires as any other write.
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done, !is_on)) {
       return false;
@@ -411,7 +411,6 @@ class Bus {
     Request request = command_request(now_ms, on_done, is_on);
     request.frame = build_motor_request(profile_.address, group, is_on);
     request.is_write = true;
-    request.is_stop = !is_on;
     request.on_done = [this, on_done](AnswerStatus status, const Frame &answer) {
       const bool is_answered = status == AnswerStatus::ANSWERED && is_command_answer(answer, profile_.address);
       on_done(is_answered ? WriteResult::CONFIRMED : to_write_result(status));
@@ -420,17 +419,15 @@ class Bus {
     return true;
   }
 
-  // Writes one chrono program, then reads all six back. `is_stop`, `is_start`: the program change is a stop, a
-  // start (see WRITES).
+  // Writes one chrono program, then reads all six back. `is_start`: the program change is a start (see WRITES).
   bool write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done,
-                            bool is_stop = false, bool is_start = false) {
-    if (!accepts_write(now_ms, on_done, is_stop)) {
+                            bool is_start = false) {
+    if (!accepts_write(now_ms, on_done)) {
       return false;
     }
     Request request = command_request(now_ms, on_done, is_start);
     request.frame = build_write_chrono_request(profile_.address, program);
     request.is_write = true;
-    request.is_stop = is_stop;
     request.on_done = [this, program, on_done](AnswerStatus status, const Frame &answer) {
       if (status != AnswerStatus::ANSWERED) {
         on_done(to_write_result(status));
@@ -545,7 +542,7 @@ class Bus {
     uint16_t bits = 0;
     // Set by drop_unsent_bit_writes while it was on the wire: it ends with on_dropped once its answer is in.
     bool is_dropped = false;
-    // A request of a stop, which never expires (see WRITES).
+    // A request of a stop (`is_stop`), which never expires (see WRITES).
     bool is_stop = false;
     // A request of a start checked at its turn (see WRITES), and answering_start_count() when it was queued.
     bool is_start = false;

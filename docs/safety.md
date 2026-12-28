@@ -224,10 +224,14 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
   - the board is set to read only;
   - the link is down;
   - 16 commands already wait. Any other command is refused once 8 wait, so 8 waiting commands never refuse a stop;
+  - pellet loading off or burner cleaning off waited more than 2 s for its turn. Its checks ran when it was asked
+    for, so sent later it could reach a stove that is no longer off;
   - the firmware rule refuses it.
 
-  A stop waits for its turn as long as it takes: it never ends "not sent in time". Any other command ends that way
-  when it waited more than 2 s.
+  "Stove" off, and the thermostat's off, wait for their turn as long as it takes: they never end "not sent in
+  time". On a table that keeps `F000` in a chrono program instead of a register, `F000` = 0 goes out as any chrono
+  change: refused once 8 commands wait, and dropped after 2 s, because it writes the whole program as read when it
+  was asked for.
 - "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends
   "not sent: turned off before it was sent". It does so also when the board refuses the stop because 16 commands
   already wait; the stop then ends "not sent: too many commands waiting". A stop that goes out ends as any stop:
@@ -255,7 +259,7 @@ The right column shows what a client such as Home Assistant shows.
 | --- | --- | --- |
 | The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. Every start-type command is refused for 35 s after the stove answers again, see [The start checks](#the-start-checks). A silence that ends before the 10 s keeps the link. When the board gets a valid answer 3 s or more after it sent the request of the last one, that 35 s wait starts too, whether the stove was silent or a board loop was held. A start-type command waiting for its turn is dropped at its turn: when the request of the stove's last valid answer went out 2.5 s ago or more, or when that 35 s wait started again after it was asked for. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
-| A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests), a page for maintainers. | The command's result |
+| A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off while the table keeps `F000` as one bit, as the Ceza table does. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests), a page for maintainers. | The command's result |
 | 8 commands waiting | The next command is refused, unless it is a stop. A stop is refused only once 16 wait. | "not sent: too many commands waiting" |
 | A stove state the table does not know | The state reads "unknown". A stove start and the clear are refused, see [The start checks](#the-start-checks). The on time and the thermostat's action are not updated. "Current on time" is unknown while a run is recorded, until a state the table knows is read again. See [Current on time](entities.md#values-that-can-be-unknown-or-odd). | "Stove state" unknown |
 | Wi-Fi or every client lost | Polling goes on. No command is sent. With Wi-Fi up and `send_board_info: true`, the board info still goes every 15 minutes, with the clock while the board has a valid time. After 15 min with no client on the native API, ESPHome's default `reboot_timeout` restarts the board. It starts passive. | The device unavailable |

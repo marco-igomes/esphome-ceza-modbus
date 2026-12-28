@@ -61,7 +61,7 @@ factory values it holds.
 - A start-type command dropped at its turn when the stove started answering again after it was asked for, or 2.5 s
   after the request of the stove's last valid answer went out.
 - A stove start and "Clear alarm" refused while the stove state (`D009`) is none of its five values.
-- A stop taken while 8 other commands wait, and sent however long it waited for its turn.
+- A stop taken while 8 other commands wait, and "Stove" off sent however long it waited for its turn.
 - Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
   [Safety](safety.md#the-start-checks).

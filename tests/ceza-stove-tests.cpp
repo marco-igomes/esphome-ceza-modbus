@@ -6480,25 +6480,17 @@ TEST(a_stove_start_goes_out_only_as_one_bit_written_as_a_register_and_a_stop_sti
   check_no_command_goes_out(chrono_bench, chrono_sent_before);
 }
 
-TEST(a_stove_stop_goes_out_after_a_held_bus_loop_and_past_the_most_waiting_writes_wherever_f000_is_kept) {
-  // Where a table keeps F000, and how the stand-in stove holds it on there
+TEST(a_stove_stop_goes_out_after_a_held_bus_loop_and_past_the_most_waiting_writes_with_f000_in_a_register) {
+  // F000 as one bit or as a whole register, and how the stand-in stove holds it on there
   struct PowerRow {
     std::vector<CodeRow> rows;
     StoveSetter turn_on;
   };
-  const CodeRow sunday_row = *find_code(code_table(), "Z320");
   const PowerRow power_rows[] = {
       {rows_with_changed(codes::STOVE_POWER, [](CodeRow &) {}),
        [](SimulatedBench &bench) { bench.wire.holding[POWER_REGISTER] |= POWER_MASK; }},
       {rows_with_a_whole_register(codes::STOVE_POWER),
        [](SimulatedBench &bench) { bench.wire.holding[POWER_REGISTER] = 1; }},
-      {rows_with_changed(codes::STOVE_POWER,
-                         [&sunday_row](CodeRow &row) {
-                           const char *code = row.code;
-                           row = sunday_row;
-                           row.code = code;
-                         }),
-       [](SimulatedBench &bench) { bench.wire.chrono[0][6] |= 1; }},
   };
   for (const PowerRow &power_row : power_rows) {
     const CodeTable table = code_table_with(power_row.rows);

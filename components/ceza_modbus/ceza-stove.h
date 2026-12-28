@@ -1200,7 +1200,7 @@ class Stove {
     }
     const bool is_taken = bus_.write_chrono_program(
         program, command.at_ms, [this, command](WriteResult result) { finish(command, to_command_result(result)); },
-        is_stove_stop(command), is_start_command(command.code, command.value));
+        is_start_command(command.code, command.value));
     return mark_taken_if(is_taken, command);
   }
 

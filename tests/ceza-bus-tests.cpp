@@ -1454,7 +1454,7 @@ TEST(a_write_asked_for_again_from_the_handler_of_an_expired_one_is_sent) {
 }
 
 // One kind of stop: how the bus is asked for it at `asked_ms`, and the start of its first request. With `is_stop`
-// false it asks for the same write as any other write, and for a run its start.
+// false it asks for the same write as any other write.
 struct BusStop {
   bool (*ask)(SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop);
   const char *first_request_prefix_hex;
@@ -1469,18 +1469,6 @@ static const BusStop BUS_STOPS[] = {
        return bench.bus.write_registers(0x0008, {2}, asked_ms, on_done, is_stop);
      },
      "01100008"},
-    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
-       ChronoPrograms programs;
-       CHECK(bench.bus.read_chrono_programs(programs));
-       ChronoProgram program = programs[5];
-       program.stop_quarter_hours = 0x1F;
-       return bench.bus.write_chrono_program(program, asked_ms, on_done, is_stop);
-     },
-     "0143130505"},
-    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
-       return bench.bus.run_motor(command_groups::PELLET_FEEDER, !is_stop, asked_ms, on_done);
-     },
-     "0143050000000000"},
 };
 
 // A ready bench whose stand-in stove keeps bit 0 of 0x0007 on, with no poll round and no input poll: its line is
@@ -1537,6 +1525,37 @@ TEST(the_write_of_a_stop_whose_read_went_out_at_the_default_age_is_sent_and_that
     CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(),
                 writes_before + (is_stop ? 1u : 0u));
     CHECK_EQUAL(bench.wire.holding[0x0007], is_stop ? 0x0008 : 0x0009);
+  }
+}
+
+// Writes that carry what held when they were asked for: a motor run stop, checked then, and a chrono program write,
+// the whole program as read then.
+TEST(a_run_stop_or_a_chrono_write_that_waited_longer_than_the_default_age_ends_unsent) {
+  using AskAt = bool (*)(SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done);
+  const AskAt asks[] = {
+      [](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done) {
+        return bench.bus.run_motor(command_groups::PELLET_FEEDER, false, asked_ms, on_done);
+      },
+      [](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done) {
+        ChronoPrograms programs;
+        CHECK(bench.bus.read_chrono_programs(programs));
+        ChronoProgram program = programs[5];
+        program.stop_quarter_hours = 0x1F;
+        return bench.bus.write_chrono_program(program, asked_ms, on_done);
+      },
+  };
+  for (const AskAt ask : asks) {
+    SimulatedBench bench;
+    free_the_line_with_the_power_bit_on(bench);
+    CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
+    Results results;
+    const size_t sent_before = bench.sent.size();
+    // 2001 ms at the next bus loop
+    const uint32_t asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms - 1;
+    CHECK(ask(bench, asked_ms, results.handler()));
+    bench.step();
+    CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
+    CHECK_EQUAL(bench.sent.size(), sent_before);
   }
 }
 

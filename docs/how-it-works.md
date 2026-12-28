@@ -199,7 +199,7 @@ every branch ──▶ "Stove last command result" and the log
 - After a request with no valid answer, the next request is the poll of the input block (0x04). No other
   request has that function and size. So an answer that comes late lands in that poll and fails it. It cannot
   pass for a command's answer. Commands wait for that poll. "Stove" off and the thermostat's off (`F000` = 0) go
-  first instead.
+  first instead, while the table keeps `F000` as one bit, as the Ceza table does.
 - When the input block was last polled more than `Bus::input_block_max_age_ms` ago, one poll of it goes before
   the next command. This holds for "Stove" off too.
 - At link-up the board asks for the limits of every block of settings (0x41). Each poll round then asks again for
@@ -229,7 +229,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
 | A start-type write goes out only as its own code | `is_written_with_the_function_of_its_code` and `writes_bits_of_another_start_code`, in `Stove::is_sendable`; `F000` = 1 only as one bit: `Stove::send`; `F000` = 0 as one bit goes out whatever else the table keeps in that bit: `Stove::is_sendable`, `ceza-stove.h` |
-| The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; twice as many for a stop: `Bus::accepts_write`; a stop never expires: `Bus::drop_expired_writes`, `ceza-bus.h`; the stop marked by `Stove::send_register_write`, `Stove::send_chrono_write` and `Bus::run_motor` |
+| The wait for a command's turn, how many wait, the wire's own refusals | `Bus` members `command_max_age_ms`, `max_waiting_writes`; twice as many for a stop: `Bus::accepts_write`; "Stove" off written as a register never expires: `Bus::drop_expired_writes`, `ceza-bus.h`, marked by `Stove::send_register_write` |
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |

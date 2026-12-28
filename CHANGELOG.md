@@ -30,9 +30,10 @@
   answer count from that request too. Before, such a start could reach a stove that had just started answering
   again.
 - A stop may wait while fewer than 16 commands wait. Any other command is still refused once 8 wait, so 8 waiting
-  commands no longer refuse a stop. A stop also never ends "not sent in time": it waits for its turn as long as it
-  takes. Before, a stop that waited more than 2 s for its turn was dropped. Both hold for "Stove" off wherever the
-  table keeps `F000`.
+  commands no longer refuse a stop. "Stove" off, and the thermostat's off, also never end "not sent in time": they
+  wait for their turn as long as it takes. Before, they were dropped after 2 s. Pellet loading off and burner
+  cleaning off still are, because their checks run when they are asked for. Both rules hold also for "Stove" off on
+  a table that keeps `F000` as a whole register.
 - **Change your device file:** delete `highest_power_level`, `room_fan_automatic_level`, `target_temperature_min`,
   `target_temperature_max`, `steps_min`, `steps_max` and `service_interval_max_hours` from `ceza_modbus:`. ESPHome
   now refuses them.
