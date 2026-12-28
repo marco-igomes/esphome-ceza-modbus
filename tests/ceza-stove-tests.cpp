@@ -4700,6 +4700,69 @@ TEST(every_start_type_command_is_refused_again_when_the_stove_answers_after_answ
   }
 }
 
+// Runs a loaded bench past the wait after the stove started answering, then asks for `start_command` 1.4 s after a
+// read of the stove's state, with no poll round to come: the start waits for the next bus loop. Returns when that
+// read's answer came.
+static uint32_t ask_for_a_start_with_the_line_free(SimulatedBench &bench, const StartCommand &start_command) {
+  use_the_wait_after_answering_start(bench);
+  CHECK(load_for_start(bench, start_command));
+  bench.run_until_ready();
+  bench.run(bench.stove.start_after_answering_start_ms);
+  run_until_an_input_read_is_out(bench);
+  // The input block's poll is the last of its round
+  bench.bus.poll_interval_ms = 60000;
+  bench.step();
+  const uint32_t answer_ms = bench.last_answer_ms;
+  bench.run(1400);
+  CHECK(ask_for(bench, start_command));
+  return answer_ms;
+}
+
+// Asks for `start_command` with the line free; the input block's poll goes first, answer_gap_ms after the last
+// answer, and its answer starts the answering again. Checks that nothing of the start is sent.
+static void check_not_sent_when_the_stove_starts_answering_again(SimulatedBench &bench,
+                                                                 const StartCommand &start_command) {
+  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command);
+  const size_t results_before = bench.results.size();
+  const size_t sent_before = bench.sent.size();
+  bench.step(answer_ms + bench.bus.answer_gap_ms - bench.now_ms);
+  run_until_result(bench, results_before);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+  CHECK_TEXT(bench.last_result(), result_of(start_command, "not sent: the stove just started answering"));
+  bench.run(1000);
+  CHECK_EQUAL(bench.sent.size(), sent_before + 1);
+  CHECK(bench.has_sent(INPUT_POLL_PREFIX_HEX, sent_before));
+}
+
+// Asks for `start_command` with the line free; the stove stops answering, and the input block's poll that goes
+// first gets no answer. Checks that nothing of the start is sent.
+static void check_not_sent_when_the_stove_stops_answering(SimulatedBench &bench, const StartCommand &start_command) {
+  const uint32_t answer_ms = ask_for_a_start_with_the_line_free(bench, start_command);
+  const size_t results_before = bench.results.size();
+  const size_t sent_before = bench.sent.size();
+  bench.wire.is_silent = true;
+  bench.step(answer_ms + bench.bus.input_block_max_age_ms - bench.now_ms);
+  run_until_result(bench, results_before);
+  CHECK_TEXT(bench.last_result(), result_of(start_command, "not sent: the stove stopped answering"));
+  bench.run(1000);
+  CHECK_EQUAL(bench.sent.size(), sent_before + 1);
+  CHECK(bench.has_sent(INPUT_POLL_PREFIX_HEX, sent_before));
+}
+
+TEST(every_start_type_command_taken_before_the_stove_starts_answering_again_is_not_sent) {
+  for (const StartCommand &start_command : START_COMMANDS) {
+    SimulatedBench bench;
+    check_not_sent_when_the_stove_starts_answering_again(bench, start_command);
+  }
+}
+
+TEST(every_start_type_command_whose_turn_comes_long_after_the_last_answer_is_not_sent) {
+  for (const StartCommand &start_command : START_COMMANDS) {
+    SimulatedBench bench;
+    check_not_sent_when_the_stove_stops_answering(bench, start_command);
+  }
+}
+
 TEST(a_start_asked_for_at_a_time_before_the_stove_started_answering_is_refused) {
   const StartCommand stove_start = {codes::STOVE_POWER, 1.0f};
   SimulatedBench bench;
@@ -5163,6 +5226,7 @@ TEST(every_command_result_has_its_own_text) {
       CommandResult::LIMITS_UNKNOWN,   CommandResult::INVALID_VALUE,  CommandResult::NOT_WRITABLE,
       CommandResult::STATE_UNKNOWN,    CommandResult::WRITES_BLOCKED, CommandResult::MOTOR_RUN_ON,
       CommandResult::STOVE_TURNED_ON,  CommandResult::LIMITS_CHANGED, CommandResult::TURNED_OFF_BEFORE_SENT,
+      CommandResult::NOT_ANSWERING,
   };
   std::vector<std::string> texts;
   for (const CommandResult result : results) {
@@ -5188,6 +5252,8 @@ TEST(every_write_result_maps_to_a_command_result) {
   CHECK(to_command_result(WriteResult::BUSY) == CommandResult::BUSY);
   CHECK(to_command_result(WriteResult::BLOCKED) == CommandResult::WRITES_BLOCKED);
   CHECK(to_command_result(WriteResult::DROPPED) == CommandResult::TURNED_OFF_BEFORE_SENT);
+  CHECK(to_command_result(WriteResult::JUST_ANSWERING) == CommandResult::JUST_ANSWERING);
+  CHECK(to_command_result(WriteResult::NOT_ANSWERING) == CommandResult::NOT_ANSWERING);
 }
 
 TEST(a_state_reads_as_a_word_and_a_state_outside_the_profile_as_unknown) {
@@ -6016,6 +6082,27 @@ TEST(a_start_type_code_kept_as_a_whole_register_takes_only_0_or_1) {
     CHECK_TEXT(send(bench, start_command.code, 7.0f), code + "=7 not sent: not a valid value");
     CHECK_TEXT(send(bench, start_command.code, -1.0f), code + "=-1 not sent: not a valid value");
     check_no_command_goes_out(bench, sent_before);
+  }
+  CHECK(codes_checked > 0);
+}
+
+TEST(a_start_type_code_kept_as_a_whole_register_is_not_sent_when_the_stove_starts_or_stops_answering) {
+  size_t codes_checked = 0;
+  for (const StartCommand &start_command : START_COMMANDS) {
+    const CodeRow *row = find_code(code_table(), start_command.code);
+    CHECK(row != nullptr);
+    // As above; and F000 = 1 goes out only as one bit
+    if (row->write != WriteMethod::REGISTER || shares_its_register(*row) ||
+        start_command.code == std::string(codes::STOVE_POWER)) {
+      continue;
+    }
+    codes_checked += 1;
+    const std::vector<CodeRow> rows = rows_with_a_whole_register(start_command.code);
+    const CodeTable table = code_table_with(rows);
+    SimulatedBench answering_bench(0, bus_profile(), table);
+    check_not_sent_when_the_stove_starts_answering_again(answering_bench, start_command);
+    SimulatedBench silent_bench(0, bus_profile(), table);
+    check_not_sent_when_the_stove_stops_answering(silent_bench, start_command);
   }
   CHECK(codes_checked > 0);
 }

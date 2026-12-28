@@ -555,9 +555,9 @@ template<typename StandIn> struct Bench {
   }
 
   // Leaves the stove silent until `silent_ms` after the master's last valid answer, then runs until the master
-  // takes the next one. Returns the time of the last valid answer before the silence. Ends the test when the
-  // stove does not answer again.
-  uint32_t answer_again_after(uint32_t silent_ms) {
+  // sends a request, which the stove answers: returns with it on the wire. Returns the time of the last valid
+  // answer before the silence. Ends the test when no request goes out.
+  uint32_t run_until_a_request_is_out_after(uint32_t silent_ms) {
     wire.is_silent = true;
     // The answer to a request already out still comes
     run(bus.answer_timeout_ms + bus.late_answer_wait_ms);
@@ -566,6 +566,22 @@ template<typename StandIn> struct Bench {
       step();
     }
     wire.is_silent = false;
+    for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX; steps++) {
+      const size_t sent_before = sent.size();
+      step();
+      if (sent.size() > sent_before) {
+        return silence_start_ms;
+      }
+    }
+    std::fprintf(stderr, "no request went out\n");
+    std::exit(1);
+  }
+
+  // Leaves the stove silent until `silent_ms` after the master's last valid answer, then runs until the master
+  // takes the next one. Returns the time of the last valid answer before the silence. Ends the test when the
+  // stove does not answer again.
+  uint32_t answer_again_after(uint32_t silent_ms) {
+    const uint32_t silence_start_ms = run_until_a_request_is_out_after(silent_ms);
     for (int steps = 0; steps < MASTER_WAIT_STEPS_MAX && last_answer_ms == silence_start_ms; steps++) {
       step();
     }

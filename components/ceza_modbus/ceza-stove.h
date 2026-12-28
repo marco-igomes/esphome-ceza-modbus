@@ -74,7 +74,9 @@ enum class CommandResult {
   EXPIRED,           // not sent: it waited too long for its turn
   BUSY,              // not sent: too many commands wait
   RATE_LIMITED,      // not sent: the same start was sent too short a time ago
-  JUST_ANSWERING,    // not sent: a start sooner than Stove::start_after_answering_start_ms after answers started
+  JUST_ANSWERING,    // not sent: a start sooner than Stove::start_after_answering_start_ms after answers started, or
+                     // one the bus ended because answers started again after it was asked for
+  NOT_ANSWERING,     // not sent: a start the bus ended at its turn, after no valid answer for a while
   UNKNOWN_FIRMWARE,  // not sent: the controller firmware is not one the table lists
   WRITES_BLOCKED,    // not sent: Bus::is_write_allowed said no at its turn, after the bus took the command
   TURNED_OFF_BEFORE_SENT,  // not sent: a stove start dropped by a stop asked for before its write went out
@@ -120,6 +122,8 @@ inline const char *command_result_to_string(CommandResult result) {
       return "not sent: repeated too soon";
     case CommandResult::JUST_ANSWERING:
       return "not sent: the stove just started answering";
+    case CommandResult::NOT_ANSWERING:
+      return "not sent: the stove stopped answering";
     case CommandResult::UNKNOWN_FIRMWARE:
       return "not sent: unknown controller firmware";
     case CommandResult::WRITES_BLOCKED:
@@ -178,6 +182,10 @@ inline CommandResult to_command_result(WriteResult result) {
       return CommandResult::WRITES_BLOCKED;
     case WriteResult::DROPPED:
       return CommandResult::TURNED_OFF_BEFORE_SENT;
+    case WriteResult::JUST_ANSWERING:
+      return CommandResult::JUST_ANSWERING;
+    case WriteResult::NOT_ANSWERING:
+      return CommandResult::NOT_ANSWERING;
   }
   return CommandResult::NO_ANSWER;
 }
@@ -1095,13 +1103,15 @@ class Stove {
       end_on_bus(command, result);
       finish(command, to_command_result(result));
     };
+    const bool is_start = is_start_command(command.code, command.value);
     if (row.type == ValueType::BIT) {
       const uint16_t mask = static_cast<uint16_t>(1u << row.bit);
       const uint16_t bits = command.value != 0.0f ? mask : 0;
       begin_on_bus(command);
       // A stop does not wait for the poll that follows a request with no answer
-      const bool is_taken = mark_taken_if(
-          bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done, is_stove_stop(command)), command);
+      const bool is_taken = mark_taken_if(bus_.write_register_bits(row.address, mask, bits, command.at_ms, on_done,
+                                                                   is_stove_stop(command), is_start),
+                                          command);
       // A stove start whose write frame has not gone out is not sent after a stop, also a stop the bus did not take
       if (is_stove_stop(command)) {
         const uint16_t start_bits = mask;
@@ -1117,7 +1127,7 @@ class Stove {
       return report(command, CommandResult::ALREADY_SET);
     }
     begin_on_bus(command);
-    return mark_taken_if(bus_.write_registers(row.address, registers, command.at_ms, on_done), command);
+    return mark_taken_if(bus_.write_registers(row.address, registers, command.at_ms, on_done, is_start), command);
   }
 
   // Sends the clear (function 0x42) when an alarm is present and its checks pass.

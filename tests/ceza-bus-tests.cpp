@@ -2099,6 +2099,156 @@ TEST(dropping_bit_writes_leaves_one_whose_write_went_out_and_its_read_back) {
   CHECK_EQUAL(bench.wire.holding[0x0007] & 1, 1);
 }
 
+// STARTS
+
+// One kind of write: whether the bus takes it as a start, how it asks for it, the start of its first request, and
+// how it ends once sent to the stand-in stove off with no alarm.
+struct BusWrite {
+  bool is_start;
+  bool (*ask)(SimulatedBench &bench, const WriteHandler &on_done);
+  const char *first_request_prefix_hex;
+  WriteResult sent_result;
+};
+
+// Each kind of start, then a write of each other kind.
+static const BusWrite BUS_WRITES[] = {
+    {true,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, on_done, false, true);
+     },
+     "010300070001", WriteResult::CONFIRMED},
+    {true,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.write_registers(0x0008, {2}, bench.now_ms, on_done, true);
+     },
+     "01100008", WriteResult::CONFIRMED},
+    {true,
+     [](SimulatedBench &bench, const WriteHandler &on_done) { return bench.bus.clear_alarm(bench.now_ms, on_done); },
+     "01428011", WriteResult::CONFIRMED},
+    {true,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.run_motor(command_groups::PELLET_FEEDER, true, bench.now_ms, on_done);
+     },
+     "0143050100000000", WriteResult::CONFIRMED},
+    {false,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, on_done);
+     },
+     "010300070001", WriteResult::CONFIRMED},
+    {false,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.write_register_bits(0x0007, 1, 0, bench.now_ms, on_done, true);
+     },
+     "010300070001", WriteResult::ALREADY_SET},
+    {false,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.write_registers(0x0008, {2}, bench.now_ms, on_done);
+     },
+     "01100008", WriteResult::CONFIRMED},
+    {false,
+     [](SimulatedBench &bench, const WriteHandler &on_done) {
+       return bench.bus.run_motor(command_groups::PELLET_FEEDER, false, bench.now_ms, on_done);
+     },
+     "0143050000000000", WriteResult::CONFIRMED},
+};
+
+// A ready bench that starts no other poll round and sends no input poll before a write: its line is free at every
+// bus loop.
+static void free_the_line(SimulatedBench &bench) {
+  load_stove_off(bench);
+  bench.run_until_ready();
+  bench.bus.poll_interval_ms = 60000;
+  bench.bus.input_block_max_age_ms = 60000;
+  bench.run(1000);
+}
+
+// How `write` ends when its first request's turn comes `turn_after_ms` after the master's last valid answer, and in
+// `is_sent` whether that request went out.
+static std::vector<WriteResult> end_of_a_write_whose_turn_comes(const BusWrite &write, uint32_t turn_after_ms,
+                                                                bool &is_sent) {
+  SimulatedBench bench;
+  free_the_line(bench);
+  const uint32_t turn_ms = bench.last_answer_ms + turn_after_ms;
+  // Asked for at once, so it is not too old at its turn
+  CHECK(turn_ms - bench.now_ms <= bench.bus.command_max_age_ms);
+  Results results;
+  CHECK(write.ask(bench, results.handler()));
+  const size_t sent_before = bench.sent.size();
+  bench.step(turn_ms - bench.now_ms);
+  is_sent = bench.has_sent(write.first_request_prefix_hex, sent_before);
+  bench.run(1000);
+  return results.ended;
+}
+
+TEST(a_start_goes_only_while_the_last_answer_is_less_than_answer_gap_ms_minus_answer_timeout_ms_old) {
+  const Bus bus(bus_profile());
+  const uint32_t limit_ms = bus.answer_gap_ms - bus.answer_timeout_ms;
+  CHECK_EQUAL(limit_ms, 2500u);
+  for (const BusWrite &write : BUS_WRITES) {
+    bool is_sent = false;
+    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms - 1, is_sent) == std::vector<WriteResult>{write.sent_result});
+    CHECK(is_sent);
+    const WriteResult result_at_the_limit = write.is_start ? WriteResult::NOT_ANSWERING : write.sent_result;
+    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms, is_sent) == std::vector<WriteResult>{result_at_the_limit});
+    CHECK_EQUAL(is_sent, !write.is_start);
+  }
+}
+
+TEST(a_start_asked_for_before_the_stove_started_answering_again_is_not_sent) {
+  for (const BusWrite &write : BUS_WRITES) {
+    SimulatedBench bench;
+    load_stove_off(bench);
+    bench.run_until_ready();
+    bench.run_until_a_request_is_out_after(bench.bus.answer_gap_ms);
+    const size_t sent_before = bench.sent.size();
+    Results results;
+    CHECK(write.ask(bench, results.handler()));
+    // The answer to the request on the wire starts the answering again
+    bench.step();
+    CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+    bench.run(1000);
+    const WriteResult result = write.is_start ? WriteResult::JUST_ANSWERING : write.sent_result;
+    CHECK(results.ended == std::vector<WriteResult>{result});
+    CHECK_EQUAL(bench.has_sent(write.first_request_prefix_hex, sent_before), !write.is_start);
+  }
+}
+
+// How a bit write of 1 to bit 0 of 0x0007 ends when the answer to its read is the stove starting to answer again: the
+// read goes less than answer_gap_ms - answer_timeout_ms after the last answer, and a bus loop held until answer_gap_ms
+// after that answer takes its answer.
+static std::vector<WriteResult> end_of_a_bit_write_whose_read_answer_starts_the_answering(bool is_start,
+                                                                                          bool is_bit_set) {
+  SimulatedBench bench;
+  free_the_line(bench);
+  if (is_bit_set) {
+    bench.wire.holding[0x0007] |= 1;
+  }
+  const uint32_t answer_ms = bench.last_answer_ms;
+  const uint32_t read_ms = answer_ms + bench.bus.answer_gap_ms - bench.bus.answer_timeout_ms - 1;
+  // Asked for just before its turn, so its write is not too old after the held loop
+  bench.run(read_ms - 100 - bench.now_ms);
+  const size_t sent_before = bench.sent.size();
+  Results results;
+  CHECK(bench.bus.write_register_bits(0x0007, 1, 1, bench.now_ms, results.handler(), false, is_start));
+  bench.step(read_ms - bench.now_ms);
+  CHECK(bench.has_sent(BIT_REGISTER_READ_HEX, sent_before));
+  bench.step(answer_ms + bench.bus.answer_gap_ms - bench.now_ms);
+  CHECK_EQUAL(bench.bus.answering_start_count(), 2u);
+  bench.run(1000);
+  CHECK_EQUAL(bench.has_sent(BIT_REGISTER_WRITE_HEX, sent_before), !is_start && !is_bit_set);
+  return results.ended;
+}
+
+TEST(a_bit_write_start_whose_read_answer_starts_the_answering_again_writes_nothing) {
+  CHECK(end_of_a_bit_write_whose_read_answer_starts_the_answering(true, false) ==
+        std::vector<WriteResult>{WriteResult::JUST_ANSWERING});
+  // The same bit write as a setting goes on, and a start whose bit is already set writes nothing anyway
+  CHECK(end_of_a_bit_write_whose_read_answer_starts_the_answering(false, false) ==
+        std::vector<WriteResult>{WriteResult::CONFIRMED});
+  CHECK(end_of_a_bit_write_whose_read_answer_starts_the_answering(true, true) ==
+        std::vector<WriteResult>{WriteResult::ALREADY_SET});
+}
+
 // READ ONLY
 
 TEST(a_read_only_master_refuses_every_write_at_once) {

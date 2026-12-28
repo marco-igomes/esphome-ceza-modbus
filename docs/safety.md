@@ -108,10 +108,9 @@ A start-type command is one that can start the stove or a motor run. These are t
   from 11 to 12 s after the power came back. Before that, `D009` still reads the state it had. The reset ended about
   33 s after the power came back. A board powered by the stove starts after the power comes back, so its 35 s wait,
   above, lasts past the reset. A board with its own power starts that wait when the stove answers again after 3 s
-  or more with no valid answer. When the stove answers again sooner, the wait does not start, and a start asked
-  before `D009` reads 0 is sent. A start asked up to 1.5 s after the stove's last answer can also be sent when the
-  stove answers again up to 4 s after that answer: its checks passed before the board saw the gap, and it may wait
-  2 s for its turn. How soon the stove answers after its power comes back is not measured.
+  or more with no valid answer. A start still waiting for its turn then is dropped, see below. When the stove answers
+  again sooner, the wait does not start, and a start asked before `D009` reads 0 is sent. How soon the stove
+  answers after its power comes back is not measured.
 - It is refused when the board took the same start less than 30 s ago, sent or not.
   - A start refused by any check does not count.
   - A stop is never refused for this.
@@ -124,7 +123,17 @@ A start-type command is one that can start the stove or a motor run. These are t
 - The checks run in this order. For "Stove" on, the thermostat's heat, "Eco stop" off, "Room thermostat" off and `F001` = 0, the
   checks above come before the 30 s limit. For the clear and the motor runs, only the 35 s wait and the 1.5 s age
   come first. Then comes the 30 s limit, then their own checks.
-- It is dropped when it waited more than 2 s for its turn.
+- It is dropped when it waited more than 2 s for its turn. At its turn it is also dropped, with nothing of it
+  written:
+  - when the stove started answering again after it was asked for: "not sent: the stove just started answering";
+  - when no valid answer came from the stove in the last 2.5 s: "not sent: the stove stopped answering".
+
+  A start the table keeps as one bit, such as `F000` = 1, first reads its register. Nothing is written when the
+  answer to that read is the stove starting to answer again. So a start's first request goes out less than 2.5 s
+  after the stove's last valid answer, and any answer to it comes less than 3 s after that answer. Two things are
+  taken as true and are not measured: a stove whose power was cut gives no valid answer for 3 s or more, and the
+  stove answers every frame it acts on. Then a stove whose power came back never acts on a start the board took
+  before the stove answered again.
 - It is refused in these cases, unless the device file sets `allow_unknown_firmware: true`:
   - the stove's firmware code (`D002`) is not read since the link came up, or not read for 5 s;
   - `D002` is not one the table lists.
@@ -240,7 +249,7 @@ The right column shows what a client such as Home Assistant shows.
 
 | Fault | What the board does | What a client shows |
 | --- | --- | --- |
-| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. Every start-type command is refused for 35 s after the stove answers again, see [The start checks](#the-start-checks). A silence of 3 s or more that ends before the 10 s keeps the link, and starts that 35 s wait too. So does a board loop held for 3 s or more. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
+| The stove stops answering (cable, controller off) | After 10 s the board is not connected. Every command waiting for its turn ends "not sent: no link to the stove". Every command waiting for the stove to confirm it ends "not confirmed by the stove". A write already sent whose read-back had not run ends "not confirmed (read-back lost)". New commands are refused. Once the stove answers again, only reads go out. The board info and the clock go out too, when `send_board_info` is `true`. Every start-type command is refused for 35 s after the stove answers again, see [The start checks](#the-start-checks). A silence of 3 s or more that ends before the 10 s keeps the link, and starts that 35 s wait too. So does a board loop held for 3 s or more. A start-type command waiting for its turn is dropped at its turn when no valid answer came for 2.5 s, or when the stove answered again after 3 s or more since it was asked for. | "Stove connected" off. Sensors and numbers unknown. "Stove alarm" and "Service due" unknown. Switches, select and thermostat keep their last state. |
 | One block of registers stops answering | After 5 s its values read nothing. The chrono programs do the same. When it is the block of readings (one block holds the firmware code, alarm, logic state and stove state), every new command is refused with "not sent: the stove's state is not read yet". "Stove" off and the thermostat's off still go out. | Its sensors and numbers unknown. Switches, select and thermostat keep their last state. "Stove connected" stays on. |
 | A late or broken answer | The request ends with no answer. Commands wait for the next poll of the readings, except "Stove" off and the thermostat's off. A very late answer can still pass for another request's answer. See [How it works](how-it-works.md#the-order-of-requests), a page for maintainers. | The command's result |
 | 8 commands waiting | The next command is refused, unless it is a stop. A stop is refused only once 16 wait. | "not sent: too many commands waiting" |
