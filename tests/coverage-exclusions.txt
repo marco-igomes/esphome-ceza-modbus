@@ -2,9 +2,9 @@
 # One per line: <header>:<line> `<condition>` <reason>; the reason names the code that keeps the condition true.
 # The condition is the code text as it stands on that line:
 # the report fails when the line no longer holds it, when both its sides are taken, or when its true side is not.
-ceza-bus.h:395 `is_clear_alarm_answer(answer, profile_.address)` The bus gives ANSWERED to a clear only for a frame that passed every check this makes again, so it is never false here.
-ceza-bus.h:413 `is_command_answer(answer, profile_.address)` The bus gives ANSWERED to a motor run only for a frame that passed every check this makes again, so it is never false here.
-ceza-bus.h:676 `expired.on_dropped` Only a write someone asked for waits here, and accepts_write takes none with an empty handler, so it is never false here.
+ceza-bus.h:398 `is_clear_alarm_answer(answer, profile_.address)` The bus gives ANSWERED to a clear only for a frame that passed every check this makes again, so it is never false here.
+ceza-bus.h:416 `is_command_answer(answer, profile_.address)` The bus gives ANSWERED to a motor run only for a frame that passed every check this makes again, so it is never false here.
+ceza-bus.h:683 `expired.on_dropped` Only a write someone asked for waits here, and accepts_write takes none with an empty handler, so it is never false here.
 ceza-stove.h:768 `byte < CHRONO_RECORD_SIZE` read_registers and send_chrono_write refuse a row whose byte is past the record before they call this, so it is never false here.
 ceza-stove.h:776 `byte < CHRONO_RECORD_SIZE` send_chrono_write refuses a row whose byte is past the record before it calls this, so it is never false here.
 ceza-stove.h:820 `start->on_bus_count > 0` Each handler that ends a start runs once, after the same command counted it, so the count is at least 1 here.

@@ -1453,6 +1453,93 @@ TEST(a_write_asked_for_again_from_the_handler_of_an_expired_one_is_sent) {
   }
 }
 
+// One kind of stop: how the bus is asked for it at `asked_ms`, and the start of its first request. With `is_stop`
+// false it asks for the same write as any other write, and for a run its start.
+struct BusStop {
+  bool (*ask)(SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop);
+  const char *first_request_prefix_hex;
+};
+
+static const BusStop BUS_STOPS[] = {
+    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
+       return bench.bus.write_register_bits(0x0007, 1, 0, asked_ms, on_done, is_stop);
+     },
+     "010300070001"},
+    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
+       return bench.bus.write_registers(0x0008, {2}, asked_ms, on_done, is_stop);
+     },
+     "01100008"},
+    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
+       ChronoPrograms programs;
+       CHECK(bench.bus.read_chrono_programs(programs));
+       ChronoProgram program = programs[5];
+       program.stop_quarter_hours = 0x1F;
+       return bench.bus.write_chrono_program(program, asked_ms, on_done, is_stop);
+     },
+     "0143130505"},
+    {[](SimulatedBench &bench, uint32_t asked_ms, const WriteHandler &on_done, bool is_stop) {
+       return bench.bus.run_motor(command_groups::PELLET_FEEDER, !is_stop, asked_ms, on_done);
+     },
+     "0143050000000000"},
+};
+
+// A ready bench whose stand-in stove keeps bit 0 of 0x0007 on, with no poll round and no input poll: its line is
+// free at every bus loop.
+static void free_the_line_with_the_power_bit_on(SimulatedBench &bench) {
+  load_stove_off(bench);
+  bench.wire.holding[0x0007] = 0x0009;
+  bench.run_until_ready();
+  bench.bus.poll_interval_ms = 60000;
+  bench.bus.input_block_max_age_ms = 60000;
+  bench.run(1000);
+}
+
+TEST(a_stop_that_waited_longer_than_the_default_age_is_sent_and_any_other_write_ends_unsent) {
+  for (const BusStop &stop : BUS_STOPS) {
+    for (const bool is_stop : {false, true}) {
+      SimulatedBench bench;
+      free_the_line_with_the_power_bit_on(bench);
+      CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
+      Results results;
+      const size_t sent_before = bench.sent.size();
+      // 2001 ms at the next bus loop
+      const uint32_t asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms - 1;
+      CHECK(stop.ask(bench, asked_ms, results.handler(), is_stop));
+      bench.step();
+      if (!is_stop) {
+        CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::EXPIRED);
+        CHECK_EQUAL(bench.sent.size(), sent_before);
+        continue;
+      }
+      CHECK(bench.has_sent(stop.first_request_prefix_hex, sent_before));
+      bench.run(1000);
+      CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::CONFIRMED);
+    }
+  }
+}
+
+TEST(the_write_of_a_stop_whose_read_went_out_at_the_default_age_is_sent_and_that_of_any_other_bit_write_is_not) {
+  for (const bool is_stop : {false, true}) {
+    SimulatedBench bench;
+    free_the_line_with_the_power_bit_on(bench);
+    CHECK_EQUAL(bench.bus.command_max_age_ms, 2000u);
+    Results results;
+    const size_t sent_before = bench.sent.size();
+    const size_t writes_before = bench.wire.requests_with_function(functions::WRITE_REGISTERS).size();
+    // 2000 ms at the next bus loop: the read goes, the write's turn comes after its answer
+    const uint32_t asked_ms = bench.now_ms + test_support::STEP_MS - bench.bus.command_max_age_ms;
+    CHECK(bench.bus.write_register_bits(0x0007, 1, 0, asked_ms, results.handler(), is_stop));
+    bench.step();
+    CHECK(bench.has_sent("010300070001", sent_before));
+    bench.run(1000);
+    CHECK_EQUAL(results.ended.size(), 1u);
+    CHECK(results.ended[0] == (is_stop ? WriteResult::CONFIRMED : WriteResult::EXPIRED));
+    CHECK_EQUAL(bench.wire.requests_with_function(functions::WRITE_REGISTERS).size(),
+                writes_before + (is_stop ? 1u : 0u));
+    CHECK_EQUAL(bench.wire.holding[0x0007], is_stop ? 0x0008 : 0x0009);
+  }
+}
+
 TEST(a_write_past_the_most_waiting_ends_busy) {
   SimulatedBench bench;
   load_stove_off(bench);
@@ -2126,7 +2213,7 @@ static const BusWrite BUS_WRITES[] = {
      "010300070001", WriteResult::CONFIRMED},
     {true,
      [](SimulatedBench &bench, const WriteHandler &on_done) {
-       return bench.bus.write_registers(0x0008, {2}, bench.now_ms, on_done, true);
+       return bench.bus.write_registers(0x0008, {2}, bench.now_ms, on_done, false, true);
      },
      "01100008", WriteResult::CONFIRMED},
     {true,

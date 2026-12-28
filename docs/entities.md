@@ -249,7 +249,7 @@ translates them.
 | `not confirmed (read-back lost)` | The board wrote the value and the stove answered. The read-back got no answer. The outcome is unknown. | Read the value before you press again. |
 | `not sent: no link to the stove` | The link is down. | Check the wiring and the stove. |
 | `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
-| `not sent in time` | The command waited more than 2 s for its turn. | Press again. |
+| `not sent in time` | The command waited more than 2 s for its turn. A stop never ends this way: it waits as long as it takes. | Press again. |
 | `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off or the thermostat's off came before the board wrote it. This holds also when the board refused the off. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
 | `not sent: too many commands waiting` | 8 commands already waited, or 16 for a stop. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |

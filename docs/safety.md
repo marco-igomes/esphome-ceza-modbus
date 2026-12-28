@@ -224,8 +224,10 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
   - the board is set to read only;
   - the link is down;
   - 16 commands already wait. Any other command is refused once 8 wait, so 8 waiting commands never refuse a stop;
-  - it waited more than 2 s for its turn;
   - the firmware rule refuses it.
+
+  A stop waits for its turn as long as it takes: it never ends "not sent in time". Any other command ends that way
+  when it waited more than 2 s.
 - "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends
   "not sent: turned off before it was sent". It does so also when the board refuses the stop because 16 commands
   already wait; the stop then ends "not sent: too many commands waiting". A stop that goes out ends as any stop:
@@ -273,7 +275,7 @@ the documents named here.
   The board checks both from its copy of the stove's state:
   - For a start-type command, it uses the alarm and the stove state asked from the stove at most 1.5 s before.
   - It uses the other values it reads, such as the logic state and `F000`, up to 5 s old.
-  - A command can wait up to 2 s for its turn. A change in those seconds reaches the controller.
+  - A start-type command can wait up to 2 s for its turn. A change in those seconds reaches the controller.
 
   The same goes for a stove start against a run, and a run against a stove start.
 - The safety devices the manual lists. Examples are an over-temperature thermostat on the pellet tank or body, and

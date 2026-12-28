@@ -6480,6 +6480,52 @@ TEST(a_stove_start_goes_out_only_as_one_bit_written_as_a_register_and_a_stop_sti
   check_no_command_goes_out(chrono_bench, chrono_sent_before);
 }
 
+TEST(a_stove_stop_goes_out_after_a_held_bus_loop_and_past_the_most_waiting_writes_wherever_f000_is_kept) {
+  // Where a table keeps F000, and how the stand-in stove holds it on there
+  struct PowerRow {
+    std::vector<CodeRow> rows;
+    StoveSetter turn_on;
+  };
+  const CodeRow sunday_row = *find_code(code_table(), "Z320");
+  const PowerRow power_rows[] = {
+      {rows_with_changed(codes::STOVE_POWER, [](CodeRow &) {}),
+       [](SimulatedBench &bench) { bench.wire.holding[POWER_REGISTER] |= POWER_MASK; }},
+      {rows_with_a_whole_register(codes::STOVE_POWER),
+       [](SimulatedBench &bench) { bench.wire.holding[POWER_REGISTER] = 1; }},
+      {rows_with_changed(codes::STOVE_POWER,
+                         [&sunday_row](CodeRow &row) {
+                           const char *code = row.code;
+                           row = sunday_row;
+                           row.code = code;
+                         }),
+       [](SimulatedBench &bench) { bench.wire.chrono[0][6] |= 1; }},
+  };
+  for (const PowerRow &power_row : power_rows) {
+    const CodeTable table = code_table_with(power_row.rows);
+    for (const bool is_queue_full : {false, true}) {
+      SimulatedBench bench(0, bus_profile(), table);
+      bench.wire.load("poll-round-off.txt");
+      bench.wire.load("limits.txt");
+      turn_power_bit_off(bench);
+      power_row.turn_on(bench);
+      bench.run_until_ready();
+      CHECK(bench.stove.is_on(codes::STOVE_POWER));
+      // As many as any other write may fill
+      for (size_t index = 0; is_queue_full && index < bench.bus.max_waiting_writes; index++) {
+        CHECK(bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {}));
+      }
+      const size_t results_before = bench.results.size();
+      CHECK(bench.stove.send_command(codes::STOVE_POWER, 0.0f, bench.now_ms, "test"));
+      // The next bus loop comes after the stop waited longer than any other write may
+      bench.step(bench.bus.command_max_age_ms + 1);
+      run_until_result(bench, results_before);
+      CHECK_EQUAL(bench.results.size(), results_before + 1);
+      CHECK_TEXT(bench.last_result(), "F000=0 confirmed");
+      CHECK(!bench.stove.is_on(codes::STOVE_POWER));
+    }
+  }
+}
+
 TEST(a_start_type_code_whose_whole_register_holds_another_start_type_code_is_not_written) {
   size_t codes_checked = 0;
   for (const auto &[start_command, start_row] : start_commands_kept_as_a_bit()) {

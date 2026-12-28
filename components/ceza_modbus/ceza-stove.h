@@ -1127,7 +1127,9 @@ class Stove {
       return report(command, CommandResult::ALREADY_SET);
     }
     begin_on_bus(command);
-    return mark_taken_if(bus_.write_registers(row.address, registers, command.at_ms, on_done, is_start), command);
+    return mark_taken_if(
+        bus_.write_registers(row.address, registers, command.at_ms, on_done, is_stove_stop(command), is_start),
+        command);
   }
 
   // Sends the clear (function 0x42) when an alarm is present and its checks pass.
@@ -1198,7 +1200,7 @@ class Stove {
     }
     const bool is_taken = bus_.write_chrono_program(
         program, command.at_ms, [this, command](WriteResult result) { finish(command, to_command_result(result)); },
-        is_start_command(command.code, command.value));
+        is_stove_stop(command), is_start_command(command.code, command.value));
     return mark_taken_if(is_taken, command);
   }
 

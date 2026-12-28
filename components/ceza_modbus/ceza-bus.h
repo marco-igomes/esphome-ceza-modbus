@@ -159,7 +159,7 @@ class Bus {
   // A valid answer this long or more after the request of the last one went out counts as the stove starting to
   // answer (answering_start_ms).
   uint32_t answer_gap_ms = 3000;
-  // A write still waiting this long after it was asked for ends EXPIRED, unsent.
+  // A write still waiting this long after it was asked for ends EXPIRED, unsent; a stop never does.
   uint32_t command_max_age_ms = 2000;
   // The most writes that may wait, twice as many for a stop. Limits requests, read-backs and board info are not
   // counted.
@@ -295,7 +295,9 @@ class Bus {
 
   // WRITES
   // Each returns true when it took the write, and calls `on_done` once: at once when the write is not taken,
-  // else when it ends. `now_ms` is when the write was asked for: it ages from then.
+  // else when it ends. `now_ms` is when the write was asked for: it ages from then. A stop (`is_stop`, a motor run
+  // stop) never expires: it waits for its turn as long as it takes, and may wait while fewer than twice
+  // max_waiting_writes wait.
   // A start (`is_start`, a clear, a motor run start) can light the stove or run a motor. Its first request, and a
   // bit write's write, go at their turn only while the request of the last valid answer went out less than
   // answer_gap_ms - answer_timeout_ms before, else it ends NOT_ANSWERING; and only while the stove has not started
@@ -304,19 +306,19 @@ class Bus {
 
   // Writes whole holding registers from `first_register`, then reads them back.
   bool write_registers(uint16_t first_register, const std::vector<uint16_t> &values, uint32_t now_ms,
-                       WriteHandler on_done, bool is_start = false) {
-    if (!accepts_write(now_ms, on_done)) {
+                       WriteHandler on_done, bool is_stop = false, bool is_start = false) {
+    if (!accepts_write(now_ms, on_done, is_stop)) {
       return false;
     }
-    queue_register_write(first_register, values, std::move(on_done), now_ms, false, 0, 0, is_start);
+    queue_register_write(first_register, values, std::move(on_done), now_ms, false, 0, 0, is_stop, is_start);
     return true;
   }
 
   // Changes the bits of `mask` in one holding register to those of `bits`: reads it, writes the new bits, reads
   // it back; the other bits keep what the stove holds then. NOT_CONNECTED, nothing written, when the link went
-  // down while the first read was out. A stop (`is_stop`) may wait while fewer than twice max_waiting_writes wait,
-  // and goes before the poll due after a request with no answer (see is_input_poll_next). A start writes nothing
-  // when the answer to its read is the stove starting to answer again: JUST_ANSWERING; its write is a start too.
+  // down while the first read was out. A stop (`is_stop`) goes before the poll due after a request with no answer
+  // (see is_input_poll_next); its write is a stop too. A start writes nothing when the answer to its read is the
+  // stove starting to answer again: JUST_ANSWERING; its write is a start too.
   bool write_register_bits(uint16_t address, uint16_t mask, uint16_t bits, uint32_t now_ms, WriteHandler on_done,
                            bool is_stop = false, bool is_start = false) {
     if (!accepts_write(now_ms, on_done, is_stop)) {
@@ -326,12 +328,13 @@ class Bus {
     request.frame = build_read_request(profile_.address, functions::READ_HOLDING_REGISTERS, address, 1);
     request.written_first = address;
     request.written_count = 1;
+    request.is_stop = is_stop;
     request.skips_poll_after_no_answer = is_stop;
     request.bit_mask = mask;
     request.bits = static_cast<uint16_t>(bits & mask);
     const uint32_t link_losses_before = link_loss_count_;
     const uint32_t answering_starts_before = request.answering_starts_before;
-    request.on_done = [this, address, mask, bits, now_ms, on_done, link_losses_before, is_start,
+    request.on_done = [this, address, mask, bits, now_ms, on_done, link_losses_before, is_stop, is_start,
                        answering_starts_before](AnswerStatus status, const Frame &answer) {
       std::vector<uint16_t> current;
       if (!is_read_answered(status, answer, functions::READ_HOLDING_REGISTERS, 1, current)) {
@@ -355,7 +358,7 @@ class Bus {
         return;
       }
       queue_register_write(address, {wanted}, on_done, now_ms, true, mask, static_cast<uint16_t>(bits & mask),
-                           is_start);
+                           is_stop, is_start);
     };
     urgent_.push_back(std::move(request));
     return true;
@@ -400,8 +403,7 @@ class Bus {
   }
 
   // Starts or stops a motor run: `group` is command_groups::PELLET_FEEDER or FUMES_EXTRACTOR. CONFIRMED on any
-  // valid 0x43 answer. A run start is a start (see WRITES); a stop may wait while fewer than twice
-  // max_waiting_writes wait.
+  // valid 0x43 answer. A run start is a start, a run stop a stop (see WRITES).
   bool run_motor(uint8_t group, bool is_on, uint32_t now_ms, WriteHandler on_done) {
     if (!accepts_write(now_ms, on_done, !is_on)) {
       return false;
@@ -409,6 +411,7 @@ class Bus {
     Request request = command_request(now_ms, on_done, is_on);
     request.frame = build_motor_request(profile_.address, group, is_on);
     request.is_write = true;
+    request.is_stop = !is_on;
     request.on_done = [this, on_done](AnswerStatus status, const Frame &answer) {
       const bool is_answered = status == AnswerStatus::ANSWERED && is_command_answer(answer, profile_.address);
       on_done(is_answered ? WriteResult::CONFIRMED : to_write_result(status));
@@ -417,15 +420,17 @@ class Bus {
     return true;
   }
 
-  // Writes one chrono program, then reads all six back. `is_start`: the program change is a start (see WRITES).
+  // Writes one chrono program, then reads all six back. `is_stop`, `is_start`: the program change is a stop, a
+  // start (see WRITES).
   bool write_chrono_program(const ChronoProgram &program, uint32_t now_ms, WriteHandler on_done,
-                            bool is_start = false) {
-    if (!accepts_write(now_ms, on_done)) {
+                            bool is_stop = false, bool is_start = false) {
+    if (!accepts_write(now_ms, on_done, is_stop)) {
       return false;
     }
     Request request = command_request(now_ms, on_done, is_start);
     request.frame = build_write_chrono_request(profile_.address, program);
     request.is_write = true;
+    request.is_stop = is_stop;
     request.on_done = [this, program, on_done](AnswerStatus status, const Frame &answer) {
       if (status != AnswerStatus::ANSWERED) {
         on_done(to_write_result(status));
@@ -540,6 +545,8 @@ class Bus {
     uint16_t bits = 0;
     // Set by drop_unsent_bit_writes while it was on the wire: it ends with on_dropped once its answer is in.
     bool is_dropped = false;
+    // A request of a stop, which never expires (see WRITES).
+    bool is_stop = false;
     // A request of a start checked at its turn (see WRITES), and answering_start_count() when it was queued.
     bool is_start = false;
     uint32_t answering_starts_before = 0;
@@ -663,9 +670,9 @@ class Bus {
     return is_command_next && !is_polled_recently;
   }
 
-  // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms.
+  // Ends unsent every write at the head of the queue that waited longer than command_max_age_ms, up to a stop.
   void drop_expired_writes(uint32_t now_ms) {
-    while (!urgent_.empty() && urgent_.front().is_command) {
+    while (!urgent_.empty() && urgent_.front().is_command && !urgent_.front().is_stop) {
       // Signed across the wrap: a write asked for after now_ms, by a handler this loop called, has not waited
       const int32_t waited_ms = static_cast<int32_t>(now_ms - urgent_.front().command_ms);
       if (waited_ms <= static_cast<int32_t>(command_max_age_ms)) {
@@ -958,14 +965,16 @@ class Bus {
   // REGISTER WRITES
 
   // Queues the write and its read-back. `is_next` puts it ahead of the writes already waiting, as the next step
-  // of a bit write; `bit_mask` and `bits` are that bit write's, 0 for a write of whole registers. `is_start`: the
-  // write is of a start (see WRITES).
+  // of a bit write; `bit_mask` and `bits` are that bit write's, 0 for a write of whole registers. `is_stop`,
+  // `is_start`: the write is of a stop, of a start (see WRITES).
   void queue_register_write(uint16_t first_register, const std::vector<uint16_t> &values, WriteHandler on_done,
-                            uint32_t command_ms, bool is_next, uint16_t bit_mask, uint16_t bits, bool is_start) {
+                            uint32_t command_ms, bool is_next, uint16_t bit_mask, uint16_t bits, bool is_stop,
+                            bool is_start) {
     const uint16_t count = static_cast<uint16_t>(values.size());
     Request request = command_request(command_ms, on_done, is_start);
     request.frame = build_write_request(profile_.address, first_register, values);
     request.is_write = true;
+    request.is_stop = is_stop;
     request.written_first = first_register;
     request.written_count = count;
     request.continues_command = is_next;
