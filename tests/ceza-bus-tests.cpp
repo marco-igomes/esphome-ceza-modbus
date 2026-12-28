@@ -2203,19 +2203,80 @@ TEST(a_start_goes_only_while_the_last_answer_is_less_than_answer_gap_ms_minus_an
 
 TEST(a_start_goes_only_while_the_last_answer_is_less_than_2500_ms_old_also_across_the_millisecond_wrap) {
   const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
-  // The bench runs the same way from any start: the request of the last answer goes out 1500 ms before the wrap
+  // The bench runs the same way from any start
   SimulatedBench probe;
   free_the_line(probe);
-  const uint32_t start_ms = UINT32_MAX - 1500 - probe.last_answered_sent_ms;
+  // The request of the last answer goes out before the wrap, and the limit comes after the wrap or before it
+  for (const uint32_t before_the_wrap_ms : {1500u, limit_ms + 50}) {
+    const uint32_t start_ms = UINT32_MAX - before_the_wrap_ms - probe.last_answered_sent_ms;
+    for (const BusWrite &write : BUS_WRITES) {
+      // In both, the last turn comes after the wrap
+      for (const uint32_t turn_after_ms : {limit_ms - 1, limit_ms, limit_ms + 100}) {
+        bool is_sent = false;
+        const bool is_held = write.is_start && turn_after_ms >= limit_ms;
+        CHECK(end_of_a_write_whose_turn_comes(write, turn_after_ms, is_sent, start_ms) ==
+              std::vector<WriteResult>{is_held ? WriteResult::NOT_ANSWERING : write.sent_result});
+        CHECK_EQUAL(is_sent, !is_held);
+      }
+    }
+  }
+}
+
+TEST(a_start_counts_an_exception_answer_as_the_last_valid_answer) {
+  const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
   for (const BusWrite &write : BUS_WRITES) {
-    bool is_sent = false;
-    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms - 1, is_sent, start_ms) ==
-          std::vector<WriteResult>{write.sent_result});
-    CHECK(is_sent);
-    const WriteResult result_at_the_limit = write.is_start ? WriteResult::NOT_ANSWERING : write.sent_result;
-    CHECK(end_of_a_write_whose_turn_comes(write, limit_ms, is_sent, start_ms) ==
-          std::vector<WriteResult>{result_at_the_limit});
-    CHECK_EQUAL(is_sent, !write.is_start);
+    if (!write.is_start) {
+      continue;
+    }
+    SimulatedBench bench;
+    load_stove_off(bench);
+    bench.run_until_ready();
+    // The chrono programs read goes right before the input poll, which the stand-in stove then answers with an
+    // exception. No poll round follows.
+    run_until_sent(bench, "01431309");
+    bench.bus.poll_interval_ms = 60000;
+    bench.bus.input_block_max_age_ms = 60000;
+    const std::map<uint16_t, uint16_t> input = bench.wire.input;
+    bench.wire.input.clear();
+    run_until_sent(bench, INPUT_POLL_PREFIX_HEX);
+    const uint32_t poll_sent_ms = bench.now_ms;
+    bench.step();
+    bench.wire.input = input;
+    CHECK(!bench.is_answered.back());
+    bench.run(1000);
+    CHECK_EQUAL(bench.last_answered_sent_ms, poll_sent_ms);
+    const uint32_t turn_ms = poll_sent_ms + limit_ms - 1;
+    CHECK(turn_ms - bench.now_ms <= bench.bus.command_max_age_ms);
+    const size_t sent_before = bench.sent.size();
+    Results results;
+    CHECK(write.ask(bench, results.handler()));
+    bench.step(turn_ms - bench.now_ms);
+    CHECK(bench.has_sent(write.first_request_prefix_hex, sent_before));
+    bench.run(1000);
+    CHECK(results.ended == std::vector<WriteResult>{write.sent_result});
+  }
+}
+
+TEST(writes_blocked_at_the_turn_of_a_start_come_before_its_start_checks) {
+  const uint32_t limit_ms = Bus(bus_profile()).answer_gap_ms - Bus(bus_profile()).answer_timeout_ms;
+  for (const BusWrite &write : BUS_WRITES) {
+    if (!write.is_start) {
+      continue;
+    }
+    SimulatedBench bench;
+    free_the_line(bench);
+    const uint32_t turn_ms = bench.last_answered_sent_ms + limit_ms;
+    const size_t sent_before = bench.sent.size();
+    Results results;
+    CHECK(write.ask(bench, results.handler()));
+    bench.bus.is_write_allowed = [] { return false; };
+    bench.step(turn_ms - bench.now_ms);
+    bench.run(1000);
+    // A bit write first reads its register, and writes being blocked does not stop a read
+    const bool is_read_first = std::string(write.first_request_prefix_hex).compare(0, 4, "0103") == 0;
+    const WriteResult result = is_read_first ? WriteResult::NOT_ANSWERING : WriteResult::BLOCKED;
+    CHECK(results.ended == std::vector<WriteResult>{result});
+    CHECK(!bench.has_sent(write.first_request_prefix_hex, sent_before));
   }
 }
 

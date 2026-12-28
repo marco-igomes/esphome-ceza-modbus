@@ -10,9 +10,9 @@ Before you start:
   burning, says so in its first line.
 - Keep the stove's panel within reach.
 - Keep the log open.
-- After the board starts, after the link comes back, and after 3 s or more with no valid answer from the stove,
-  every start-type command is refused for 35 s with "not sent: the stove just started answering". Wait that long
-  before a test that sends one.
+- After the board starts, after the link comes back, and when the board gets a valid answer 3 s or more after it
+  sent the request of the last one, every start-type command is refused for 35 s with "not sent: the stove just
+  started answering". Wait that long before a test that sends one.
 
 See [Safety](safety.md) for what the checks refuse and why. See [What is tested](tested.md), a page for
 maintainers, for what has already run.
