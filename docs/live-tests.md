@@ -37,11 +37,11 @@ maintainers, for what has already run.
    - On an M5Stack Atom Lite, expect its LED to blink yellow while the stove does not answer. The blink ends
      once the stove answers again.
 5. Board power cut, with the stove off: unplug the board, wait, and plug it back. Expect nothing written at boot.
-   With `send_board_info: true`, expect only the board info and the clock. As soon as the client shows the board
-   again, and less than 35 s after you plugged it back, press "Clear alarm". Expect "not sent: the stove just
-   started answering" and nothing written. 35 s later, press it again. Expect "confirmed: already set". On an
-   M5Stack Atom Lite, expect its LED to blink blue until Wi-Fi connects, then to stay blue for 30 s, then to go
-   off. It may show something else, if your device file says so.
+   With `send_board_info: true`, expect only the board info and the clock. With no alarm, as soon as the client
+   shows the board again, and less than 35 s after you plugged it back, press "Clear alarm". Expect "not sent: the
+   stove just started answering" and nothing written. 35 s later, press it again. Expect "confirmed: already set".
+   On an M5Stack Atom Lite, expect its LED to blink blue until Wi-Fi connects, then to stay blue for 30 s, then to
+   go off. It may show something else, if your device file says so.
 6. No client: disconnect every client of the native API for a few minutes. For example, in Home Assistant, disable
    the device. Expect the stove to go on as it was, and nothing written. With `send_board_info: true`,
    expect only the board info and the clock.

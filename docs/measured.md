@@ -55,6 +55,10 @@ factory values it holds.
 ### Not tested, in detail
 
 - "Clear alarm" sending nothing during a motor run.
+- Every start-type command refused for 35 s after the stove started answering: after the board starts, after a
+  link loss, and after 3 s or more with no valid answer. Live test 5 checks the first.
+- A stove start and "Clear alarm" refused while the stove state (`D009`) is none of its five values.
+- A stop taken while 8 other commands wait.
 - Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
   [Safety](safety.md#the-start-checks).

@@ -212,7 +212,7 @@ a stop. A stop is sent during a run, while a start waits and in the 30 s after a
 - A stop is not sent in these cases:
   - the board is set to read only;
   - the link is down;
-  - 16 commands already wait: any other command is refused once 8 wait, so only stops fill the last 8;
+  - 16 commands already wait. Any other command is refused once 8 wait, so 8 waiting commands never refuse a stop;
   - it waited more than 2 s for its turn;
   - the firmware rule refuses it.
 - "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends

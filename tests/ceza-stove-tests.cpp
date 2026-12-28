@@ -2792,6 +2792,19 @@ static Refusal refusal_with_unread(const StartCommand &start_command, const char
   return {STATE_NOT_READ_TEXT, std::string("unread: ") + unread_code};
 }
 
+TEST(every_start_type_command_is_refused_once_max_waiting_writes_wait) {
+  for (const StartCommand &start_command : START_COMMANDS) {
+    SimulatedBench bench;
+    CHECK(load_for_start(bench, start_command));
+    bench.run_until_ready();
+    for (size_t index = 0; index < bench.bus.max_waiting_writes; index++) {
+      bench.bus.write_registers(0x0430, {1}, bench.now_ms, [](WriteResult) {});
+    }
+    CHECK(!ask_for(bench, start_command));
+    CHECK_TEXT(bench.last_result(), result_of(start_command, "not sent: too many commands waiting"));
+  }
+}
+
 TEST(every_start_type_command_is_refused_while_the_alarm_or_the_stove_state_is_unread) {
   for (const StartCommand &start_command : START_COMMANDS) {
     for (const char *unread_code : START_STATE_CODES) {
@@ -4685,6 +4698,19 @@ TEST(every_start_type_command_is_refused_again_when_the_stove_answers_after_answ
     run_until_result(bench, results_before);
     CHECK_TEXT(bench.last_result(), result_of(start_command, "confirmed"));
   }
+}
+
+TEST(a_start_asked_for_at_a_time_before_the_stove_started_answering_is_refused) {
+  const StartCommand stove_start = {codes::STOVE_POWER, 1.0f};
+  SimulatedBench bench;
+  use_the_wait_after_answering_start(bench);
+  CHECK(load_for_start(bench, stove_start));
+  bench.run_until_ready();
+  bench.run(bench.stove.start_after_answering_start_ms);
+  bench.answer_again_after(bench.bus.answer_gap_ms);
+  CHECK(!ask_for_at(bench, stove_start, bench.bus.answering_start_ms() - 1));
+  CHECK_TEXT(bench.last_result(), "F000=1 not sent: the stove just started answering");
+  CHECK_TEXT(bench.last_detail(), "answering for 0.0 s");
 }
 
 TEST(no_stop_is_refused_right_after_the_stove_started_answering) {

@@ -108,7 +108,7 @@ enum class WriteResult {
   NOT_CONNECTED,  // not sent: the link is down, or went down while it waited
   READ_ONLY,      // not sent: the master is set to read only
   EXPIRED,        // not sent: it waited longer than command_max_age_ms
-  BUSY,           // not sent: max_waiting_writes writes already wait
+  BUSY,           // not sent: max_waiting_writes writes already wait, twice as many for a stop
   BLOCKED,        // not sent: is_write_allowed said no, or is not set
   DROPPED,        // not sent: drop_unsent_bit_writes ended it before its write frame went out
 };
@@ -606,7 +606,7 @@ class Bus {
       on_done(WriteResult::BLOCKED);
       return false;
     }
-    // The other writes fill at most max_waiting_writes places, so they never refuse a stop
+    // A stop is still taken while the other writes fill the max_waiting_writes places they may take
     const size_t waiting_limit = is_stop ? 2 * max_waiting_writes : max_waiting_writes;
     if (waiting_write_count() >= waiting_limit) {
       on_done(WriteResult::BUSY);
