@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.0 (date of the tag)
+## v0.2.0 (2026-12-28)
 
 - The board reads the ranges, the thermostat's presets and its fan modes from the stove itself, at boot, before
   Wi-Fi starts. It waits up to 10 s, and saves nothing. The thermostat and each number whose range comes from the

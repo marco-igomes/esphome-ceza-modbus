@@ -111,7 +111,7 @@ enum class WriteResult {
   BUSY,           // not sent: max_waiting_writes writes already wait, twice as many for a stop
   BLOCKED,        // not sent: is_write_allowed said no, or is not set
   DROPPED,        // not sent: drop_unsent_bit_writes ended it before its write frame went out
-  JUST_ANSWERING,  // not sent: a start, and the stove started answering again after it was asked for
+  JUST_ANSWERING, // not sent: a start, and the stove started answering again after it was asked for
   NOT_ANSWERING,  // not sent: a start, its turn answer_gap_ms - answer_timeout_ms after the last answer's request
 };
 
