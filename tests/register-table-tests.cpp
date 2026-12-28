@@ -110,7 +110,7 @@ TEST(every_register_of_every_row_is_inside_a_poll_block) {
   }
 }
 
-TEST(every_setting_written_as_a_number_is_inside_a_limits_block) {
+TEST(every_setting_written_as_a_number_is_inside_a_limit_block) {
   const CodeTable &table = code_table();
   const BusProfile &profile = bus_profile();
   for (size_t index = 0; index < table.row_count; index++) {
@@ -145,6 +145,46 @@ TEST(the_values_a_ceza_wifi_board_writes_about_itself_are_read_only) {
     if (row.location == ValueLocation::HOLDING_REGISTER && row.address >= board_registers_from) {
       CHECK(row.write == WriteMethod::NONE);
     }
+  }
+}
+
+// The board info is written with none of the start checks
+TEST(the_board_info_registers_hold_no_start_type_code_and_no_written_row) {
+  const BoardInfoRegisters &board_info = bus_profile().board_info;
+  // 0 in a table file that leaves .board_info out
+  CHECK(board_info.ssid_register_count > 0u);
+  const HoldingBits blocks[] = {
+      {board_info.state_register, 1, UINT16_MAX},
+      {board_info.signal_register, 1, UINT16_MAX},
+      {board_info.ip_address_register, IP_ADDRESS_REGISTER_COUNT, UINT16_MAX},
+      {board_info.ssid_register, board_info.ssid_register_count, UINT16_MAX},
+  };
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (!is_start_code(row.code) && row.write == WriteMethod::NONE) {
+      continue;
+    }
+    for (const HoldingBits &block : blocks) {
+      const bool is_in_board_info = share_a_bit(holding_bits(row), block);
+      if (is_in_board_info) {
+        std::fprintf(stderr, "%s: the board info is written to this row's registers\n", row.code);
+      }
+      CHECK(!is_in_board_info);
+    }
+  }
+}
+
+// The firmware does not refuse a chrono write over a start-type code kept in a chrono program
+TEST(no_start_type_code_is_in_a_chrono_program) {
+  const CodeTable &table = code_table();
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    const bool is_in_chrono_program = row.location == ValueLocation::CHRONO || row.write == WriteMethod::CHRONO;
+    if (is_start_code(row.code) && is_in_chrono_program) {
+      std::fprintf(stderr, "%s: a start-type code in a chrono program\n", row.code);
+    }
+    CHECK(!is_start_code(row.code) || !is_in_chrono_program);
   }
 }
 
@@ -189,19 +229,7 @@ TEST(the_three_codes_sent_with_their_own_function_are_marked) {
   CHECK(find_code(code_table(), "D104")->write == WriteMethod::BURNER_CLEANING);
 }
 
-// A write method with a function of its own, and the one code that may carry it.
-struct OwnFunctionCode {
-  WriteMethod write;
-  const char *code;
-};
-
-constexpr OwnFunctionCode OWN_FUNCTION_CODES[] = {
-    {WriteMethod::CLEAR_ALARM, codes::ALARM},
-    {WriteMethod::PELLET_LOADING, codes::PELLET_LOADING},
-    {WriteMethod::BURNER_CLEANING, codes::BURNER_CLEANING},
-};
-
-// The start checks are tied to these three codes, so another code with their write method would skip them
+// The start checks are tied to these three codes, so the firmware refuses another code with their write method
 TEST(no_other_code_is_sent_with_the_function_of_the_three) {
   const CodeTable &table = code_table();
   for (size_t index = 0; index < table.row_count; index++) {
@@ -212,7 +240,36 @@ TEST(no_other_code_is_sent_with_the_function_of_the_three) {
   }
 }
 
-TEST(the_poll_blocks_and_limits_blocks_fit_one_request_each) {
+// A stove stop drops a waiting stove start only as a bit write of the same register
+TEST(the_stove_power_code_is_one_bit_written_as_a_register) {
+  const CodeRow *row = find_code(code_table(), codes::STOVE_POWER);
+  CHECK(row != nullptr);
+  CHECK(row->type == ValueType::BIT);
+  CHECK(row->location == ValueLocation::HOLDING_REGISTER && row->bit != NO_BIT);
+  CHECK(row->write == WriteMethod::REGISTER);
+}
+
+// The firmware refuses a row that writes a start-type code other than as that code
+TEST(the_stove_writes_every_written_row_of_the_table) {
+  const CodeTable &table = code_table();
+  size_t written_rows = 0;
+  for (size_t index = 0; index < table.row_count; index++) {
+    const CodeRow &row = table.rows[index];
+    if (row.write == WriteMethod::NONE) {
+      continue;
+    }
+    written_rows += 1;
+    const bool is_written =
+        is_written_with_the_function_of_its_code(row) && !writes_bits_of_another_start_code(table, row);
+    if (!is_written) {
+      std::fprintf(stderr, "%s: the firmware refuses to write this row\n", row.code);
+    }
+    CHECK(is_written);
+  }
+  CHECK(written_rows > 0);
+}
+
+TEST(the_poll_blocks_and_limit_blocks_fit_one_request_each) {
   const BusProfile &profile = bus_profile();
   for (size_t block = 0; block < profile.poll_block_count; block++) {
     CHECK(profile.poll_blocks[block].count <= READ_REGISTERS_MAX);

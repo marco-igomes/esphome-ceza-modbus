@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.2.0 (2026-12-28)
+
+- The board reads the ranges, the thermostat's presets and its fan modes from the stove itself, at boot, before
+  Wi-Fi starts. It waits up to 10 s, and saves nothing. The thermostat and each number whose range comes from the
+  stove are not available at a boot where the stove gives no usable range for them. After an upgrade over the air,
+  if the stove answered late at the first boot, restart the board once by hand. A command of those entities goes
+  only while the stove gives the range of the boot: else it ends "not sent: the stove's limits changed, restart the
+  board" or "not sent: the stove's limits are not read yet". See [Options](docs/options.md#the-stoves-limits) for
+  when the board restarts by itself.
+- New entities: the binary sensor `limits_from_stove` and the text sensor `stove_limits`.
+- The thermostat has one more preset and one more fan mode, `other level`. It shows them while the stove holds a
+  level the other presets or fan modes do not list. Picking it sends nothing.
+- The thermostat's action while the stove is extinguishing is now `fan`, not `cooling`: the stove is shutting down,
+  not cooling the room.
+- "Stove" off, and the thermostat's off, drop a "Stove" on that the board has not written yet. That start ends
+  with a new result, "not sent: turned off before it was sent". Before, the start was written first and the stop
+  went right after it. See [Safety](docs/safety.md).
+- A stove start (`F000` = 1, `F004` = 0, `F003` = 0, `F001` = 0) and "Clear alarm" are refused while the stove
+  state (`D009`) is none of its five values. While the stove resets after its power comes back, `D009` reads 0 for
+  about 21 s. Before, a start went out then. It ends "not sent: the stove's state is not read yet".
+- Every start-type command, the clear and the motor runs among them, is refused for 35 s after the stove starts
+  answering: after the board starts, after a link loss, and after 3 s or more with no valid answer. After a power
+  cut the stove first reads the state it had, then resets. It ends with a new result, "not sent: the stove just
+  started answering". Stops are not held.
+- A start-type command that waits for its turn is dropped at its turn when the stove started answering again after
+  it was asked for, with the same result. It is also dropped at its turn 2.5 s after the board sent the request of
+  the stove's last valid answer, with a new result, "not sent: the stove stopped answering". The 3 s with no valid
+  answer count from that request too. Before, such a start could reach a stove that had just started answering
+  again.
+- A stop may wait while fewer than 16 commands wait. Any other command is still refused once 8 wait, so 8 waiting
+  commands no longer refuse a stop. "Stove" off, and the thermostat's off, also never end "not sent in time": they
+  wait for their turn as long as it takes. Before, they were dropped after 2 s. Pellet loading off and burner
+  cleaning off still are, because their checks run when they are asked for. Both rules hold also for "Stove" off on
+  a table that keeps `F000` as a whole register.
+- **Change your device file:** delete `highest_power_level`, `room_fan_automatic_level`, `target_temperature_min`,
+  `target_temperature_max`, `steps_min`, `steps_max` and `service_interval_max_hours` from `ceza_modbus:`. ESPHome
+  now refuses them.
+
 ## v0.1.0 (2026-12-20)
 
 First public release.

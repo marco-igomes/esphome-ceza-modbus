@@ -108,10 +108,14 @@ TEST(a_clear_alarm_answer_of_another_size_or_checksum_is_no_echo) {
 // COMMANDS
 
 TEST(the_motor_requests_equal_the_recorded_ones) {
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, true)).substr(0, 16), "0143050100000000");
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, false)).substr(0, 16), "0143050000000000");
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, true)).substr(0, 16), "0143060100000000");
-  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, false)).substr(0, 16), "0143060000000000");
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, true)),
+             to_hex(with_crc("0143050100000000")));
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::PELLET_FEEDER, false)),
+             to_hex(with_crc("0143050000000000")));
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, true)),
+             to_hex(with_crc("0143060100000000")));
+  CHECK_TEXT(to_hex(build_motor_request(1, command_groups::FUMES_EXTRACTOR, false)),
+             to_hex(with_crc("0143060000000000")));
   CHECK(has_valid_crc(build_motor_request(1, command_groups::PELLET_FEEDER, true)));
 }
 
@@ -126,7 +130,7 @@ TEST(every_recorded_answer_to_a_motor_request_is_a_command_answer) {
 
 TEST(the_set_clock_request_equals_the_recorded_one) {
   const Frame request = build_set_clock_request(1, 0x6B1DFC22);
-  CHECK_TEXT(to_hex(request).substr(0, 16), "0143130a6b1dfc22");
+  CHECK_TEXT(to_hex(request), to_hex(with_crc("0143130a6b1dfc22")));
   CHECK(has_valid_crc(request));
   CHECK(is_set_clock_answer(from_hex("0143130a7d3b"), 1));
   CHECK(!is_set_clock_answer(from_hex("014341d1"), 1));
@@ -194,7 +198,7 @@ TEST(a_chrono_write_request_equals_the_recorded_one) {
   program.power_level = 1;
   program.days = 0;
   const Frame request = build_write_chrono_request(1, program);
-  CHECK_TEXT(to_hex(request).substr(0, 22), "01431305001a1f123c0100");
+  CHECK_TEXT(to_hex(request), to_hex(with_crc("01431305001a1f123c0100")));
   CHECK(has_valid_crc(request));
 }
 

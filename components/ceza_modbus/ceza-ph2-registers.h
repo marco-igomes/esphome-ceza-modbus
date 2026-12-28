@@ -12,7 +12,7 @@ namespace ceza_modbus {
 namespace ph2 {
 
 // The blocks a Ceza Wi-Fi board reads in every round, in its order.
-constexpr RegisterBlock POLL_BLOCKS[] = {
+inline constexpr RegisterBlock POLL_BLOCKS[] = {
     {RegisterKind::HOLDING_REGISTER, 0x0006, 114},
     {RegisterKind::HOLDING_REGISTER, 0x0078, 120},
     {RegisterKind::HOLDING_REGISTER, 0x00F0, 89},
@@ -23,7 +23,7 @@ constexpr RegisterBlock POLL_BLOCKS[] = {
 };
 
 // The blocks whose limits a Ceza Wi-Fi board asks for at its start.
-constexpr RegisterBlock LIMIT_BLOCKS[] = {
+inline constexpr RegisterBlock LIMIT_BLOCKS[] = {
     {RegisterKind::HOLDING_REGISTER, 0x0000, 48},
     {RegisterKind::HOLDING_REGISTER, 0x0030, 48},
     {RegisterKind::HOLDING_REGISTER, 0x0060, 48},
@@ -35,7 +35,7 @@ constexpr RegisterBlock LIMIT_BLOCKS[] = {
     {RegisterKind::HOLDING_REGISTER, 0x0430, 20},
 };
 
-constexpr BusProfile BUS_PROFILE = {
+inline constexpr BusProfile BUS_PROFILE = {
     .address = 1,
     .poll_blocks = POLL_BLOCKS,
     .poll_block_count = sizeof(POLL_BLOCKS) / sizeof(POLL_BLOCKS[0]),
@@ -57,7 +57,7 @@ constexpr BusProfile BUS_PROFILE = {
                         "0x0072 are not the hour",
 };
 
-constexpr CodeRow ROWS[] = {
+inline constexpr CodeRow ROWS[] = {
     {"C000", ValueLocation::INPUT_REGISTER, 0x006C, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::NONE},
     {"C002", ValueLocation::HOLDING_REGISTER, 0x000B, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::REGISTER},
     {"C003", ValueLocation::HOLDING_REGISTER, 0x010D, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::REGISTER},
@@ -608,9 +608,9 @@ constexpr CodeRow ROWS[] = {
 
 // The firmware codes (D002) this table lists. Writes are refused on any other unless the device file sets
 // allow_unknown_firmware.
-constexpr const char *FIRMWARE_CODES[] = {"480611_06"};
+inline constexpr const char *FIRMWARE_CODES[] = {"480611_06"};
 
-constexpr CodeTable CODE_TABLE = {
+inline constexpr CodeTable CODE_TABLE = {
     "Ph2",
     FIRMWARE_CODES,
     sizeof(FIRMWARE_CODES) / sizeof(FIRMWARE_CODES[0]),
@@ -619,7 +619,7 @@ constexpr CodeTable CODE_TABLE = {
 };
 
 // The texts of D012.
-constexpr AlarmText ALARM_TEXTS[] = {
+inline constexpr AlarmText ALARM_TEXTS[] = {
     {1, "Ignition failed"},
     {2, "Flame went out"},
     {3, "Pellet tank too hot"},
@@ -636,7 +636,7 @@ constexpr AlarmText ALARM_TEXTS[] = {
     {18, "Water too hot"},
 };
 
-constexpr StoveProfile STOVE_PROFILE = {
+inline constexpr StoveProfile STOVE_PROFILE = {
     .state_off = 1,
     .state_igniting = 2,
     .state_on = 3,

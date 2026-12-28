@@ -44,6 +44,7 @@ CONFIG_SCHEMA = cv.Schema(
 
 
 async def to_code(config):
+    await cg.get_variable(config[CONF_CEZA_MODBUS_ID])
     for key, row in BUTTONS.items():
         if key not in config:
             continue

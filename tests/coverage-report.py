@@ -146,6 +146,8 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
             raise CannotRun(f"{export}: not an .lcov or .json export")
     if not lines:
         raise CannotRun("no line of a header of the folder in the exports")
+    if min_branches is not None and not branches:
+        raise CannotRun("--min-branches with no branch of a header of the folder in the exports")
     source = {name: path.read_text().splitlines() for name, path in headers.items()}
     code_lines = {key: count for key, count in lines.items() if is_code(source[key[0]][key[1] - 1])}
     excluded, problems = place_exclusions(exclusions, source, branches)

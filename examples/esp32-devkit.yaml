@@ -12,7 +12,7 @@ esphome:
 
 # https://esphome.io/components/external_components/
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.1.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
     components: [ceza_modbus]
 
 # https://esphome.io/components/esp32/
@@ -22,7 +22,9 @@ esp32:
     type: esp-idf
 
 logger:
-  level: INFO  # each command and its result; VERBOSE adds every request and answer
+  # INFO: each command and its result. VERBOSE adds each request and its answer; a poll logs no answer, and a
+  # board info write logs only its result.
+  level: INFO
 
 api:
   encryption:
@@ -49,7 +51,8 @@ time:
   #   id: device_time
 
 # The stove's wires go to the second UART's default pins. Modbus RTU as the stove speaks it: 19200 baud, 8 data
-# bits, no parity, 1 stop bit. https://esphome.io/components/uart/
+# bits, no parity, 1 stop bit.
+# https://esphome.io/components/uart/
 uart:
   - id: device_uart_stove
     tx_pin: GPIO17
@@ -59,19 +62,11 @@ uart:
 
 ceza_modbus:
   id: device_ceza_modbus
-  # true (the default) for the first start on a new stove: the board only reads, and writes nothing to the stove.
+  # true (the default) for the first start on a new stove: the component only reads, and writes nothing to the stove.
   # false once the readings look right: the controls then send commands.
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
-  # An air pellet insert's limits: set your stove's from what "Log stove values" writes to the log
-  highest_power_level: 5
-  room_fan_automatic_level: 6
-  target_temperature_min: 5
-  target_temperature_max: 40
-  steps_min: -10
-  steps_max: 10
-  service_interval_max_hours: 50000
 
 sensor:
   - platform: ceza_modbus
@@ -95,6 +90,7 @@ binary_sensor:
     stove_alarm:
     service_due:
     stove_connected:
+    limits_from_stove:
 
 text_sensor:
   - platform: ceza_modbus
@@ -106,6 +102,7 @@ text_sensor:
     stove_firmware_code:
     stove_parameters_code:
     stove_last_command_result:
+    stove_limits:
 
 number:
   - platform: ceza_modbus

@@ -30,7 +30,7 @@ inline Bus &bus() {
 
 inline bool is_connected() { return bus().is_connected(esphome::millis()); }
 
-// Reads "192.0.2.10" into four numbers. False for any other text.
+// Reads "192.0.2.10" into four numbers up to 255; `%3u` also takes white space and a sign before a number.
 inline bool parse_ip_address(const std::string &text, std::array<uint8_t, 4> &ip_address) {
   unsigned numbers[4];
   char rest;

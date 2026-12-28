@@ -1,4 +1,5 @@
-"""The component's text sensors, by key: codes of the stove as text, and the result of the last command."""
+"""The component's text sensors, by key: codes of the stove as text, the result of the last command, and the
+stove's limits in use."""
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -21,6 +22,7 @@ TextConversion = ceza_modbus_ns.enum("TextConversion", is_class=True)
 
 SCHEMA_KEYS = ("icon", "entity_category")
 COMMAND_RESULT_KEY = "stove_last_command_result"
+STOVE_LIMITS_KEY = "stove_limits"
 
 # Each text sensor: its default name, its code, how its number becomes text, and the defaults of its options
 TEXT_SENSORS = {
@@ -43,7 +45,7 @@ TEXT_SENSORS = {
     "stove_alarm_message": {
         "name": "Stove alarm message", "code": "D012", "conversion": "ALARM", "icon": "mdi:alert-circle-outline",
     },
-    # Writes are refused unless the table lists it or allow_unknown_firmware is set
+    # Shown so an owner can check it: writes are refused unless the table lists it or allow_unknown_firmware is set
     "stove_firmware_code": {
         "name": "Stove firmware code", "code": "D002", "conversion": "NONE", "icon": "mdi:chip",
         "entity_category": "diagnostic",
@@ -59,6 +61,9 @@ TEXT_SENSORS = {
 COMMAND_RESULT = {
     "name": "Stove last command result", "icon": "mdi:message-check-outline", "entity_category": "diagnostic",
 }
+
+# The limits the entities' ranges and lists come from, as one line, or "none": published by the hub
+STOVE_LIMITS = {"name": "Stove limits", "icon": "mdi:tune-variant", "entity_category": "diagnostic"}
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -76,6 +81,10 @@ CONFIG_SCHEMA = cv.Schema(
             with_defaults(entity_defaults(COMMAND_RESULT)),
             text_sensor.text_sensor_schema(**schema_options(COMMAND_RESULT, SCHEMA_KEYS)),
         ),
+        cv.Optional(STOVE_LIMITS_KEY): cv.All(
+            with_defaults(entity_defaults(STOVE_LIMITS)),
+            text_sensor.text_sensor_schema(**schema_options(STOVE_LIMITS, SCHEMA_KEYS)),
+        ),
     }
 )
 
@@ -92,3 +101,6 @@ async def to_code(config):
     if COMMAND_RESULT_KEY in config:
         var = await text_sensor.new_text_sensor(config[COMMAND_RESULT_KEY])
         cg.add(hub.set_command_result_text_sensor(var))
+    if STOVE_LIMITS_KEY in config:
+        var = await text_sensor.new_text_sensor(config[STOVE_LIMITS_KEY])
+        cg.add(hub.set_stove_limits_text_sensor(var))

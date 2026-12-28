@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
       - name: Build and run the tests, then the checks
         run: make -C tests CXX=${{ matrix.cxx }}
-      - name: The tests and the checks again, the tests under AddressSanitizer and UndefinedBehaviorSanitizer
+      - name: Build and run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, then the checks again
         if: matrix.cxx == 'clang++'
         run: >-
           make -C tests CXX=clang++ BUILD=build/sanitize
@@ -96,7 +96,7 @@ jobs:
             tests/build/examples/.esphome
           key: >-
             esphome-${{ matrix.esphome }}-${{ matrix.example }}-${{
-            hashFiles('components/**', 'examples/*.yaml') }}
+            hashFiles('components/**', 'examples/*.yaml', '!examples/secrets.yaml') }}
           restore-keys: esphome-${{ matrix.esphome }}-${{ matrix.example }}-
       - name: Compile
         run: esphome compile tests/build/examples/${{ matrix.example }}.yaml

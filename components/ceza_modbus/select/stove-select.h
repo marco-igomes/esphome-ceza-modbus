@@ -9,8 +9,8 @@
 
 namespace ceza_modbus {
 
-// Option 0 is the code's 0, option 1 its 1. Shows nothing while the code is unread; updated at its interval and
-// at each refresh.
+// Option 0 is the code's 0, option 1 its 1. Keeps its last option while the code is unread; updated at its
+// interval and at each refresh.
 class StoveSelect : public esphome::select::Select, public esphome::PollingComponent, public RefreshedEntity {
  public:
   explicit StoveSelect(CezaModbus *hub) : RefreshedEntity(hub) {}

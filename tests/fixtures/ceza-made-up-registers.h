@@ -10,16 +10,16 @@
 namespace ceza_modbus {
 namespace made_up {
 
-constexpr RegisterBlock POLL_BLOCKS[] = {
+inline constexpr RegisterBlock POLL_BLOCKS[] = {
     {RegisterKind::HOLDING_REGISTER, 0x0100, 8},
     {RegisterKind::INPUT_REGISTER, 0x0000, 16},
 };
 
-constexpr RegisterBlock LIMIT_BLOCKS[] = {
+inline constexpr RegisterBlock LIMIT_BLOCKS[] = {
     {RegisterKind::HOLDING_REGISTER, 0x0100, 8},
 };
 
-constexpr BusProfile BUS_PROFILE = {
+inline constexpr BusProfile BUS_PROFILE = {
     .address = 1,
     .poll_blocks = POLL_BLOCKS,
     .poll_block_count = sizeof(POLL_BLOCKS) / sizeof(POLL_BLOCKS[0]),
@@ -39,7 +39,7 @@ constexpr BusProfile BUS_PROFILE = {
     .stove_clock_note = "",
 };
 
-constexpr CodeRow ROWS[] = {
+inline constexpr CodeRow ROWS[] = {
     {"D002", ValueLocation::INPUT_REGISTER, 0x0000, 4, NO_BIT, 0, ValueType::VERSION, WriteMethod::NONE},
     {"D006", ValueLocation::INPUT_REGISTER, 0x0004, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::NONE},
     {"D009", ValueLocation::INPUT_REGISTER, 0x0005, 1, NO_BIT, 1, ValueType::UNSIGNED, WriteMethod::NONE},
@@ -56,9 +56,9 @@ constexpr CodeRow ROWS[] = {
     {"F004", ValueLocation::HOLDING_REGISTER, 0x0104, 1, 1, 0, ValueType::BIT, WriteMethod::REGISTER},
 };
 
-constexpr const char *FIRMWARE_CODES[] = {"000000_00"};
+inline constexpr const char *FIRMWARE_CODES[] = {"000000_00"};
 
-constexpr CodeTable CODE_TABLE = {
+inline constexpr CodeTable CODE_TABLE = {
     "Made-up",
     FIRMWARE_CODES,
     sizeof(FIRMWARE_CODES) / sizeof(FIRMWARE_CODES[0]),
@@ -66,11 +66,11 @@ constexpr CodeTable CODE_TABLE = {
     sizeof(ROWS) / sizeof(ROWS[0]),
 };
 
-constexpr AlarmText ALARM_TEXTS[] = {
+inline constexpr AlarmText ALARM_TEXTS[] = {
     {1, "Made-up alarm"},
 };
 
-constexpr StoveProfile STOVE_PROFILE = {
+inline constexpr StoveProfile STOVE_PROFILE = {
     .state_off = 0,
     .state_igniting = 6,
     .state_on = 7,

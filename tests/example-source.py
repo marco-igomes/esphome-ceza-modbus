@@ -8,9 +8,6 @@ Run with `make examples ESPHOME=<esphome>` from tests/, which also runs `esphome
 Exit: 0 the copies are written, 2 could not write them.
 """
 
-# Keeps the type hints as text, so `str | None` also runs on Python 3.9
-from __future__ import annotations
-
 import argparse
 import os
 import re
