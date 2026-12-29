@@ -207,7 +207,7 @@ you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
 | [What was measured](docs/measured.md) | The stove it was measured on, and what has not run on a real stove |
 | [Examples](examples/README.md) | The two example device files and their secrets file |
-| [Changelog](CHANGELOG.md) | What changed in each release |
+| [Changelog](CHANGELOG.md) | What changed in each release, and under `Unreleased` what these pages describe that no release has yet |
 
 Pages for maintainers, who change the code:
 

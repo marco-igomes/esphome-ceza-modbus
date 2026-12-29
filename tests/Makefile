@@ -1,5 +1,5 @@
-# Builds and runs the host tests of unit/, then the checks of ../script/.
-# Needs a C++20 compiler, python3 (3.9 or newer) and, for the checks' own tests, git (2.32 or newer).
+# Builds and runs the host tests of unit/, then the checks of ../script/ and the tests of its release script.
+# Needs a C++20 compiler, python3 (3.9 or newer) and, for the tests of the scripts, git (2.32 or newer).
 #
 #   make                                   every test program and every check
 #   make TABLE=ceza-<family>-registers.h   builds them against another table file of the component; the tests assert
@@ -92,6 +92,7 @@ $(BUILD)/%: unit/%.cpp $(HEADERS)
 checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
 	$(PYTHON) script/checks-tests.py
+	$(PYTHON) script/release-tests.py
 
 # Not part of `test`, which needs no ESPHome
 examples:

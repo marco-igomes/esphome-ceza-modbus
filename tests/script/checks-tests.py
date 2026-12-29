@@ -53,6 +53,7 @@ STOVE_SAFETY = load_module("check-stove-safety")
 WORKFLOWS = load_module("check-workflows")
 PRIVATE_DATA = load_module("check-private-data")
 HEADER_TABLES = load_module("check-header-tables")
+CHANGELOG_CHECK = load_module("check-changelog")
 
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
@@ -1388,6 +1389,101 @@ class ReleaseLinesCheckTest(CheckTest):
     def test_stops_when_no_line_names_a_release(self):
         folder = files_folder(self.folder("no_release_line"), {"CHANGELOG.md": self.CHANGELOG, "README.md": "x\n"})
         self.assert_stops(folder, "no line names a release of marco-igomes/esphome-ceza-modbus")
+
+    def test_reads_the_newest_release_under_an_unreleased_section(self):
+        folder = self.release_folder("unreleased", "v1.1.0")
+        unreleased = "## Unreleased\n\n### New\n\n- A line that names v9.9.9.\n\n## v1.1.0 "
+        files_folder(folder, {"CHANGELOG.md": self.CHANGELOG.replace("## v1.1.0 ", unreleased, 1)})
+        self.assertEqual(load_module("check-release-lines").problems(folder), [])
+
+    def tagged_folder(self, name: str, tags: list[str]) -> Path:
+        """A release folder whose newest release is v1.1.0, in a git repository whose origin holds `tags`."""
+        origin = self.folder(f"{name}_origin")
+        git(origin, "init", "-q", "--bare")
+        folder = new_git_repository(self.release_folder(name, "v1.1.0"))
+        git(folder, "remote", "add", "origin", str(origin))
+        git(folder, "-c", "user.name=planted", "-c", "user.email=planted", "commit", "-q", "--allow-empty", "-m", "x")
+        for tag in tags:
+            git(folder, "tag", tag)
+            git(folder, "push", "-q", "origin", tag)
+        return folder
+
+    def test_tagged_finds_a_newest_release_with_no_tag_on_origin(self):
+        for name, tags in {"no_tag": [], "older_tag": ["v1.0.0"], "longer_tag": ["v1.1.01"]}.items():
+            with self.subTest(name):
+                folder = self.tagged_folder(name, tags)
+                self.assertEqual(load_module("check-release-lines").problems(folder, is_tag_needed=True),
+                                 ["CHANGELOG.md: v1.1.0 has no tag on origin"])
+                self.assertEqual(load_module("check-release-lines").problems(folder), [])
+
+    def test_tagged_passes_when_origin_has_the_tag(self):
+        folder = self.tagged_folder("tagged", ["v1.0.0", "v1.1.0"])
+        self.assertEqual(load_module("check-release-lines").problems(folder, is_tag_needed=True), [])
+
+    def test_tagged_stops_when_git_cannot_list_the_tags_of_origin(self):
+        folder = new_git_repository(self.release_folder("no_origin", "v1.1.0"))
+        with self.assertRaises(SystemExit) as stop, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            load_module("check-release-lines").problems(folder, is_tag_needed=True)
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("git could not list the tags of origin", stderr.getvalue())
+
+
+class ChangelogCheckTest(CheckTest):
+    RELEASED = "## v1.0.0 (2026-01-01)\n\n- A line under no heading, as an older release holds.\n"
+    NOT_UNDER_A_LEVEL = "a line that is not under `### Breaking`, `### New` or `### Fixed`"
+
+    def problems(self, name: str, changelog: str) -> list[str]:
+        return CHANGELOG_CHECK.problems(files_folder(self.folder(name), {"CHANGELOG.md": changelog}))
+
+    def test_passes_the_folder(self):
+        self.assertEqual(CHANGELOG_CHECK.problems(), [])
+
+    def test_passes_each_planted_near_miss(self):
+        plants = {
+            "no_unreleased_section": "# Changelog\n\n" + self.RELEASED,
+            "empty_section": "# Changelog\n\n## Unreleased\n\n" + self.RELEASED,
+            "every_heading": "## Unreleased\n\n### Breaking\n\n- One.\n\n### New\n- Two.\n  Its second line.\n\n"
+                             "### Fixed\n\n- Three.\n\n" + self.RELEASED,
+            "heading_without_a_line": "## Unreleased\n\n### Fixed\n\n" + self.RELEASED,
+            "deeper_heading_under_a_level": "## Unreleased\n\n### New\n\n#### A part\n\n- One.\n",
+            "other_heading_in_a_release": "## Unreleased\n\n" + self.RELEASED + "\n### Changed\n\n- One.\n",
+        }
+        for name, changelog in plants.items():
+            with self.subTest(name):
+                self.assertEqual(self.problems(name, changelog), [])
+
+    def test_finds_each_planted_break_once(self):
+        plants = {
+            "line_before_a_heading": ("## Unreleased\n\n- One.\n  Its second line.\n\n- Two.\n\n### Fixed\n\n- Three.\n",
+                                      f"3: {self.NOT_UNDER_A_LEVEL}"),
+            "other_heading": ("## Unreleased\n\n### Changed\n\n- One.\n- Two.\n",
+                              "3: `### Changed` is not `### Breaking`, `### New` or `### Fixed`"),
+            "heading_in_another_case": ("## Unreleased\n\n### fixed\n\n- One.\n",
+                                        "3: `### fixed` is not `### Breaking`, `### New` or `### Fixed`"),
+            "second_heading": ("## Unreleased\n\n### New\n\n- One.\n\n### New\n\n- Two.\n", "7: a second `### New`"),
+            "not_the_first_section": (self.RELEASED + "\n## Unreleased\n\n### New\n\n- One.\n",
+                                      "5: `## Unreleased` is not the first section"),
+            "section_that_is_no_release": ("## Unreleased\n\n### New\n\n- One.\n\n## Notes\n\n### Fixed\n\n- Two.\n",
+                                           "7: `## Notes` is not `## Unreleased` or `## v<x.y.z> (<date>)`"),
+            "release_heading_without_a_date": ("## Unreleased\n\n## v1.0.0\n\n- One.\n",
+                                               "3: `## v1.0.0` is not `## Unreleased` or `## v<x.y.z> (<date>)`"),
+        }
+        for name, (changelog, problem) in plants.items():
+            with self.subTest(name):
+                self.assertEqual(self.problems(name, changelog), [f"CHANGELOG.md:{problem}"])
+
+    def test_reads_the_lines_under_each_heading(self):
+        text = "## Unreleased\n\n### New\n\n- One.\n  Its second line.\n\n### Fixed\n\n" + self.RELEASED
+        self.assertEqual(CHANGELOG_CHECK.read_unreleased(text),
+                         ({"New": ["", "- One.", "  Its second line.", ""], "Fixed": [""]}, []))
+
+    def test_stops_without_a_changelog(self):
+        with self.assertRaises(SystemExit) as stop, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            CHANGELOG_CHECK.problems(self.folder("no_changelog"))
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("no CHANGELOG.md found: the check cannot run", stderr.getvalue())
 
 
 class ExampleSourceTest(CheckTest):

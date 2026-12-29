@@ -1,16 +1,10 @@
 name: CI
 
-# The tests and the firmware builds; a change to the docs alone skips them
+# The tests and the firmware builds; a change to the docs alone skips their jobs, and "CI passed" still reports
 on:
   push:
     branches: [main]
-    paths-ignore: &docs_only
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
-      - ".github/ISSUE_TEMPLATE/**"
   pull_request:
-    paths-ignore: *docs_only
   workflow_dispatch:
 
 permissions:
@@ -24,8 +18,41 @@ env:
   ESPHOME_CURRENT: "2026.12.1"
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Without a commit to compare with, as on a run started by hand, every job runs
+      - name: Whether anything but the docs changed
+        id: changed
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            docs='(\.md$|^docs/|^LICENSE$|^\.github/ISSUE_TEMPLATE/)'
+            # Both names of a moved file: one moved into docs/ is a change to where it came from
+            changed="$(git diff --name-only --no-renames "$BEFORE...HEAD")" || changed="git could not compare"
+            echo "$changed"
+            # No pipe from git: a pipe that grep closes early would read as "docs alone"
+            if ! grep --quiet --invert-match --extended-regexp "$docs" <<< "$changed"; then
+              code=false
+            fi
+          fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   host-tests:
     name: Host tests and checks (${{ matrix.cxx }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -50,6 +77,8 @@ jobs:
   # The unit tests, the config tests and the integration tests together, so every file of the component counts
   coverage:
     name: Coverage, 100% of lines and branches
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -79,6 +108,8 @@ jobs:
 
   esphome:
     name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -124,3 +155,22 @@ jobs:
       - name: Integration tests
         if: matrix.example == 'esp32-devkit'
         run: make -C tests integration-tests
+
+  # The one check a merge waits for: the names of the jobs above change with the versions they build
+  ci-passed:
+    name: CI passed
+    needs: [changes, host-tests, coverage, esphome]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or was skipped for a change to the docs alone
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          echo "$RESULTS (code=$CODE)"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) exit 1 ;;
+            *" skipped "*) [ "$CODE" = "false" ] || exit 1 ;;
+          esac

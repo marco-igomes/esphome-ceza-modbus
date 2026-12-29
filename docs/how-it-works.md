@@ -403,7 +403,7 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 ## Tests
 
 ```text
-script/            the check-*.py scripts, coverage-report.py and example-source.py
+script/            the check-*.py scripts, coverage-report.py, example-source.py and release.py
 tests/
 ├── Makefile       every command below
 ├── fixtures/      the recorded rounds and limits, the stand-in stove, the made-up table
@@ -413,15 +413,16 @@ tests/
 └── script/        the tests of the scripts of script/
 ```
 
-From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the checks' own tests, git 2.32
+From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the tests of the scripts, git 2.32
 or newer:
 
 ```bash
 make -C tests
 ```
 
-It builds and runs every test program of `tests/unit/`. Then it runs every `check-*.py` script of `script/` and
-their tests (`tests/script/checks-tests.py`). It sends nothing to a stove. The tests of the examples' safety check
+It builds and runs every test program of `tests/unit/`. Then it runs every `check-*.py` script of `script/`, their
+tests (`tests/script/checks-tests.py`) and the tests of the release script (`tests/script/release-tests.py`). It
+sends nothing to a stove. The tests of the examples' safety check
 that need PyYAML run only in `make -C tests examples`: see
 [The examples' safety check](#the-examples-safety-check).
 

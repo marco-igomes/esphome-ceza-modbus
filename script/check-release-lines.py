@@ -8,11 +8,14 @@ The check finds `@<release>` and `ref:` by pattern. A ref written another way is
 the change must catch it. A release followed by `/` or `=` reads as the release alone. A `ref:` is not counted when
 its mapping's `url:` is a folded block or a substitution, or when the `ref` key is quoted, has a space before its
 colon or has its value on the next line.
-Exit: 0 every line names the newest release, 1 a line names another, 2 could not run, also when no line names a
-release.
+With `--tagged` it also fails when `origin` has no tag of the newest release: ESPHome cannot fetch a release that
+has no tag. CI runs it so on `main`.
+Exit: 0 every line names the newest release, 1 a line names another or the tag is missing, 2 could not run, also
+when no line names a release.
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -90,14 +93,29 @@ def git_source_refs(lines: list[str]) -> list[tuple[int, str]]:
     return refs
 
 
-def problems(folder: Path = FOLDER) -> list[str]:
+def newest_release(folder: Path = FOLDER) -> str:
+    """The release of the first `## v<x.y.z>` heading of CHANGELOG.md."""
     changelog = folder / CHANGELOG
     if not changelog.is_file():
         cannot_run(f"no {CHANGELOG} found")
     heading = RELEASE_HEADING.search(changelog.read_text(encoding="utf-8-sig"))
     if heading is None:
         cannot_run(f"no release heading in {CHANGELOG}")
-    newest = heading["release"]
+    return heading["release"]
+
+
+def is_tagged(release: str, folder: Path = FOLDER) -> bool:
+    """Whether `origin` has the tag `release`."""
+    # With --exit-code, git ls-remote exits 2 when origin has no such ref
+    listing = subprocess.run(["git", "-C", str(folder), "ls-remote", "--exit-code", "--tags", "origin",
+                              f"refs/tags/{release}"], capture_output=True, text=True)
+    if listing.returncode not in (0, 2):
+        cannot_run(f"git could not list the tags of origin ({listing.stderr.strip()})")
+    return listing.returncode == 0
+
+
+def problems(folder: Path = FOLDER, is_tag_needed: bool = False) -> list[str]:
+    newest = newest_release(folder)
     found, named_count = [], 0
     for pattern in RELEASE_FILES:
         for path in sorted(folder.glob(pattern)):
@@ -110,11 +128,13 @@ def problems(folder: Path = FOLDER) -> list[str]:
                       for number, release in sorted(named) if release != newest]
     if named_count == 0:
         cannot_run(f"no line names a release of {REPOSITORY}")
+    if is_tag_needed and not is_tagged(newest, folder):
+        found.append(f"{CHANGELOG}: {newest} has no tag on origin")
     return found
 
 
 if __name__ == "__main__":
-    found = problems()
+    found = problems(is_tag_needed="--tagged" in sys.argv[1:])
     for problem in found:
         print(problem)
     print("release lines: " + ("each names the newest release" if not found else f"{len(found)} to fix"))

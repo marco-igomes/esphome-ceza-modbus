@@ -11,7 +11,7 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
 1. Read [How it works](docs/how-it-works.md) and [Safety](docs/safety.md). Every command goes through the checks in
    `components/ceza_modbus/ceza-stove.h`. A change must not add a way around them. To add an entity, a kind of
    stove, a controller family or a board, see the "Add" sections of How it works.
-2. Run the tests and checks. They need a C++20 compiler, Python 3.9 or newer and, for the checks' own tests,
+2. Run the tests and checks. They need a C++20 compiler, Python 3.9 or newer and, for the tests of the scripts,
    git 2.32 or newer:
 
    ```bash
@@ -58,7 +58,21 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    the component for ESPHome's host platform with a fake stove, and drive each program through the native API.
 
 4. Test on a real stove only what you can watch, and say in the pull request what you tested. [Live
-   tests](docs/live-tests.md) lists the tests.
+   tests](docs/live-tests.md) lists the tests. Test a change to what the board sends or refuses before the merge:
+   name the pull request's commit in your device file in place of the release
+   ([Setup](docs/setup.md#where-the-code-comes-from)), and flash the board with the stove cold.
+5. Add a line to `CHANGELOG.md` for a change a user can see. It goes under `## Unreleased`, the first section, and
+   there under the heading that fits. Add the section or the heading when it is missing:
+
+   | Heading | For | Moves, while the version starts with 0 |
+   | --- | --- | --- |
+   | `### Breaking` | A device file must change, or the board acts differently with the same file | The second number |
+   | `### New` | Something is added, and every device file works as before | The third number |
+   | `### Fixed` | A fault is repaired | The third number |
+
+   The heading sets the version of the next release: see [Make a release](#make-a-release).
+   `script/check-changelog.py` fails on a line of `## Unreleased` under another heading or under none. A change to
+   the docs, the tests or the CI alone needs no line.
 
 ## Before you open a pull request
 
@@ -83,17 +97,50 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
   - Add an entry only for a condition that is never false. Otherwise write the test.
 
 The CI runs the same tests with GCC and Clang, runs the coverage step above, validates and builds each example with
-ESPHome, runs the config tests and the integration tests, lints the YAML, checks the links in the docs, and scans
-every commit for secrets.
+ESPHome, runs the config tests and the integration tests, lints the YAML, checks the links in the docs, checks the
+changelog and the lines that name a release, and scans every commit for secrets.
+
+Each of its two workflows ends with one job that passes only when the others did: `CI passed` and `Checks passed`.
+Merge a pull request when both are green. A change to the docs alone skips the tests and the builds, and
+`CI passed` still reports.
 
 ## Make a release
 
-`script/check-release-lines.py` makes the examples and docs name the newest heading of `CHANGELOG.md`, tagged or
-not (step 3 of [Change the code](#change-the-code)). The release check finds `@<release>` by pattern. A ref
-written another way is not checked: the person reviewing the change must catch it. Its docstring lists those
-forms. ESPHome cannot fetch a release whose tag is not on GitHub, so push no commit that names a new release
-before its tag. Release it in one step:
+`main` holds the next release. Its examples and docs name the newest release of `CHANGELOG.md`, and the changes
+since then wait under `## Unreleased`.
 
-1. Put the date in the heading: `## v<x.y.z> (<date>)`.
-2. Commit, and tag that commit `v<x.y.z>`.
-3. Push both at once: `git push --atomic origin main v<x.y.z>`.
+- `script/check-release-lines.py` fails when a line names another release (step 3 of
+  [Change the code](#change-the-code)). It finds `@<release>` by pattern. A ref written another way is not
+  checked: the person reviewing the change must catch it. Its docstring lists those forms.
+- ESPHome cannot fetch a release whose tag is not on GitHub, so `main` never names a release before its tag. On
+  `main`, CI runs the check with `--tagged`, which fails when the tag is missing.
+
+Release with one command, on `main` with nothing to commit. It needs git, make and the GitHub CLI `gh`, logged in:
+
+```bash
+python3 script/release.py
+```
+
+1. It picks the version from the headings of `## Unreleased`: the table of step 5 of
+   [Change the code](#change-the-code). From 1.0.0 on, `### Breaking` moves the first number, `### New` the second
+   and `### Fixed` the third. `python3 script/release.py major` moves the first number whatever the headings hold,
+   after a question of its own.
+2. It makes the branch `release-<version>` with one commit: the lines of `## Unreleased` under a new heading
+   `## <version> (<date>)`, and the new version in each line that names a release.
+3. It runs `make -C tests`, pushes the branch, opens the pull request, and waits until `CI passed` and
+   `Checks passed` are green and no other check, such as CodeQL, still runs.
+4. It asks once. On yes it tags the commit, merges the pull request with a merge commit, publishes the GitHub
+   release with the version's changelog lines as notes, and goes back to an updated `main`. The tag goes out
+   before the merge, so `main` never names a release that has no tag. In the notes each list item is one line,
+   and a link to a file of this repository points at that file in the release.
+
+- A step that is already done is skipped. After a stop, such as a failed check or a "no", fix what stopped it and
+  run the script again on the release branch.
+- Leave the merge of the release pull request to the script. If it was merged on GitHub with a merge commit, run
+  the script on the release branch: it asks, then tags and publishes. After a squash or a rebase merge it stops:
+  `main` does not hold the commit to tag.
+- It does not tag when `main` got a commit after step 2: merge `main` into the release branch, and run it again.
+- `--dry-run` prints each command that would change something, and changes nothing.
+- It also publishes a release branch you made yourself. Name the branch `release-<version>`, give `CHANGELOG.md`
+  the heading `## <version> (<yyyy-mm-dd>)` as its newest release, name that version in the examples and docs, and
+  run the script on the branch: it starts at step 3.

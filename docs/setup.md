@@ -46,7 +46,8 @@ your ESPHome config folder
 
 The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
 Name a release or a commit in the `ref`. A fix gets a new version. The releases are listed in the
-[Changelog](../CHANGELOG.md). Who can change the code you build, and what that costs, is in
+[Changelog](../CHANGELOG.md). These pages describe the `main` branch: what it holds that no release has yet is
+under `Unreleased` there. Who can change the code you build, and what that costs, is in
 [Safety, Who can reach it](safety.md#who-can-reach-it).
 
 The examples fetch a release from GitHub:
