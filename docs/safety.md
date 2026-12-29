@@ -9,7 +9,7 @@ The codes (`F000`, `D012` and so on) are Ceza's. See [The codes](#the-codes) for
 ## Before you use it
 
 This firmware sends commands to a heating appliance that burns fuel. A wrong command can start the stove. It can
-clear a safety alarm, which relights the stove. It can also run the pellet feeder or the fumes extractor.
+clear a safety alarm, which can relight the stove. It can also run the pellet feeder or the fumes extractor.
 
 - This is an independent project. Ceza, Solzaima, Red Pod, Stanley and any other stove maker did not make, check,
   endorse or support it. "Ceza" and the brand names only say what the firmware works with. Use it at your own risk.
@@ -162,8 +162,9 @@ app or a script. A client should ask before these commands:
 - It is the only way to send `D012`. Any other command for `D012` ends "not sent: the code cannot be written".
 - It sends `D012` = 0 and nothing after it. With no alarm it sends nothing and ends "confirmed: already set", once
   the checks that come first pass: see their order in [The start checks](#the-start-checks).
-- On firmware `480611_06`, the stove keeps `F000` = 1 during an alarm and relights by itself after the clear. On a
-  stove that does not, start it with "Stove" after the clear.
+- On firmware `480611_06`, the stove keeps `F000` = 1 during an alarm and relights by itself after the clear. With
+  "Stove" or the thermostat turned off during the alarm, it stays off after the clear: start it with "Stove". Do
+  the same on a stove that does not keep `F000` = 1.
 - The start checks hold the clear, because a stove that keeps `F000` = 1 relights by itself after it. The clear
   sends nothing, and the alarm stays, in these cases:
   - a run shows;

@@ -59,9 +59,9 @@ maintainers, for what has already run.
     Expect "not sent: alarm present, clear it first" for both, and no write in the log. Run this test the first
     time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the refusal.
 11. "Clear alarm" with an alarm: before you press it, note `F000` ("Stove" on or off). Press it once. Expect
-    "D012=0 confirmed", the alarm gone, and no `F000` write in the log. On `480611_06`, expect the stove to relight
-    by itself. On another stove, note whether it relit. Run this test the first time the stove shows an alarm by
-    itself. Do not cause an alarm.
+    "D012=0 confirmed", the alarm gone, and no `F000` write in the log. On `480611_06`, with "Stove" on, expect the
+    stove to relight by itself; with "Stove" off, expect it to stay off. On another stove, note whether it relit.
+    Run this test the first time the stove shows an alarm by itself. Do not cause an alarm.
 12. "Clear alarm" with no alarm: with the stove off, press it. Expect "D012=0 confirmed: already set" and nothing
     written.
 13. This runs the pellet feeder and the fumes extractor, with the stove off. See

@@ -35,7 +35,6 @@ factory values it holds.
 - **Most of the `ceza_modbus` component on a stove.** Of the rows of [What is tested](tested.md#on-a-real-stove),
   only the rows that name the component ran on it. The others ran on a build with the same C++ checks, and YAML
   packages to list the entities.
-- A whole burn on the `ceza_modbus` component v0.2.0, from the start to the end of the shutdown.
 - The plain ESP32 board on a stove.
 - Any other stove, and any stove that heats water. Its codes are in the table, but they were read from a stove
   with no water circuit.

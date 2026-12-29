@@ -141,7 +141,9 @@ again once the level is back inside the stove's limits. Picking `other level` se
 
 - **One press sends a command. The board asks for no confirmation.** See [Safety](safety.md#the-start-checks) for
   the commands a client should ask about first.
-- "Clear alarm" is the only way the board clears an alarm. See [Safety](safety.md#clear-alarm).
+- "Clear alarm" is the only way the board clears an alarm. After an alarm the stove stays switched on ("Stove"
+  on), so the clear relights it at once. To clear the alarm and keep the stove off, turn "Stove" or the
+  thermostat off first. See [Safety](safety.md#clear-alarm).
 - While an alarm is present, "Stove" on and the thermostat's heat send nothing.
 - "Eco stop" on and "Room thermostat" on are sent like any setting. Their "off" can relight the stove. See
   [Safety](safety.md#what-can-start-the-stove).
