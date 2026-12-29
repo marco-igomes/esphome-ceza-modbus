@@ -117,7 +117,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.1
     components: [ceza_modbus]
 
 logger:

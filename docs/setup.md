@@ -53,7 +53,7 @@ The examples fetch a release from GitHub:
 
 ```yaml
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.1
     components: [ceza_modbus]
 ```
 

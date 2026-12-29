@@ -24,7 +24,10 @@ void CezaModbus::setup() {
   std::function<void(const std::string &)> publish_result;
   if (this->command_result_text_sensor_ != nullptr) {
     esphome::text_sensor::TextSensor *sensor = this->command_result_text_sensor_;
-    publish_result = [sensor](const std::string &result) { sensor->publish_state(result); };
+    // Published in the next loop, so a command sent from the result's on_value starts after this one, not inside it
+    publish_result = [this, sensor](const std::string &result) {
+      this->defer([sensor, result]() { sensor->publish_state(result); });
+    };
   }
   setup_stove(this->allow_unknown_firmware_, publish_result);
   this->limits_wait_started_ms_ = esphome::millis();

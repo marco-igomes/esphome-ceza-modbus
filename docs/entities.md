@@ -205,12 +205,14 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - A command that the board's checks stop at once does not count. Its result starts with `not sent: …`.
 - "Stove last command result" says how each command ended, as `<code>=<value> <result>`. See the table below.
 - That entity holds the last result only. The log keeps each result with its source.
-- A command that an automation sends on a new result runs inside the call that publishes that result. Some results
-  come at once, with nothing sent: the board's checks stopped the command, or the stove already held the value (for
-  an on/off setting, such as "Stove" off or "Eco stop" on, after one read of the stove). An automation in the device
-  file that sends the same command again on such a result, with no `delay`, sends it before the first command has
-  ended, and so on. For a result that comes at once, the board restarts within about a second. For an on/off
-  setting, it goes on, and the board reads no other value.
+- The board publishes each result in the next loop, after the command has ended. A command that an automation
+  sends on a new result starts only then. Some results come at once, with nothing sent: the board's checks stopped
+  the command, or the stove already held the value (for an on/off setting, such as "Stove" off or "Eco stop" on,
+  after one read of the stove). An automation in the device file that sends the same command again on such a
+  result, with no `delay`, sends it without end. For a result that comes at once, the automation sends it once
+  every loop, and the log gets a line each time. In a test with "Clear alarm", that was about 100 times a second,
+  and a press 2.2 s in ended "not sent: the stove's state is not read yet" ([Tested](tested.md#on-a-real-stove)).
+  For an on/off setting, the board reads no other value in that time.
 - "Stove request count" is exact for about three weeks without a restart. Past that, a count moves in steps of 2
   or more ([How it works](how-it-works.md#what-the-entities-show)).
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as

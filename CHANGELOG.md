@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.1 (date of the tag)
+
+- The board publishes each command's result in the next loop, after the command has ended. Before, it published the
+  result inside the call that ended the command, so a command that an automation sent on the result started inside
+  the one before it. An automation that sent the same command again on each result that comes at once, with no
+  `delay`, restarted the board within about a second. It now sends it once every loop, without end, and the board
+  keeps running ([Tested](docs/tested.md#on-a-real-stove)). See
+  [Entities](docs/entities.md#command-count-and-last-result).
+
 ## v0.2.0 (2026-12-28)
 
 - The board reads the ranges, the thermostat's presets and its fan modes from the stove itself, at boot, before

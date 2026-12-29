@@ -56,6 +56,8 @@ The files are in `components/ceza_modbus/`:
   - "refresh", 20 ms: when `is_refresh_due()`, `update()` of every polled entity.
   - "limits", 100 ms: `update_limits`, only when the device file lists the thermostat or a number whose range comes
     from the stove.
+- The hub publishes each command's result with `defer`, in the next loop, not inside the call that ended the
+  command. An automation on "Stove last command result" then never runs inside a command.
 - A polled entity class derives from `RefreshedEntity`. Its constructor joins the hub's refresh, so a polled class
   cannot be made without it. The counter sensor is not polled that way.
 - The controller holds the kind of a stove (air or water) and its model as values:

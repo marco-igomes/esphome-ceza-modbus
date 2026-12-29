@@ -72,7 +72,7 @@ inline void load_on_time() {
 }
 
 // Initialises the stove at boot: loads the persisted on time, logs every command taken and every result with its
-// source, and hands each result to `publish_result`, such as a text sensor's publish_state.
+// source, and hands each result to `publish_result` inside the call that ended its command.
 inline void setup_stove(bool allow_unknown_firmware, std::function<void(const std::string &)> publish_result) {
   stove().allow_unknown_firmware = allow_unknown_firmware;
   stove().on_command_taken = [](const std::string &text) { ESP_LOGI(STOVE_TAG, "command %s", text.c_str()); };
