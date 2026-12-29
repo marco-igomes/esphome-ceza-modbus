@@ -31,16 +31,22 @@ class CezaModbus;
 class RefreshedEntity {
  public:
   explicit RefreshedEntity(CezaModbus *hub);
-  virtual ~RefreshedEntity() = default;
   virtual void update() = 0;
+
+ protected:
+  // Never deleted through this class: the hub keeps each entity for the board's life.
+  ~RefreshedEntity() = default;
 };
 
 // An entity whose ranges or lists come from the stove's limits. Each one calls register_limits_listener(this) itself.
 class LimitsListener {
  public:
-  virtual ~LimitsListener() = default;
   // Called once at boot, before any client connects; nullptr when the stove gave none.
   virtual void apply_limits(const StoveLimits *limits) = 0;
+
+ protected:
+  // Never deleted through this class, as RefreshedEntity.
+  ~LimitsListener() = default;
 };
 
 class CezaModbus : public esphome::Component {

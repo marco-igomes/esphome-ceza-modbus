@@ -8,6 +8,9 @@
   `delay`, restarted the board within about a second. It now sends it once every loop, without end, and the board
   keeps running ([Tested](docs/tested.md#on-a-real-stove)). See
   [Entities](docs/entities.md#command-count-and-last-result).
+- The component also validates and builds for ESPHome's host platform (`host:`), which the new integration tests
+  use ([How it works](docs/how-it-works.md#tests)). There it has no Wi-Fi, no NVS and no reset reason: the current
+  on time is not kept across a restart, and the board info is not sent. A board works as before.
 
 ## v0.2.0 (2026-12-28)
 

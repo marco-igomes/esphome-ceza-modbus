@@ -91,11 +91,41 @@ struct BoardInfo {
   uint32_t local_time = 0;
 };
 
+// Reads "192.0.2.10" into four numbers up to 255; `%3u` also takes white space and a sign before a number.
+inline bool parse_ip_address(const std::string &text, std::array<uint8_t, 4> &ip_address) {
+  unsigned numbers[4];
+  char rest;
+  const int read = std::sscanf(text.c_str(), "%3u.%3u.%3u.%3u%c", &numbers[0], &numbers[1], &numbers[2], &numbers[3],
+                               &rest);
+  if (read != 4) {
+    return false;
+  }
+  for (size_t index = 0; index < 4; index++) {
+    if (numbers[index] > 255) {
+      return false;
+    }
+    ip_address[index] = static_cast<uint8_t>(numbers[index]);
+  }
+  return true;
+}
+
 enum class AnswerStatus {
   ANSWERED,
   REFUSED,    // an exception answer
   NO_ANSWER,  // nothing, or an invalid frame, within answer_timeout_ms
 };
+
+inline const char *answer_status_to_string(AnswerStatus status) {
+  switch (status) {
+    case AnswerStatus::ANSWERED:
+      return "answered";
+    case AnswerStatus::REFUSED:
+      return "refused";
+    case AnswerStatus::NO_ANSWER:
+      return "no answer";
+  }
+  return "";
+}
 
 // How a write ended.
 enum class WriteResult {

@@ -53,6 +53,10 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
    `make -C tests config-tests ESPHOME=<esphome>`. See [How it works, Tests](docs/how-it-works.md#tests) for what
    they check.
 
+   A change to the component's ESPHome side (the hub, the entities, `ceza-bus-esphome.h`, `ceza-stove-esphome.h`)
+   also runs the integration tests: `make -C tests integration-tests ESPHOME=<esphome> PYTHON=<python>`. They build
+   the component for ESPHome's host platform with a fake stove, and drive each program through the native API.
+
 4. Test on a real stove only what you can watch, and say in the pull request what you tested. [Live
    tests](docs/live-tests.md) lists the tests.
 
@@ -62,9 +66,14 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
   [How it works, Tests](docs/how-it-works.md#tests) for what it does not find.
 - Logs and recordings in the change hold no private values.
 - A change to what an entity does, or to a check, updates the docs in the same pull request.
-- A change to the C++ headers leaves every line and every branch side of them run by a test. Check it with
-  `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100`. It needs clang, `llvm-profdata` and `llvm-cov`. It prints
-  the lines and branches each header runs, and fails below 100 %.
+- A change to the component leaves every line and every branch side of it run by a test. Check it with
+  `make -C tests coverage INTEGRATION=1 MIN_LINES=100 MIN_BRANCHES=100 ESPHOME=<esphome> PYTHON=<python>`. It
+  needs clang, `llvm-profdata`, `llvm-cov`, ESPHome, and coverage.py in the Python that has ESPHome. It runs the
+  unit tests, the config tests and the integration tests, prints the lines and branches each file of the
+  component runs, and fails below 100 %.
+  - Without `INTEGRATION=1` it needs no ESPHome, and counts only the C++ headers the unit tests build.
+  - The host platform has no Wi-Fi and no NVS: the report names the blocks under `#ifdef USE_ESP32` apart and does
+    not count them. CI compiles them in each example.
   - `tests/coverage-exclusions.txt` lists the conditions that no test input can make false: a header, a line, the
     condition and the reason. The report leaves the two sides of each out of the totals. It fails when an entry no
     longer matches its line, when both sides ran, or when the true side did not run: an entry may leave out a false
@@ -72,7 +81,8 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
   - Add an entry only for a condition that is never false. Otherwise write the test.
 
 The CI runs the same tests with GCC and Clang, runs the coverage step above, validates and builds each example with
-ESPHome, runs the config tests, lints the YAML, checks the links in the docs, and scans every commit for secrets.
+ESPHome, runs the config tests and the integration tests, lints the YAML, checks the links in the docs, and scans
+every commit for secrets.
 
 ## Make a release
 

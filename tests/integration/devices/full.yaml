@@ -1,0 +1,193 @@
+# Integration test build: every entity of the component, commands on, the board info sent, VERBOSE logs. The stove
+# is the fake stove of tests/integration/components; the runner tests/integration-tests.py builds and drives it.
+
+# The runner sets other values for its control build, the component with a fix taken out, and for coverage
+substitutions:
+  name: ceza-full
+  api_port: "16061"
+  component_folder: ../../../components
+  coverage: "false"
+
+esphome:
+  name: ${name}
+  friendly_name: Test stove
+
+packages:
+  common: !include common.yaml
+
+logger:
+  level: VERBOSE
+
+globals:
+  # The bug test: each command result sends a command that ends at once, from inside on_value, this many times more
+  - id: nest_left
+    type: int
+    initial_value: "0"
+
+api:
+  actions:
+    - action: start_nest
+      variables:
+        count: int
+      then:
+        - lambda: |-
+            id(nest_left) = count;
+            ceza_modbus::send_command("D009", 1.0f, "nest test");
+    # An entity of each class with no code, or no write or range code: each does nothing, then gets its code back
+    - action: run_entities_with_no_code
+      then:
+        - lambda: |-
+            id(stove_power).set_code(nullptr);
+            id(stove_power).loop();
+            id(stove_power).turn_on();
+            id(stove_power).set_code("F000");
+            id(stove_mode).set_code(nullptr);
+            id(stove_mode).update();
+            id(stove_mode).make_call().set_option("automatic").perform();
+            id(stove_mode).set_code("F001");
+            id(stove_alarm).set_code(nullptr);
+            id(stove_alarm).loop();
+            id(stove_alarm).set_code("D012");
+            id(room_temperature).set_code(nullptr);
+            id(room_temperature).update();
+            id(room_temperature).set_code("D508");
+            id(stove_state).set_code(nullptr);
+            id(stove_state).update();
+            id(stove_state).set_code("D009");
+            id(target_temperature).set_code(nullptr);
+            id(target_temperature).update();
+            id(target_temperature).set_code("E001");
+            id(target_temperature).set_write_code(nullptr);
+            id(target_temperature).make_call().set_value(23).perform();
+            id(target_temperature).set_write_code("E001");
+            id(target_temperature).set_range_code(nullptr);
+            id(target_temperature).apply_limits(id(device_ceza_modbus).get_limits());
+            id(target_temperature).set_range_code("E001");
+            ESP_LOGI("test", "entities with no code done");
+    # An entity of each class set to a reading, counter, action or conversion with no name
+    - action: run_entities_with_unnamed_kinds
+      then:
+        - lambda: |-
+            id(current_on_time).set_reading(static_cast<ceza_modbus::SensorReading>(0xFE));
+            id(current_on_time).update();
+            id(current_on_time).set_reading(ceza_modbus::SensorReading::CURRENT_ON_TIME);
+            id(request_count).set_counter(static_cast<ceza_modbus::Counter>(0xFE));
+            id(request_count).update();
+            id(request_count).set_counter(ceza_modbus::Counter::REQUESTS);
+            id(clear_alarm).set_action(static_cast<ceza_modbus::ButtonAction>(0xFE));
+            id(clear_alarm).press();
+            id(clear_alarm).set_action(ceza_modbus::ButtonAction::CLEAR_ALARM);
+            id(stove_state).set_conversion(static_cast<ceza_modbus::TextConversion>(0xFE));
+            id(stove_state).update();
+            id(stove_state).set_conversion(ceza_modbus::TextConversion::STATE);
+            ESP_LOGI("test", "entities with unnamed kinds done");
+    # The thermostat's range as its traits give it, logged
+    - action: log_climate_traits
+      then:
+        - lambda: |-
+            const esphome::climate::ClimateTraits traits = id(stove_climate).get_traits();
+            ESP_LOGI("test", "climate range %.0f to %.0f", traits.get_visual_min_temperature(),
+                     traits.get_visual_max_temperature());
+    # The helpers of ceza-stove-esphome.h that no entity calls, as a lambda of a device file would call them
+    - action: call_lambda_helpers
+      then:
+        - lambda: |-
+            ESP_LOGI("test", "helpers: E001 %.0f, alarm %s, known state %s", ceza_modbus::get_number("E001"),
+                     ceza_modbus::has_alarm() ? "yes" : "no", ceza_modbus::has_known_state() ? "yes" : "no");
+            ceza_modbus::send_command_pair("E617", "E618", 3.0f, "lambda");
+            ceza_modbus::report_not_sent("E001", 99.0f, ceza_modbus::CommandResult::INVALID_VALUE, "lambda");
+
+ceza_modbus:
+  id: device_ceza_modbus
+  uart_id: device_fake_stove
+  time_id: device_time
+  read_only: false
+  send_board_info: true
+
+sensor:
+  - platform: ceza_modbus
+    room_temperature:
+      id: room_temperature
+    fumes_temperature:
+    fumes_extractor_speed:
+    fumes_extractor_target_speed:
+    pellet_consumption:
+    operating_hours:
+    current_on_time:
+      id: current_on_time
+    hours_until_service:
+    room_fan_speed:
+    combustion_airflow:
+    pellet_feeder_ratio:
+    stove_request_count:
+      id: request_count
+    stove_failed_request_count:
+    stove_command_count:
+
+binary_sensor:
+  - platform: ceza_modbus
+    stove_alarm:
+      id: stove_alarm
+    service_due:
+    stove_connected:
+    limits_from_stove:
+
+text_sensor:
+  - platform: ceza_modbus
+    stove_state:
+      id: stove_state
+    stove_logic_state_code:
+    stove_execution_state_code:
+    stove_alarm_code:
+    stove_alarm_message:
+    stove_firmware_code:
+    stove_parameters_code:
+    stove_last_command_result:
+      on_value:
+        - lambda: |-
+            if (id(nest_left) > 0) {
+              id(nest_left) -= 1;
+              ESP_LOGI("test", "nest result at depth %p", __builtin_frame_address(0));
+              ceza_modbus::send_command("D009", 1.0f, "nest test");
+              if (id(nest_left) == 0) {
+                ESP_LOGI("test", "nest done");
+              }
+            }
+    stove_limits:
+
+number:
+  - platform: ceza_modbus
+    target_temperature:
+      id: target_temperature
+    power_level:
+    room_fan_level:
+    combustion_air_offset:
+    pellet_recipe:
+    hours_since_service:
+    service_interval:
+
+select:
+  - platform: ceza_modbus
+    stove_mode:
+      id: stove_mode
+
+switch:
+  - platform: ceza_modbus
+    stove:
+      id: stove_power
+    eco_stop:
+    room_thermostat:
+    pellet_loading:
+    burner_cleaning:
+
+button:
+  - platform: ceza_modbus
+    clear_alarm:
+      id: clear_alarm
+    reset_service_time:
+    log_stove_values:
+
+climate:
+  - platform: ceza_modbus
+    id: stove_climate
+    name: None

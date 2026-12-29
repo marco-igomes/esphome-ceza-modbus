@@ -1,23 +1,42 @@
 #include "ceza-modbus.h"
 
-#include <esp_system.h>
-
 #include <functional>
 #include <optional>
 #include <string>
 
-#include "esphome/components/network/ip_address.h"
-#include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
+
+#ifdef USE_ESP32
+#include <esp_system.h>
+
+#include "esphome/components/network/ip_address.h"
+#include "esphome/components/wifi/wifi_component.h"
+#else
+#include <cstdlib>
+#endif
 
 namespace ceza_modbus {
 
 static const char *const HUB_TAG = "ceza_modbus";
 
+#ifndef USE_ESP32
+// The host platform has no reset reason: a test sets this variable when it starts a program again after its restart
+static const char *const SOFTWARE_RESTART_VARIABLE = "CEZA_MODBUS_SOFTWARE_RESTART";
+#endif
+
+// True when this boot follows a restart by software, such as the hub's own restart for the stove's limits.
+static bool is_software_restart() {
+#ifdef USE_ESP32
+  return esp_reset_reason() == ESP_RST_SW;
+#else
+  return std::getenv(SOFTWARE_RESTART_VARIABLE) != nullptr;
+#endif
+}
+
 RefreshedEntity::RefreshedEntity(CezaModbus *hub) { hub->register_refreshed_entity(this); }
 
-CezaModbus::CezaModbus() : limits_chooser_(LIMITS_WAIT_MS, esp_reset_reason() != ESP_RST_SW) {}
+CezaModbus::CezaModbus() : limits_chooser_(LIMITS_WAIT_MS, !is_software_restart()) {}
 
 void CezaModbus::setup() {
   setup_bus(this->uart_, this->read_only_, this->send_board_info_);
@@ -114,6 +133,7 @@ uint32_t CezaModbus::read_timestamp() {
 
 BoardInfo CezaModbus::read_board_info() {
   BoardInfo info;
+#ifdef USE_ESP32
   esphome::wifi::WiFiComponent *wifi = esphome::wifi::global_wifi_component;
   char ip_address[esphome::network::IP_ADDRESS_BUFFER_SIZE];
   wifi->get_ip_addresses()[0].str_to(ip_address);
@@ -123,6 +143,7 @@ BoardInfo CezaModbus::read_board_info() {
     info.ssid = wifi->wifi_ssid_to(ssid);
     info.signal_dbm = wifi->wifi_rssi();
   }
+#endif
   const esphome::ESPTime now = this->time_->now();
   if (now.is_valid()) {
     info.local_time = static_cast<uint32_t>(now.timestamp + now.timezone_offset());

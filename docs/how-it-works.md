@@ -374,8 +374,8 @@ Step 1, the table file:
 - The family name is the part of the file name between `ceza-` and `-registers.h`, in lower case.
 - These are the places of the tests to change for step 2:
   - the recorded rounds and limits of `tests/fixtures/`;
-  - the registers of the stand-in stove in `tests/test-support.h`;
-  - the register constants of the test programs;
+  - the registers of the stand-in stove in `tests/simulated-stove.h`;
+  - the register constants of the test programs and of `tests/integration-tests.py`;
   - the frames the tests compare, written as hex.
 - `tests/fixtures/ceza-made-up-registers.h` and `tests/second-table-tests.cpp` show a second table on the same
   `Bus` and `Stove`. `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome on copies of the component with
@@ -416,6 +416,19 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
 - `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome itself on copies of the component. What it checks is
   in the first lines of `tests/component-config-tests.py`. With `COMPILE=1` it also
   compiles a build with the made-up table. It needs ESPHome, so it is not part of `make -C tests`.
+- `make -C tests integration-tests ESPHOME=<esphome> PYTHON=<python>` builds the component with ESPHome itself for
+  its host platform (`host:`), with a fake stove on its UART, and runs a program for each test. Each test drives
+  its program through the native API, as Home Assistant does: the entities, their commands and the device files'
+  actions on the fake stove. The name of each test says what it checks; `tests/integration-tests.py` says how it
+  runs. It needs ESPHome and a C++ compiler, and PYTHON must be the Python that has ESPHome, so it is not part of
+  `make -C tests`.
+  - The device files are in `tests/integration/devices/`, the fake stove and the test clock in
+    `tests/integration/components/`. The fake stove answers with the stand-in stove of `tests/simulated-stove.h`,
+    which the unit tests use too.
+  - The host platform has no Wi-Fi and no NVS: the lines under `#ifdef USE_ESP32` run only on a board. CI compiles
+    them in each example.
+  - A control test builds the component again with the deferred publish of the command result taken out: the
+    test of that fix must fail on it.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
 - `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100` and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
@@ -431,7 +444,7 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds are replaced.
 - Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
-  board's loop periods and the wire's speed. None runs ESPHome's own scheduler.
+  board's loop periods and the wire's speed. None runs ESPHome's own scheduler; the integration tests do.
 
 ### The examples' safety check
 

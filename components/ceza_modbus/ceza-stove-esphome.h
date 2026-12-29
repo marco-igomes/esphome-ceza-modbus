@@ -1,5 +1,5 @@
 // ESPHome binding of the stove: one ceza_modbus::Stove on the board's master, the current on
-// time persisted in NVS, and the helpers the entities call.
+// time persisted in NVS, and the helpers the entities call. On the host platform the on time stays in memory.
 //
 // get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
 #pragma once
@@ -15,7 +15,9 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/optional.h"
+#ifdef USE_ESP32
 #include "nvs.h"
+#endif
 
 namespace ceza_modbus {
 
@@ -43,6 +45,7 @@ inline OnTime &on_time() {
 
 // PERSISTENCE
 
+#ifdef USE_ESP32
 // Writes the current on time to NVS. Returns true when it was written.
 inline bool save_on_time() {
   nvs_handle_t storage;
@@ -70,6 +73,11 @@ inline void load_on_time() {
   nvs_get_u32(storage, STORAGE_ON_TIME_ENDED_KEY, &on_time().ended_at);
   nvs_close(storage);
 }
+#else
+// The host platform keeps the on time in memory: a program started again begins with none.
+inline bool save_on_time() { return true; }
+inline void load_on_time() {}
+#endif
 
 // Initialises the stove at boot: loads the persisted on time, logs every command taken and every result with its
 // source, and hands each result to `publish_result` inside the call that ended its command.
@@ -123,8 +131,9 @@ inline void log_values_page() {
     }
     const std::string value = stove().has_value(row.code) ? stove().get_string(row.code) : std::string("not read");
     RegisterLimits limits;
-    const bool has_limits = row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER &&
-                            bus().read_limits(row.address, limits) && !limits.is_whole_range();
+    // Only holding registers are written as registers
+    const bool has_limits =
+        row.write == WriteMethod::REGISTER && bus().read_limits(row.address, limits) && !limits.is_whole_range();
     if (has_limits) {
       ESP_LOGI(STOVE_TAG, "value %s=%s limits %d to %d step %u", row.code, value.c_str(),
                static_cast<int>(limits.minimum), static_cast<int>(limits.maximum),
@@ -199,8 +208,7 @@ inline float get_number_if_connected(const char *code) {
 
 // The code's value for a text sensor: "unknown" while disconnected or unread.
 // `to_string`, when given, converts the code's number: only for an UNSIGNED, SIGNED or BIT row of scale 1.
-inline esphome::optional<std::string> get_text_if_connected(const char *code,
-                                                            std::string (*to_string)(int) = nullptr) {
+inline std::string get_text_if_connected(const char *code, std::string (*to_string)(int) = nullptr) {
   return stove().get_text_if_connected(code, esphome::millis(), to_string);
 }
 

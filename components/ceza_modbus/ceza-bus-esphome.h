@@ -2,8 +2,6 @@
 // board info in the form the stove takes. One stove per board: bus() and stove() are singletons.
 #pragma once
 
-#include <array>
-#include <cstdio>
 #include <string>
 
 #include "ceza-bus.h"
@@ -29,36 +27,6 @@ inline Bus &bus() {
 }
 
 inline bool is_connected() { return bus().is_connected(esphome::millis()); }
-
-// Reads "192.0.2.10" into four numbers up to 255; `%3u` also takes white space and a sign before a number.
-inline bool parse_ip_address(const std::string &text, std::array<uint8_t, 4> &ip_address) {
-  unsigned numbers[4];
-  char rest;
-  const int read = std::sscanf(text.c_str(), "%3u.%3u.%3u.%3u%c", &numbers[0], &numbers[1], &numbers[2], &numbers[3],
-                               &rest);
-  if (read != 4) {
-    return false;
-  }
-  for (size_t index = 0; index < 4; index++) {
-    if (numbers[index] > 255) {
-      return false;
-    }
-    ip_address[index] = static_cast<uint8_t>(numbers[index]);
-  }
-  return true;
-}
-
-inline const char *answer_status_to_string(AnswerStatus status) {
-  switch (status) {
-    case AnswerStatus::ANSWERED:
-      return "answered";
-    case AnswerStatus::REFUSED:
-      return "refused";
-    case AnswerStatus::NO_ANSWER:
-      return "no answer";
-  }
-  return "";
-}
 
 // True for the requests of a poll round: the register reads and the two chrono reads.
 inline bool is_poll_request(const Frame &request) {

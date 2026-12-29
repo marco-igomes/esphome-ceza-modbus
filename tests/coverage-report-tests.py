@@ -1,5 +1,7 @@
 """Tests of coverage-report.py: it joins the counts of two programs, leaves out lines with no code, sets the
-excluded conditions apart, fails on an exclusion out of place and fails below a minimum.
+excluded conditions apart, fails on an exclusion out of place and fails below a minimum. It names a file of a
+subfolder by its path, counts a build's copy of the folder as the folder, joins coverage.py's counts of the Python
+files, and names the blocks only an ESP32 build compiles apart.
 
 Run with `python3 coverage-report-tests.py`; `make coverage` runs it first.
 """
@@ -29,6 +31,9 @@ OTHER_HEADER_NAME = "never-included.h"
 # The branch of line 2 as llvm-cov exports it: line, column, end line, end column, true count, false count, file,
 # expanded file, kind
 BRANCH_LINE = 2
+# A Python file of 5 lines: 1, 3, 4 and 5 run; line 3 goes on to line 4 or line 5
+PYTHON_NAME = "sensor/__init__.py"
+PYTHON_SOURCE = "import x\n\nif x.y:\n    z = 1\nz = 2\n"
 
 
 def lcov(folder: Path, counts: dict[int, int]) -> str:
@@ -51,6 +56,23 @@ class CoverageReportTest(unittest.TestCase):
         self.folder.mkdir()
         (self.folder / HEADER_NAME).write_text(HEADER)
         (self.folder / OTHER_HEADER_NAME).write_text("int y;\n")
+
+    def copy(self, text: str = HEADER) -> Path:
+        """A build's copy of the folder, with the header in it; the copy."""
+        copy = self.root / "build" / "src" / self.folder.name
+        copy.mkdir(parents=True)
+        (copy / HEADER_NAME).write_text(text)
+        return copy
+
+    def python_export(self, name: str, executed, missing, executed_branches, missing_branches) -> Path:
+        """A coverage.py export of the Python file: its lines run and not, its branches taken and not."""
+        (self.folder / PYTHON_NAME).parent.mkdir(exist_ok=True)
+        (self.folder / PYTHON_NAME).write_text(PYTHON_SOURCE)
+        measured = {"executed_lines": executed, "missing_lines": missing, "executed_branches": executed_branches,
+                    "missing_branches": missing_branches}
+        path = self.root / f"{name}.json"
+        path.write_text(json.dumps({"meta": {"format": 3}, "files": {str(self.folder / PYTHON_NAME): measured}}))
+        return path
 
     def exports(self, first_lines, first_branch, second_lines, second_branch) -> list[Path]:
         """Two programs' exports: lines as {line: count}, the branch as (true count, false count)."""
@@ -140,7 +162,7 @@ class CoverageReportTest(unittest.TestCase):
                 self.assertIn(f"EXCLUSION MOVED: {problem}", output)
                 self.assertIn("Excluded: 0\n", output)
 
-    def test_stops_on_an_exclusion_without_a_condition_or_a_reason_or_of_another_header(self):
+    def test_stops_on_an_exclusion_without_a_condition_or_a_reason_or_of_another_file(self):
         exports = self.exports({2: 1}, (1, 1), {}, (0, 0))
         for exclusions in (f"{HEADER_NAME}:2 `x`\n", f"{HEADER_NAME}:2 x a reason\n", f"{HEADER_NAME}:2 `x a reason\n",
                            f"{HEADER_NAME}:2 `` a reason\n", "other.h:2 `x` a reason\n",
@@ -148,7 +170,7 @@ class CoverageReportTest(unittest.TestCase):
             with self.subTest(exclusions):
                 code, output = self.run_report(exports, exclusions)
                 self.assertEqual(code, 2, output)
-                self.assertIn("exclusions.txt:1: write <header>:<line> `<condition>` <reason>", output)
+                self.assertIn("exclusions.txt:1: write <file>:<line> `<condition>` <reason>", output)
 
     def test_fails_on_an_excluded_condition_where_more_than_one_branch_starts(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 0), {}, (0, 0))
@@ -191,26 +213,97 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn(f"Lines never run: 1\n  {HEADER_NAME}:5\n", output)
         self.assertIn(f"Branch sides never taken: 1\n  {HEADER_NAME}:2:5 false side\n", output)
 
-    def test_fails_on_a_header_left_out_that_left_out_does_not_name(self):
+    def test_fails_on_a_file_left_out_that_left_out_does_not_name(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))
         code, output = self.run_report(exports, None, "--min-lines", "100", "--min-branches", "100", left_out=())
         self.assertEqual(code, 1, output)
-        self.assertIn(f"HEADER NOT COUNTED: {OTHER_HEADER_NAME}: no test program includes it", output)
+        self.assertIn(f"FILE NOT COUNTED: {OTHER_HEADER_NAME}: no export names it", output)
         code, output = self.run_report(exports, None, left_out=(HEADER_NAME,))
         self.assertEqual(code, 1, output)
-        self.assertIn(f"HEADER NOT COUNTED: {OTHER_HEADER_NAME}", output)
+        self.assertIn(f"FILE NOT COUNTED: {OTHER_HEADER_NAME}", output)
+
+    def test_names_a_file_of_a_subfolder_by_its_path(self):
+        (self.folder / "sensor").mkdir()
+        (self.folder / "sensor" / "made-up.cpp").write_text(HEADER)
+        (self.root / "sub.lcov").write_text(f"SF:{self.folder / 'sensor' / 'made-up.cpp'}\nDA:2,1\nDA:3,0\n")
+        code, output = self.run_report([self.root / "sub.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertIn("Lines never run: 1\n  sensor/made-up.cpp:3\n", output)
+
+    def test_counts_a_copy_of_the_folder_as_the_folder(self):
+        copy = self.copy()
+        (copy / "only-in-the-copy.h").write_text("int z;\n")
+        exports = self.exports({2: 1, 3: 1, 5: 0, 6: 1}, (1, 0), {}, (0, 0))
+        (self.root / "copy.lcov").write_text(lcov(copy, {5: 1}) + f"SF:{copy / 'only-in-the-copy.h'}\nDA:1,0\n")
+        (self.root / "copy.json").write_text(branches_json(copy, 0, 1))
+        code, output = self.run_report([*exports, self.root / "copy.lcov", self.root / "copy.json"], None,
+                                       "--min-lines", "100", "--min-branches", "100", "--copies",
+                                       str(self.root / "build"))
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{HEADER_NAME:<28}      4      4   100.00         2      2    100.00", output)
+        self.assertNotIn("only-in-the-copy.h", output)
+
+    def test_leaves_out_a_copy_outside_the_copies_folders(self):
+        copy = self.copy()
+        exports = self.exports({2: 1, 3: 1, 5: 0, 6: 1}, (1, 0), {}, (0, 0))
+        (self.root / "copy.lcov").write_text(lcov(copy, {5: 1}))
+        code, output = self.run_report([*exports, self.root / "copy.lcov"])
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"Lines never run: 1\n  {HEADER_NAME}:5\n", output)
+
+    def test_stops_on_a_copy_that_differs_from_the_folder(self):
+        copy = self.copy(HEADER + "int changed;\n")
+        (self.root / "copy.lcov").write_text(lcov(copy, {5: 1}))
+        code, output = self.run_report([self.root / "copy.lcov"], None, "--copies", str(self.root / "build"))
+        self.assertEqual(code, 2, output)
+        self.assertIn(f"is a copy of {HEADER_NAME} that differs from it", output)
+
+    def test_joins_the_lines_and_branches_of_two_python_exports(self):
+        first = self.python_export("first-python", [1, 3, 5], [4], [[3, 5]], [[3, 4]])
+        second = self.python_export("second-python", [1, 3, 4, 5], [], [[3, 4]], [])
+        code, output = self.run_report([first, second], None, "--min-lines", "100", "--min-branches", "100",
+                                       left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{PYTHON_NAME:<28}      4      4   100.00         2      2    100.00", output)
+
+    def test_names_each_python_line_never_run_and_each_side_never_taken(self):
+        export = self.python_export("python", [1, 3, 5], [4], [[3, 5]], [[3, 4], [5, -1]])
+        code, output = self.run_report([export], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"Lines never run: 1\n  {PYTHON_NAME}:4\n", output)
+        self.assertIn(f"Branch sides never taken: 2\n  {PYTHON_NAME}:3 to line 4\n  {PYTHON_NAME}:5 to the exit\n",
+                      output)
+
+    def test_stops_on_a_python_export_without_branch_coverage(self):
+        export = self.python_export("python", [1, 3, 5], [4], [], [])
+        data = json.loads(export.read_text())
+        del data["files"][str(self.folder / PYTHON_NAME)]["executed_branches"]
+        export.write_text(json.dumps(data))
+        code, output = self.run_report([export], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 2, output)
+        self.assertIn("measured without branch coverage", output)
+
+    def test_names_the_blocks_only_an_esp32_build_compiles_apart(self):
+        (self.folder / "board.cpp").write_text(
+            "#ifdef USE_ESP32\n#include \"esp.h\"\n#endif\nint f() {\n#ifdef USE_ESP32\n  return 1;\n  // why\n"
+            "  int x = 2;\n#if 0\n  y();\n#endif\n#else\n  return 0;\n#endif\n}\n")
+        (self.root / "board.lcov").write_text(f"SF:{self.folder / 'board.cpp'}\nDA:4,1\nDA:13,1\nDA:15,1\n")
+        code, output = self.run_report([self.root / "board.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{'board.cpp':<28}      3      3   100.00", output)
+        self.assertIn("Blocks only an ESP32 build compiles, not counted: 1\n  board.cpp:6-10\n", output)
 
     def test_stops_without_a_line_of_the_folder(self):
         (self.root / "empty.lcov").write_text("SF:/somewhere/else.h\nDA:1,1\nend_of_record\n")
         code, output = self.run_report([self.root / "empty.lcov"])
         self.assertEqual(code, 2, output)
-        self.assertIn("no line of a header of the folder", output)
+        self.assertIn("no line of a file of the folder", output)
 
     def test_stops_on_a_branch_minimum_without_a_branch_of_the_folder(self):
         (self.root / "lines.lcov").write_text(lcov(self.folder, {2: 1, 3: 1, 5: 1, 6: 1}))
         code, output = self.run_report([self.root / "lines.lcov"], None, "--min-branches", "100")
         self.assertEqual(code, 2, output)
-        self.assertIn("--min-branches with no branch of a header of the folder", output)
+        self.assertIn("--min-branches with no branch of a file of the folder", output)
 
     def test_stops_on_an_export_of_another_kind(self):
         (self.root / "counts.txt").write_text("")
@@ -225,13 +318,13 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn(f"{HEADER_NAME:<28}      4      4   100.00", output)
         self.assertIn("Lines never run: 0\n", output)
 
-    def test_stops_on_a_folder_with_no_header(self):
+    def test_stops_on_a_folder_with_no_source_file(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))
         self.folder = self.root / "empty"
         self.folder.mkdir()
         code, output = self.run_report(exports)
         self.assertEqual(code, 2, output)
-        self.assertIn("no header in", output)
+        self.assertIn("no source file in", output)
 
     def test_stops_on_an_export_it_cannot_read(self):
         (self.root / "broken.json").write_text("{")

@@ -46,11 +46,23 @@ jobs:
         run: >-
           make -C tests CXX=clang++ BUILD=build/sanitize
           SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
-      # Once per run; clang, llvm-profdata and llvm-cov of the same LLVM version
-      - name: Coverage, 100% of lines and branches
-        if: matrix.cxx == 'clang++'
-        env:
-          LLVM_VERSION: "18"
+
+  # The unit tests, the config tests and the integration tests together, so every file of the component counts
+  coverage:
+    name: Coverage, 100% of lines and branches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LLVM_VERSION: "18"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # clang, llvm-profdata and llvm-cov of the same LLVM version
+      - name: Install clang, ESPHome and coverage.py
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
@@ -58,8 +70,12 @@ jobs:
           "clang++-$LLVM_VERSION" --version
           "llvm-profdata-$LLVM_VERSION" --version
           "llvm-cov-$LLVM_VERSION" --version
-          make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100 COVERAGE_CXX="clang++-$LLVM_VERSION" \
-            LLVM_PROFDATA="llvm-profdata-$LLVM_VERSION" LLVM_COV="llvm-cov-$LLVM_VERSION"
+          pip install "esphome==$ESPHOME_CURRENT" "coverage==7.18.1"
+      - name: Coverage
+        run: >-
+          make -C tests coverage INTEGRATION=1 MIN_LINES=100 MIN_BRANCHES=100 ESPHOME=esphome PYTHON=python3
+          COVERAGE_CXX="clang++-$LLVM_VERSION" COVERAGE_CC="clang-$LLVM_VERSION"
+          LLVM_PROFDATA="llvm-profdata-$LLVM_VERSION" LLVM_COV="llvm-cov-$LLVM_VERSION"
 
   esphome:
     name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
@@ -104,3 +120,7 @@ jobs:
       - name: Config tests
         if: matrix.example == 'esp32-devkit'
         run: make -C tests config-tests COMPILE=${{ matrix.esphome == env.ESPHOME_CURRENT && '1' || '' }}
+      # Once per version: the component on ESPHome's host platform, against the fake stove
+      - name: Integration tests
+        if: matrix.example == 'esp32-devkit'
+        run: make -C tests integration-tests

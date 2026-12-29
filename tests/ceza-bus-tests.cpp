@@ -1,5 +1,5 @@
 // Host tests of ceza-bus.h: the poll round and its pacing, the link state, the register image, writes
-// with their read-back, and the board info. The stove is a stand-in from test-support.h.
+// with their read-back, and the board info. The stove is a stand-in from simulated-stove.h.
 #include "test-runner.h"
 #include "test-support.h"
 
@@ -3212,6 +3212,32 @@ TEST(a_write_answer_naming_another_register_ends_with_no_answer_and_no_read_back
   CHECK(bench.has_sent(TARGET_WRITE_PREFIX_HEX, sent_before));
   CHECK(!bench.has_sent("010300080001", sent_before));
   CHECK(results.ended.size() == 1u && results.ended[0] == WriteResult::NO_ANSWER);
+}
+
+TEST(an_ip_address_is_read_as_four_numbers_up_to_255) {
+  std::array<uint8_t, 4> ip_address = {9, 9, 9, 9};
+  CHECK(parse_ip_address("192.0.2.10", ip_address));
+  CHECK(ip_address == (std::array<uint8_t, 4>{192, 0, 2, 10}));
+  CHECK(parse_ip_address("192.0.2.255", ip_address));
+  CHECK(ip_address == (std::array<uint8_t, 4>{192, 0, 2, 255}));
+}
+
+TEST(a_text_that_is_not_an_ip_address_is_refused) {
+  for (const char *text : {"", "192.0.2", "192.0.2.", "192.0.2.10.5", "192.0.2.10 ", "192.0.2.x", "1920.0.2.10"}) {
+    std::array<uint8_t, 4> ip_address = {0, 0, 0, 0};
+    CHECK(!parse_ip_address(text, ip_address));
+  }
+  for (const char *text : {"256.0.2.10", "192.256.2.10", "192.0.256.10", "192.0.2.256", "999.0.2.10"}) {
+    std::array<uint8_t, 4> ip_address = {0, 0, 0, 0};
+    CHECK(!parse_ip_address(text, ip_address));
+  }
+}
+
+TEST(each_answer_status_has_its_own_text_and_a_status_with_no_name_has_none) {
+  CHECK_TEXT(answer_status_to_string(AnswerStatus::ANSWERED), "answered");
+  CHECK_TEXT(answer_status_to_string(AnswerStatus::REFUSED), "refused");
+  CHECK_TEXT(answer_status_to_string(AnswerStatus::NO_ANSWER), "no answer");
+  CHECK_TEXT(answer_status_to_string(static_cast<AnswerStatus>(0xFE)), "");
 }
 
 TEST(a_clock_write_the_stove_refuses_is_logged_with_its_exception_code) {

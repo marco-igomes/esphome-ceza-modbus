@@ -357,6 +357,12 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                           device_file(shipped, f"case-inverted-{switch_index}-{value}", extra=switch),
                           "Inverted is not supported for this platform!", is_one_message=True)
 
+    # An entity key whose value is not a mapping goes past the defaults and the boot state check to ESPHome's schema
+    run.check_refused("switch key with a value that is not a mapping refused",
+                      device_file(shipped, "case-switch-not-a-mapping",
+                                  extra="switch:\n  - platform: ceza_modbus\n    eco_stop: true\n"),
+                      "expected a dictionary.", is_one_message=True)
+
     run.check_refused("arduino framework refused",
                       device_file(shipped, "case-arduino", extra="esp32:\n  framework:\n    type: arduino\n"),
                       "This component needs the ESP-IDF framework: set `framework: type: esp-idf`.",
