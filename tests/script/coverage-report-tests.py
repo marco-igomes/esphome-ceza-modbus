@@ -213,6 +213,17 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn(f"Lines never run: 1\n  {HEADER_NAME}:5\n", output)
         self.assertIn(f"Branch sides never taken: 1\n  {HEADER_NAME}:2:5 false side\n", output)
 
+    def test_does_not_check_an_exclusion_of_a_file_left_out_on_purpose(self):
+        exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))
+        exclusions = f"{OTHER_HEADER_NAME}:1 `y` a reason\n"
+        code, output = self.run_report(exports, exclusions, "--min-lines", "100", "--min-branches", "100")
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"Exclusions of files left out, not checked: 1\n  {OTHER_HEADER_NAME}:1 `y`\n", output)
+        self.assertIn("Excluded: 0\n", output)
+        code, output = self.run_report(exports, exclusions, left_out=())
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"EXCLUSION MOVED: {OTHER_HEADER_NAME}:1:5 `y` is not a branch", output)
+
     def test_fails_on_a_file_left_out_that_left_out_does_not_name(self):
         exports = self.exports({2: 1, 3: 1, 5: 1, 6: 1}, (1, 1), {}, (0, 0))
         code, output = self.run_report(exports, None, "--min-lines", "100", "--min-branches", "100", left_out=())

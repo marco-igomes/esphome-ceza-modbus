@@ -22,7 +22,8 @@ and a branch side is taken when any program took it.
   - each line of the exclusions file, <file>:<line> `<condition>` <reason>, leaves the two sides of a C++ condition
     that is never false out of the totals; they are printed apart. `#` starts a comment line. The report fails when
     the line no longer holds the condition's text once, when no branch or more than one starts there, when both its
-    sides were taken, or when its true side was never taken
+    sides were taken, or when its true side was never taken. An exclusion of a file named with --left-out that no
+    export names is not checked, and named apart
   - a file of the folder that no export names is named at the end and not counted; the report fails unless it is
     named with --left-out
 
@@ -302,9 +303,13 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
         raise CannotRun("--min-branches with no branch of a file of the folder in the exports")
     source = {name: path.read_text(encoding="utf-8").splitlines() for name, path in sources.paths.items()}
     code_lines = {key: count for key, count in counts.lines.items() if is_code(source[key[0]][key[1] - 1])}
-    excluded, problems = place_exclusions(exclusions, source, counts.branches)
-
     included = sorted({key[0] for key in code_lines})
+    # An exclusion of a file left out with --left-out has no branch in this run
+    not_checked = sorted(key for key in exclusions
+                         if key[0] not in included and key[0] in (left_out_on_purpose or []))
+    excluded, problems = place_exclusions({key: reason for key, reason in exclusions.items()
+                                           if key not in not_checked}, source, counts.branches)
+
     width = max([MIN_NAME_WIDTH, *(len(name) + 2 for name in included)])
     rows = [f"{'File':<{width}}{'Lines':>7}{'Run':>7}{'Line %':>9}{'Branches':>10}{'Taken':>7}{'Branch %':>10}"]
     not_run, not_taken, esp32_only = [], [], []
@@ -350,6 +355,8 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
     rows += ["", f"Lines never run: {len(not_run)}", *not_run]
     rows += ["", f"Branch sides never taken: {len(not_taken)}", *not_taken]
     rows += ["", f"Excluded: {len(excluded)}", *[excluded[key] for key in sorted(excluded)]]
+    rows += ["", f"Exclusions of files left out, not checked: {len(not_checked)}",
+             *[f"  {name}:{line} `{condition}`" for name, line, condition in not_checked]]
     rows += ["", f"Blocks only an ESP32 build compiles, not counted: {len(esp32_only)}", *esp32_only]
     not_included = [name for name in sources.paths if name not in included]
     rows += ["", "Files no export names, not counted: " + (", ".join(not_included) or "none")]

@@ -71,7 +71,8 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
   needs clang, `llvm-profdata`, `llvm-cov`, ESPHome, and coverage.py in the Python that has ESPHome. It runs the
   unit tests, the config tests and the integration tests, prints the lines and branches each file of the
   component runs, and fails below 100 %.
-  - Without `INTEGRATION=1` it needs no ESPHome, and counts only the C++ headers the unit tests build.
+  - Without `INTEGRATION=1` it needs no ESPHome, and counts only the C++ headers the unit tests build. It names
+    the entries of `tests/coverage-exclusions.txt` for the other files apart, and does not check them.
   - The host platform has no Wi-Fi and no NVS: the report names the blocks under `#ifdef USE_ESP32` apart and does
     not count them. CI compiles them in each example. It fails on a block under any other condition that no
     measured build compiles.
