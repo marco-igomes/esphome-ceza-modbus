@@ -28,8 +28,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parent
+TESTS = Path(__file__).resolve().parent.parent
 REPOSITORY = TESTS.parent
+SCRIPTS = REPOSITORY / "script"
 COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 EXAMPLE = REPOSITORY / "examples" / "esp32-devkit.yaml"
 TEST_TABLE = TESTS / "fixtures" / "ceza-made-up-registers.h"
@@ -38,8 +39,8 @@ DEFAULT_WORK_FOLDER = TESTS / "build" / "config-tests"
 
 
 def load_module(name: str):
-    """Loads `tests/<name>.py` as a module."""
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    """Loads `script/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its module up in sys.modules
     sys.modules[spec.name] = module

@@ -1,5 +1,6 @@
 # Integration test build: every entity of the component, commands on, the board info sent, VERBOSE logs. The stove
-# is the fake stove of tests/integration/components; the runner tests/integration-tests.py builds and drives it.
+# is the fake stove of tests/integration/components; the runner tests/integration/integration-tests.py builds and
+# drives it.
 
 # The runner sets other values for its control build, the component with a fix taken out, and for coverage
 substitutions:

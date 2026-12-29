@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: IP addresses, MAC addresses, Wi-Fi names and other private values
-        run: python3 tests/check-private-data.py
+        run: python3 script/check-private-data.py
 
   secrets:
     name: Secret scan

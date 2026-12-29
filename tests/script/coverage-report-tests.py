@@ -18,8 +18,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location("coverage_report", TESTS / "coverage-report.py")
+SCRIPTS = Path(__file__).resolve().parents[2] / "script"
+SPEC = importlib.util.spec_from_file_location("coverage_report", SCRIPTS / "coverage-report.py")
 COVERAGE_REPORT = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = COVERAGE_REPORT
 SPEC.loader.exec_module(COVERAGE_REPORT)

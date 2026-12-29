@@ -1,4 +1,4 @@
-# Builds and runs the host tests, then the checks of the folder.
+# Builds and runs the host tests of unit/, then the checks of ../script/.
 # Needs a C++20 compiler, python3 (3.9 or newer) and, for the checks' own tests, git (2.32 or newer).
 #
 #   make                                   every test program and every check
@@ -39,19 +39,21 @@ ESPHOME ?= esphome
 CXXFLAGS ?= -std=c++20 -O0 -g -Wall -Wextra -Werror -Wno-unused-parameter
 SANITIZE ?=
 TABLE ?= ceza-ph2-registers.h
-INCLUDES := -Istubs -I../components/ceza_modbus -DCEZA_TABLE_HEADER='"$(TABLE)"'
+# The full path of fixtures/ lets a test program find its files from wherever it runs
+INCLUDES := -Iunit/stubs -I$(CURDIR)/fixtures -I../components/ceza_modbus -DCEZA_TABLE_HEADER='"$(TABLE)"'
 BUILD := build
-PROGRAMS := $(patsubst %.cpp,$(BUILD)/%,$(wildcard *-tests.cpp))
-CHECKS := $(sort $(wildcard check-*.py))
+PROGRAMS := $(patsubst unit/%.cpp,$(BUILD)/%,$(wildcard unit/*-tests.cpp))
+SCRIPTS := ../script
+CHECKS := $(sort $(wildcard $(SCRIPTS)/check-*.py))
 COMPONENT := ../components/ceza_modbus
-HEADERS := $(wildcard *.h fixtures/*.h $(COMPONENT)/*.h)
+HEADERS := $(wildcard unit/*.h fixtures/*.h $(COMPONENT)/*.h)
 COVERAGE_CXX ?= clang++
 COVERAGE_CC ?= clang
 XCRUN := $(if $(shell command -v xcrun),xcrun )
 LLVM_PROFDATA ?= $(XCRUN)llvm-profdata
 LLVM_COV ?= $(XCRUN)llvm-cov
 COVERAGE := $(BUILD)/coverage
-COVERAGE_PROGRAMS := $(patsubst %.cpp,$(COVERAGE)/%,$(wildcard *-tests.cpp))
+COVERAGE_PROGRAMS := $(patsubst unit/%.cpp,$(COVERAGE)/%,$(wildcard unit/*-tests.cpp))
 INTEGRATION_WORK := $(BUILD)/integration
 # ESPHome's own folder for the integration tests' builds, kept from run to run
 INTEGRATION_ESPHOME := $(BUILD)/integration-esphome
@@ -80,44 +82,45 @@ test: $(PROGRAMS)
 # The stove's tests are built from two source files. The second goes first on the link line: the program then keeps
 # that file's copy of each inline function both use
 SECOND_SOURCE :=
-$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: SECOND_SOURCE := $(CURDIR)/second-source-file.cpp
-$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: second-source-file.cpp
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: SECOND_SOURCE := $(CURDIR)/unit/second-source-file.cpp
+$(BUILD)/ceza-stove-tests $(COVERAGE)/ceza-stove-tests: unit/second-source-file.cpp
 
-# The full path of the source lets a test program find fixtures/ from wherever it runs
-$(BUILD)/%: %.cpp $(HEADERS)
+$(BUILD)/%: unit/%.cpp $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(SANITIZE) $(INCLUDES) -o $@ $(SECOND_SOURCE) $(CURDIR)/$<
 
 checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
-	$(PYTHON) checks-tests.py
+	$(PYTHON) script/checks-tests.py
 
 # Not part of `test`, which needs no ESPHome
 examples:
 	rm -f $(BUILD)/examples/*.yaml $(BUILD)/examples/*.yaml.config
-	$(PYTHON) example-source.py --out $(BUILD)/examples
+	$(PYTHON) $(SCRIPTS)/example-source.py --out $(BUILD)/examples
 	for example in $(BUILD)/examples/*.yaml; do \
 	  case "$$example" in \
 	    */secrets.yaml) ;; \
 	    *) $(ESPHOME) config "$$example" > "$$example.config" || { cat "$$example.config"; exit 1; } ;; \
 	  esac; \
 	done
-	$(PYTHON) check-stove-safety.py --esphome-config $(BUILD)/examples/*.yaml.config
-	$(PYTHON) loaded-example-tests.py
+	$(PYTHON) $(SCRIPTS)/check-stove-safety.py --esphome-config $(BUILD)/examples/*.yaml.config
+	$(PYTHON) script/loaded-example-tests.py
 
 # Not part of `test`, which needs no ESPHome
 config-tests:
 	rm -rf $(BUILD)/config-tests
-	$(PYTHON) component-config-tests.py --esphome $(ESPHOME) --work $(BUILD)/config-tests $(if $(COMPILE),--compile)
+	$(PYTHON) config/component-config-tests.py --esphome $(ESPHOME) --work $(BUILD)/config-tests \
+	  $(if $(COMPILE),--compile)
 
 # Not part of `test`, which needs no ESPHome
 integration-tests:
 	rm -rf $(INTEGRATION_WORK)
-	$(PYTHON) integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) --esphome-data $(INTEGRATION_ESPHOME)
+	$(PYTHON) integration/integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) \
+	  --esphome-data $(INTEGRATION_ESPHOME)
 
 # Not part of `test`, which needs no clang; each program's counts are exported as lines (lcov) and branches (JSON)
 coverage: $(COVERAGE_PROGRAMS)
-	$(PYTHON) coverage-report-tests.py
+	$(PYTHON) script/coverage-report-tests.py
 	@for program in $(COVERAGE_PROGRAMS); do echo "$$program"; \
 	  LLVM_PROFILE_FILE=$$program.profraw ./$$program || exit 1; \
 	  $(LLVM_PROFDATA) merge -sparse -o $$program.profdata $$program.profraw || exit 1; \
@@ -127,11 +130,11 @@ coverage: $(COVERAGE_PROGRAMS)
 ifneq ($(INTEGRATION),)
 	rm -rf $(PYTHON_COVERAGE) $(BUILD)/config-tests $(INTEGRATION_WORK)
 	mkdir -p $(PYTHON_COVERAGE)
-	$(PYTHON_COVERAGE_RUN) run --rcfile=coverage-python.ini component-config-tests.py --esphome $(ESPHOME) \
+	$(PYTHON_COVERAGE_RUN) run --rcfile=coverage-python.ini config/component-config-tests.py --esphome $(ESPHOME) \
 	  --work $(BUILD)/config-tests
 	CXX="$(COVERAGE_CXX)" CC="$(COVERAGE_CC)" $(PYTHON_COVERAGE_RUN) run --rcfile=coverage-python.ini \
-	  integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) --esphome-data $(INTEGRATION_ESPHOME) \
-	  --coverage
+	  integration/integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) \
+	  --esphome-data $(INTEGRATION_ESPHOME) --coverage
 	$(PYTHON_COVERAGE_RUN) combine --rcfile=coverage-python.ini --quiet
 	$(PYTHON_COVERAGE_RUN) json --rcfile=coverage-python.ini --quiet -o $(PYTHON_COVERAGE)/python.json
 	@for build in $(INTEGRATION_BUILDS); do echo "$$build"; \
@@ -142,13 +145,13 @@ ifneq ($(INTEGRATION),)
 	  $(LLVM_COV) export -format=text -instr-profile $$counts.profdata $$program > $$counts.json || exit 1; \
 	done
 endif
-	$(PYTHON) coverage-report.py --folder $(COMPONENT) --exclusions coverage-exclusions.txt \
+	$(PYTHON) $(SCRIPTS)/coverage-report.py --folder $(COMPONENT) --exclusions coverage-exclusions.txt \
 	  $(addprefix --left-out ,$(COVERAGE_LEFT_OUT)) \
 	  $(if $(INTEGRATION),$(addprefix --copies ,$(INTEGRATION_ESPHOME) $(INTEGRATION_WORK) $(BUILD)/config-tests)) \
 	  $(if $(MIN_LINES),--min-lines $(MIN_LINES)) $(if $(MIN_BRANCHES),--min-branches $(MIN_BRANCHES)) \
 	  $(COVERAGE_EXPORTS)
 
-$(COVERAGE)/%: %.cpp $(HEADERS)
+$(COVERAGE)/%: unit/%.cpp $(HEADERS)
 	@mkdir -p $(COVERAGE)
 	$(COVERAGE_CXX) $(CXXFLAGS) -fprofile-instr-generate -fcoverage-mapping $(INCLUDES) -o $@ $(SECOND_SOURCE) \
 	  $(CURDIR)/$<

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable
 
-TESTS = Path(__file__).resolve().parent
+TESTS = Path(__file__).resolve().parent.parent
 REPOSITORY = TESTS.parent
 COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 DEVICES = TESTS / "integration" / "devices"

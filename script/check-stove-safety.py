@@ -80,7 +80,7 @@ except ImportError:
     yaml = None
 
 FOLDER = Path(__file__).resolve().parent.parent
-EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "tests" / "example-source.py")
+EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "script" / "example-source.py")
 EXAMPLE_SOURCE = importlib.util.module_from_spec(EXAMPLE_SOURCE_SPEC)
 sys.modules[EXAMPLE_SOURCE_SPEC.name] = EXAMPLE_SOURCE
 EXAMPLE_SOURCE_SPEC.loader.exec_module(EXAMPLE_SOURCE)

@@ -15,6 +15,9 @@
   `has_known_state`, `send_command_pair` and `report_not_sent`. `get_text_if_connected` returns the text, not an
   `optional`. A device file's lambda that used them no longer compiles: it can call the methods of
   `ceza_modbus::stove()` in `ceza-stove.h` instead.
+- The check scripts moved from `tests/` to `script/`, and each kind of test to a folder of its own in `tests/`
+  ([How it works](docs/how-it-works.md#tests)). Before publishing a fork, run `python3 script/check-private-data.py`.
+  The `make -C tests` commands are the same.
 
 ## v0.2.0 (2026-12-28)
 

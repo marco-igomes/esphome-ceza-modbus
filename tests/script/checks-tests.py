@@ -1,4 +1,4 @@
-"""Tests of the folder's check-*.py scripts: each finds every planted break once and passes the files near a rule.
+"""Tests of the check-*.py scripts of script/: each finds every planted break once and passes the files near a rule.
 Also the two refusals of example-source.py.
 
 Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
@@ -19,12 +19,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-TESTS = Path(__file__).resolve().parent
+REPOSITORY = Path(__file__).resolve().parents[2]
+SCRIPTS = REPOSITORY / "script"
 
 
 def load_module(name: str):
-    """Loads `tests/<name>.py` as a module."""
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    """Loads `script/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its module up in sys.modules
     sys.modules[spec.name] = module
@@ -363,7 +364,7 @@ CLEAN_EXAMPLE = (
 )
 
 # The component's folder, which the stove safety check reads beside the examples
-COMPONENT = TESTS.parent / "components" / "ceza_modbus"
+COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 # The file and the line of the call of setup_bus in the hub
 SETUP_BUS_FILE = "ceza-modbus.cpp"
 SETUP_BUS_LINE = "  setup_bus(this->uart_, this->read_only_, this->send_board_info_);\n"
@@ -551,11 +552,12 @@ PLANTED_HEADER_PASSES = {
     "in_a_macro": "#define ROWS \\\n  constexpr CodeRow TABLE[] = {{1}};\n",
 }
 # Where the header table check must read: each folder of the component and of the tests
-PLANTED_HEADER_PATHS = ("components/ceza_modbus/a.h", "components/ceza_modbus/sensor/a.h", "tests/a.h",
-                        "tests/fixtures/a.h", "tests/stubs/esphome/a.h")
+PLANTED_HEADER_PATHS = ("components/ceza_modbus/a.h", "components/ceza_modbus/sensor/a.h", "tests/fixtures/a.h",
+                        "tests/unit/a.h", "tests/unit/stubs/esphome/a.h",
+                        "tests/integration/components/fake_stove/a.h")
 
 # The example with the status LED
-STATUS_LED_EXAMPLE = TESTS.parent / "examples" / "m5stack-atom-lite.yaml"
+STATUS_LED_EXAMPLE = REPOSITORY / "examples" / "m5stack-atom-lite.yaml"
 # The example's last line: scripts and intervals added after it go at the end of the file
 LAST_LINE = "      - delay: 30s\n"
 # The one action of device_script_show_when_connected
@@ -705,7 +707,7 @@ def run_private_data_check(folder: Path) -> tuple[int, list[str]]:
     """The exit code and the output lines of a copy of the private data check, run at its stand-in's place in
     `folder`."""
     check = folder / CHECK_STAND_IN
-    shutil.copyfile(TESTS / "check-private-data.py", check)
+    shutil.copyfile(SCRIPTS / "check-private-data.py", check)
     run = subprocess.run([sys.executable, str(check)], capture_output=True, text=True)
     return run.returncode, run.stdout.splitlines()
 
@@ -1011,7 +1013,7 @@ class PrivateDataPublishedFilesCheckTest(CheckTest):
     def test_reads_every_file_when_git_ignores_this_check(self):
         folder = planted_git_repository(self.folder("check_ignored"), {})
         (folder / ".git" / "info").mkdir(exist_ok=True)
-        (folder / ".git" / "info" / "exclude").write_text("tests/\n", encoding="utf-8")
+        (folder / ".git" / "info" / "exclude").write_text("script/\n", encoding="utf-8")
         self.assertEqual(private_data_files(folder),
                          [".DS_Store", ".gitignore", "examples/secrets.yaml", CHECK_STAND_IN])
 
@@ -1126,7 +1128,7 @@ class StoveSafetyCheckTest(CheckTest):
 
     def test_each_list_entry_is_in_an_example(self):
         platforms, keys, texts = set(), set(), []
-        for path in (TESTS.parent / "examples").glob("*.yaml"):
+        for path in (REPOSITORY / "examples").glob("*.yaml"):
             if path.name in STOVE_SAFETY.SECRETS_FILES:
                 continue
             text = path.read_text(encoding="utf-8")
@@ -1209,7 +1211,7 @@ class HeaderTableCheckTest(CheckTest):
     def header_folder(self, name: str, files: dict[str, str]) -> Path:
         """A folder with a header of the component and one of the tests that hold no table, and `files`."""
         return files_folder(self.folder(name), {"components/ceza_modbus/none.h": self.NO_TABLE,
-                                                "tests/none.h": self.NO_TABLE, **files})
+                                                "tests/unit/none.h": self.NO_TABLE, **files})
 
     def test_passes_the_folder(self):
         self.assertEqual(HEADER_TABLES.problems(), [])
@@ -1239,14 +1241,14 @@ class HeaderTableCheckTest(CheckTest):
         self.assertEqual(HEADER_TABLES.problems(folder), [])
 
     def test_stops_without_a_header(self):
-        for name, path in (("no_component", "tests/a.h"), ("no_tests", "components/ceza_modbus/a.h")):
+        for name, path in (("no_component", "tests/unit/a.h"), ("no_tests", "components/ceza_modbus/a.h")):
             with self.subTest(name), self.assertRaisesRegex(SystemExit, "no header found in .*the check cannot run"):
                 HEADER_TABLES.problems(files_folder(self.folder(name), {path: self.NO_TABLE}))
 
     def test_stops_at_braces_that_do_not_pair(self):
         for name, text in (("no_end", "namespace a {\n"), ("no_start", "}\n")):
             with self.subTest(name), self.assertRaisesRegex(SystemExit, "a.h: a . without its .: the check cannot run"):
-                HEADER_TABLES.problems(self.header_folder(name, {"tests/a.h": text}))
+                HEADER_TABLES.problems(self.header_folder(name, {"tests/unit/a.h": text}))
 
 
 class StatusLedCheckTest(CheckTest):

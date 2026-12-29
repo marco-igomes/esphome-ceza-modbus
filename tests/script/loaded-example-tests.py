@@ -11,12 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-TESTS = Path(__file__).resolve().parent
+SCRIPTS = Path(__file__).resolve().parents[2] / "script"
 
 
 def load_module(name: str):
-    """Loads `tests/<name>.py` as a module."""
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    """Loads `script/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its module up in sys.modules
     sys.modules[spec.name] = module

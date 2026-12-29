@@ -61,7 +61,7 @@ struct Exchange {
 
 inline std::string fixtures_folder() {
   const std::string file = __FILE__;
-  return file.substr(0, file.find_last_of('/')) + "/fixtures/";
+  return file.substr(0, file.find_last_of('/') + 1);
 }
 
 inline std::vector<std::string> read_lines(const std::string &name) {

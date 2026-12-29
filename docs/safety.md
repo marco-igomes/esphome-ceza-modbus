@@ -328,7 +328,7 @@ the documents named here.
 - The examples hold no web server, MQTT, Zigbee, firmware upload over HTTP or other component that takes a
   command with no API key. Their native API and OTA need the API key, and beside ESPHome's own framework they
   fetch no code but this repository's release. They send no command to the stove by themselves. A test of this
-  repository, `tests/check-stove-safety.py`, keeps them so: it refuses a top-level key, a platform, a component's
+  repository, `script/check-stove-safety.py`, keeps them so: it refuses a top-level key, a platform, a component's
   action or condition, or a lambda that is not on its lists. It reads the examples only, not your device file, and it
   does not check a hotspot under `wifi:`. What it reads, and where its lists are, is in
   [How it works, The examples' safety check](how-it-works.md#the-examples-safety-check).

@@ -1,10 +1,10 @@
 """fake_stove: a stove on a UART with no wire, for the integration tests. Not part of the component.
 
-The SimulatedStove of tests/simulated-stove.h answers each request the master writes, after the time a stove takes.
-It starts with the registers, limits and chrono programs of the fixtures it names, then the settings of the
-FAKE_STOVE variable (fake-stove.h lists them). The keys of the stove's line, such as baud_rate, are there for the
-hub's check of its UART; they change nothing here. `coverage: true` builds every source file of the program with
-clang's source coverage.
+The SimulatedStove of tests/fixtures/simulated-stove.h answers each request the master writes, after the time a
+stove takes. It starts with the registers, limits and chrono programs of the fixtures it names, then the settings
+of the FAKE_STOVE variable (fake-stove.h lists them). The keys of the stove's line, such as baud_rate, are there
+for the hub's check of its UART; they change nothing here. `coverage: true` builds every source file of the
+program with clang's source coverage.
 """
 
 from pathlib import Path
@@ -18,8 +18,8 @@ from esphome.const import CONF_BAUD_RATE, CONF_ID, CONF_RX_BUFFER_SIZE
 # The hub needs the uart component; this one stands in for its only UART
 AUTO_LOAD = ["uart"]
 
-# tests/, which holds simulated-stove.h and fixtures/
-TESTS = Path(__file__).resolve().parents[3]
+# tests/fixtures/, which holds simulated-stove.h and the files it loads
+FIXTURES_FOLDER = Path(__file__).resolve().parents[3] / "fixtures"
 
 CONF_FIXTURES = "fixtures"
 CONF_ANSWER_DELAY = "answer_delay"
@@ -46,7 +46,7 @@ CONFIG_SCHEMA = cv.Schema(
 
 
 async def to_code(config):
-    cg.add_build_flag(f"-I{TESTS}")
+    cg.add_build_flag(f"-I{FIXTURES_FOLDER}")
     if config[CONF_COVERAGE]:
         for flag in COVERAGE_FLAGS:
             cg.add_build_flag(flag)
