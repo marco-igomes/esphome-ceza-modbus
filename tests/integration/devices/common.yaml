@@ -39,11 +39,6 @@ api:
         is_broken: bool
       then:
         - lambda: "id(device_fake_stove).set_break(name.str(), is_broken);"
-    - action: set_answer_delay
-      variables:
-        milliseconds: int
-      then:
-        - lambda: "id(device_fake_stove).set_answer_delay_ms(static_cast<uint32_t>(milliseconds));"
     - action: put_on_line
       variables:
         hex: string

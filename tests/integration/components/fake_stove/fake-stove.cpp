@@ -36,10 +36,6 @@ void FakeStove::setup() {
 }
 
 bool FakeStove::apply_setting(const std::string &item) {
-  if (item == "silent") {
-    this->stove_.is_silent = true;
-    return true;
-  }
   const size_t equals = item.find('=');
   if (equals == std::string::npos) {
     return false;
@@ -48,9 +44,8 @@ bool FakeStove::apply_setting(const std::string &item) {
   const std::vector<long> numbers = read_numbers(item.substr(equals + 1));
   if (name == "silent_function" && numbers.size() == 1) {
     this->stove_.silent_function = static_cast<uint8_t>(numbers[0]);
-  } else if ((name == "input" || name == "holding") && numbers.size() == 2) {
-    (name == "input" ? this->stove_.input : this->stove_.holding)[static_cast<uint16_t>(numbers[0])] =
-        static_cast<uint16_t>(numbers[1]);
+  } else if (name == "input" && numbers.size() == 2) {
+    this->stove_.input[static_cast<uint16_t>(numbers[0])] = static_cast<uint16_t>(numbers[1]);
   } else if (name == "limits" && numbers.size() == 3) {
     this->stove_.set_limits(static_cast<uint16_t>(numbers[0]), static_cast<uint16_t>(numbers[1]),
                             static_cast<uint16_t>(numbers[2]));
@@ -64,22 +59,8 @@ void FakeStove::set_break(const std::string &name, bool is_broken) {
   test_support::SimulatedStove &stove = this->stove_;
   if (name == "silent") {
     stove.is_silent = is_broken;
-  } else if (name == "refuses_writes") {
-    stove.refuses_writes = is_broken;
-  } else if (name == "drops_writes") {
-    stove.keeps_writes = !is_broken;
-  } else if (name == "keeps_alarm") {
-    stove.keeps_alarm = is_broken;
-  } else if (name == "refuses_clear_alarm") {
-    stove.refuses_clear_alarm = is_broken;
-  } else if (name == "ignores_motor_runs") {
-    stove.ignores_motor_runs = is_broken;
-  } else if (name == "refuses_motor_runs") {
-    stove.refuses_motor_runs = is_broken;
   } else if (name == "refuses_clock") {
     stove.refuses_clock = is_broken;
-  } else if (name == "corrupts_answers") {
-    stove.corrupts_answers = is_broken;
   } else {
     ESP_LOGE(TAG, "no break named %s", name.c_str());
   }

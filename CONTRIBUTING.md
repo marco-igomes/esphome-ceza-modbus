@@ -73,7 +73,8 @@ Open an issue with the **My stove** form. The [README](README.md#help-and-contri
   component runs, and fails below 100 %.
   - Without `INTEGRATION=1` it needs no ESPHome, and counts only the C++ headers the unit tests build.
   - The host platform has no Wi-Fi and no NVS: the report names the blocks under `#ifdef USE_ESP32` apart and does
-    not count them. CI compiles them in each example.
+    not count them. CI compiles them in each example. It fails on a block under any other condition that no
+    measured build compiles.
   - `tests/coverage-exclusions.txt` lists the conditions that no test input can make false: a header, a line, the
     condition and the reason. The report leaves the two sides of each out of the totals. It fails when an entry no
     longer matches its line, when both sides ran, or when the true side did not run: an entry may leave out a false

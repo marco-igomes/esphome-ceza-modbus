@@ -16,7 +16,9 @@ and a branch side is taken when any program took it.
     two lines has a side for each
   - a line with no code (blank, or only a `//` comment) is left out
   - the lines between `#ifdef USE_ESP32` and its `#else` or `#endif` are named apart and not counted: only an ESP32
-    build compiles them, and no test build is one
+    build compiles them, and no test build is one. A block under another condition must be compiled by a build
+    that was measured: the report fails when no export names a line under that condition in the block's file
+  - the report cannot run on a Python export with lines that a pragma of coverage.py leaves out
   - each line of the exclusions file, <file>:<line> `<condition>` <reason>, leaves the two sides of a C++ condition
     that is never false out of the totals; they are printed apart. `#` starts a comment line. The report fails when
     the line no longer holds the condition's text once, when no branch or more than one starts there, when both its
@@ -26,8 +28,8 @@ and a branch side is taken when any program took it.
 
 Usage: coverage-report.py --folder <component folder> [--copies <folder>]... [--exclusions <file>]
        [--left-out <file>]... [--min-lines <percent>] [--min-branches <percent>] <export file>...
-Exit: 0 at or above both minimums with every exclusion in place, 1 below one of them, an exclusion out of place
-or a file left out that --left-out does not name, 2 could not run.
+Exit: 0 at or above both minimums with every exclusion in place, 1 below one of them, an exclusion out of place,
+a block that no measured build compiles or a file left out that --left-out does not name, 2 could not run.
 """
 
 # Keeps the type hints as text, so `str | None` also runs on Python 3.9
@@ -35,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -43,8 +46,8 @@ BRANCH_REGION_KIND = 4
 COMMENT_START = "//"
 SOURCE_SUFFIXES = (".h", ".cpp", ".py")
 C_SUFFIXES = (".h", ".cpp")
-# Only an ESP32 build compiles the lines of this block
-ESP32_ONLY = "#ifdef USE_ESP32"
+# Only an ESP32 build compiles the lines of a block with this condition, as conditional_blocks gives it
+ESP32_ONLY = "defined(USE_ESP32)"
 MIN_NAME_WIDTH = 28
 
 
@@ -151,6 +154,9 @@ class Counts:
                 continue
             if "executed_branches" not in measured:
                 raise CannotRun(f"{exported}: measured without branch coverage")
+            if measured.get("excluded_lines"):
+                raise CannotRun(f"{exported}: a pragma of coverage.py leaves out lines "
+                                f"{measured['excluded_lines']}: the report counts every line")
             for number in measured["executed_lines"]:
                 self.add_line(name, number, 1)
             for number in measured["missing_lines"]:
@@ -161,26 +167,56 @@ class Counts:
                 self.jumps.setdefault((name, line, target), False)
 
 
-def esp32_only_blocks(lines: list[str]) -> list[list[int]]:
-    """The code lines of each block between `#ifdef USE_ESP32` and its `#else` or `#endif`, a list for each block."""
-    blocks: list[list[int]] = []
-    depth, block_depth = 0, None
+def condition_of(directive: str) -> str:
+    """The condition of an `#if`, `#ifdef`, `#ifndef` or `#elif` line; `#ifdef X` reads `defined(X)`."""
+    keyword, _, condition = directive[1:].strip().partition(" ")
+    condition = condition.split(COMMENT_START)[0].strip()
+    if keyword == "ifdef":
+        return f"defined({condition})"
+    return f"!defined({condition})" if keyword == "ifndef" else condition
+
+
+def condition_of_else(conditions: list[str]) -> str:
+    """The condition of the `#else` block that follows the blocks of these conditions."""
+    if len(conditions) > 1:
+        return f"!({' || '.join(conditions)})"
+    if re.fullmatch(r"!?defined\(\w+\)", conditions[0]):
+        return conditions[0][1:] if conditions[0].startswith("!") else f"!{conditions[0]}"
+    return f"!({conditions[0]})"
+
+
+def conditional_blocks(lines: list[str]) -> list[tuple[str, list[int]]]:
+    """Each block between an `#if…`, `#elif` or `#else` line and the next line of its level that ends it, as its
+    condition and its code lines. A block inside an ESP32-only block is left to that block."""
+    blocks: list[tuple[str, list[int]]] = []
+    # For each open `#if…`: the conditions of its blocks so far, and the lines of its open block
+    open_ifs: list[tuple[list[str], list[list[int] | None]]] = []
+
+    def start_block(conditions: list[str], enclosing) -> list[int] | None:
+        if any(outer[-1] == ESP32_ONLY for outer, _ in enclosing):
+            return None
+        blocks.append((conditions[-1], []))
+        return blocks[-1][1]
+
     for number, text in enumerate(lines, start=1):
         directive = text.strip()
         if directive.startswith("#"):
-            if directive.startswith("#if"):
-                depth += 1
-                if block_depth is None and directive == ESP32_ONLY:
-                    block_depth = depth
-                    blocks.append([])
-            elif directive.startswith("#el") and depth == block_depth:
-                block_depth = None
-            elif directive.startswith("#endif"):
-                block_depth = None if depth == block_depth else block_depth
-                depth -= 1
-        elif block_depth is not None and is_code(text):
-            blocks[-1].append(number)
-    return [block for block in blocks if block]
+            keyword = directive[1:].strip()
+            if keyword.startswith("if"):
+                conditions = [condition_of(directive)]
+                open_ifs.append((conditions, [start_block(conditions, open_ifs)]))
+            elif keyword.startswith("el") and open_ifs:
+                conditions, open_block = open_ifs[-1]
+                conditions.append(condition_of(directive) if keyword.startswith("elif")
+                                  else condition_of_else(conditions))
+                open_block[0] = start_block(conditions, open_ifs[:-1])
+            elif keyword.startswith("endif") and open_ifs:
+                open_ifs.pop()
+        elif is_code(text):
+            for _, open_block in open_ifs:
+                if open_block[0] is not None:
+                    open_block[0].append(number)
+    return [block for block in blocks if block[1]]
 
 
 def read_exclusions(path: Path | None, names: dict[str, Path]) -> dict[tuple[str, int, str], str]:
@@ -296,10 +332,18 @@ def report(folder: Path, exports: list[Path], exclusions_file: Path | None, min_
             if not taken:
                 not_taken.append(jump_text(name, line, target))
         if name.endswith(C_SUFFIXES):
-            for block in esp32_only_blocks(source[name]):
+            # For each other condition: its first block's line, and whether an export names a line under it
+            other_conditions: dict[str, list] = {}
+            for condition, block in conditional_blocks(source[name]):
                 left = [line for line in block if (name, line) not in code_lines]
-                if left:
+                if condition != ESP32_ONLY:
+                    found = other_conditions.setdefault(condition, [block[0], False])
+                    found[1] = found[1] or len(left) < len(block)
+                elif left:
                     esp32_only.append(f"  {name}:{left[0]}" + (f"-{left[-1]}" if len(left) > 1 else ""))
+            problems += [f"BLOCK NOT COUNTED: {name}:{line} `{condition}`: no export names a line under it in this "
+                         f"file, so no build that was measured compiles it"
+                         for condition, (line, is_counted) in other_conditions.items() if not is_counted]
         totals = [total + count for total, count in zip(totals, file_counts)]
         rows.append(row(name, width, file_counts))
     rows.append(row("Total", width, totals))

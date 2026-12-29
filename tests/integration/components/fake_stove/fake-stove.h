@@ -4,10 +4,8 @@
 //
 // At setup the fake stove also takes the settings of the FAKE_STOVE variable, so a test sets what the stove gives
 // before the hub's boot wait, when no client can connect yet. Items, separated by `;`:
-//   silent                          answers nothing
 //   silent_function=<n>             a request with function code n: neither acted on nor answered
 //   input=<address>:<value>         an input register's value
-//   holding=<address>:<value>       a holding register's value
 //   limits=<address>:<min>:<max>    the limits of one register, step 1
 // Numbers are decimal, or hexadecimal with 0x.
 #pragma once
@@ -43,7 +41,7 @@ class FakeStove : public esphome::uart::UARTComponent, public esphome::Component
   void load_fixture(const char *name) { this->stove_.load(name); }
   void set_answer_delay_ms(uint32_t delay_ms) { this->answer_delay_ms_ = delay_ms; }
   test_support::SimulatedStove &stove() { return this->stove_; }
-  // Sets one of the stand-in's breaks by name, as in the list of SimulatedStove; drops_writes is keeps_writes off.
+  // Sets one of the stand-in's breaks by name: "silent" (is_silent) or "refuses_clock".
   void set_break(const std::string &name, bool is_broken);
   // Puts bytes on the line soon after the stove's next answer to a register read, while no request is out, as
   // another master would.

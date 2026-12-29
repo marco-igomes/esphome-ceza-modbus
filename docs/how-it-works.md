@@ -430,7 +430,7 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
   - A control test builds the component again with the deferred publish of the command result taken out: the
     test of that fix must fail on it.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
-- `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100` and its exclusions file: see
+- `make -C tests coverage`, its options and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
 - The tests on a real stove are yours to run. See [Live tests](live-tests.md).
 - Each test program and each check script says what it covers in its first lines.

@@ -293,6 +293,52 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn(f"{'board.cpp':<28}      3      3   100.00", output)
         self.assertIn("Blocks only an ESP32 build compiles, not counted: 1\n  board.cpp:6-10\n", output)
 
+    def test_takes_if_defined_use_esp32_as_a_block_only_an_esp32_build_compiles(self):
+        (self.folder / "board.cpp").write_text("int f() {\n#if defined(USE_ESP32)  // a board\n  return 1;\n#else\n"
+                                               "  return 0;\n#endif\n}\n")
+        (self.root / "board.lcov").write_text(f"SF:{self.folder / 'board.cpp'}\nDA:1,1\nDA:5,1\nDA:7,1\n")
+        code, output = self.run_report([self.root / "board.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertIn("Blocks only an ESP32 build compiles, not counted: 1\n  board.cpp:3\n", output)
+
+    def test_fails_on_a_block_under_another_condition_that_no_export_names(self):
+        (self.folder / "board.cpp").write_text("int f() {\n#ifdef HAS_EXTRA\n  return 1;\n#elif HAS_OTHER\n"
+                                               "  return 2;\n#else\n  return 0;\n#endif\n}\n")
+        (self.root / "board.lcov").write_text(f"SF:{self.folder / 'board.cpp'}\nDA:1,1\nDA:7,1\nDA:9,1\n")
+        code, output = self.run_report([self.root / "board.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 1, output)
+        self.assertIn("BLOCK NOT COUNTED: board.cpp:3 `defined(HAS_EXTRA)`", output)
+        self.assertIn("BLOCK NOT COUNTED: board.cpp:5 `HAS_OTHER`", output)
+        self.assertNotIn("board.cpp:7 `", output)
+
+    def test_takes_a_block_with_no_counted_line_when_its_condition_holds_one_elsewhere_in_the_file(self):
+        (self.folder / "board.cpp").write_text("#ifndef USE_ESP32\nstatic int x = 1;\n#endif\nint f() {\n"
+                                               "#ifdef USE_ESP32\n  return 1;\n#else\n  return x;\n#endif\n}\n")
+        (self.root / "board.lcov").write_text(f"SF:{self.folder / 'board.cpp'}\nDA:4,1\nDA:8,1\nDA:10,1\n")
+        code, output = self.run_report([self.root / "board.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("BLOCK NOT COUNTED", output)
+
+    def test_fails_on_a_block_that_only_another_file_holds_counted(self):
+        text = "int {name}() {{\n#ifdef HAS_EXTRA\n  return 1;\n#endif\n  return 0;\n}}\n"
+        (self.folder / "first.cpp").write_text(text.format(name="f"))
+        (self.folder / "second.cpp").write_text(text.format(name="g"))
+        (self.root / "both.lcov").write_text(f"SF:{self.folder / 'first.cpp'}\nDA:1,1\nDA:3,1\nDA:5,0\nDA:6,1\n"
+                                             f"SF:{self.folder / 'second.cpp'}\nDA:1,1\nDA:5,1\nDA:6,1\n")
+        code, output = self.run_report([self.root / "both.lcov"], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 1, output)
+        self.assertIn("BLOCK NOT COUNTED: second.cpp:3 `defined(HAS_EXTRA)`", output)
+        self.assertNotIn("BLOCK NOT COUNTED: first.cpp", output)
+
+    def test_stops_on_a_python_export_with_lines_a_pragma_leaves_out(self):
+        export = self.python_export("python", [1, 3, 5], [], [[3, 5]], [[3, 4]])
+        data = json.loads(export.read_text())
+        data["files"][str(self.folder / PYTHON_NAME)]["excluded_lines"] = [4]
+        export.write_text(json.dumps(data))
+        code, output = self.run_report([export], left_out=(HEADER_NAME, OTHER_HEADER_NAME))
+        self.assertEqual(code, 2, output)
+        self.assertIn("a pragma of coverage.py leaves out lines [4]", output)
+
     def test_stops_without_a_line_of_the_folder(self):
         (self.root / "empty.lcov").write_text("SF:/somewhere/else.h\nDA:1,1\nend_of_record\n")
         code, output = self.run_report([self.root / "empty.lcov"])

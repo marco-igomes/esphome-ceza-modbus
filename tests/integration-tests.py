@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -60,6 +61,8 @@ STOP_TIMEOUT_S = 10.0
 POLL_S = 0.05
 # The bug test: command results that each send a command from inside on_value
 NEST_COUNT = 2000
+# The check each test ends with
+EXIT_CHECK = "the program ended with exit 0"
 
 # The component's times the tests wait out, as ceza-bus.h, ceza-stove.h, ceza-stove-limits.h, ceza-bus-esphome.h and
 # ceza-modbus.h set them
@@ -69,6 +72,8 @@ START_AFTER_MOTOR_RUN_S = 10.0  # Stove::start_after_motor_run_start_ms
 LIMITS_WAIT_S = 10.0  # LIMITS_WAIT_MS
 STRAY_BYTES_WARNING_INTERVAL_S = 60.0  # STRAY_BYTES_WARNING_INTERVAL_MS
 ON_TIME_LOOP_S = 1.0  # ON_TIME_LOOP_INTERVAL_MS
+# More hours than a run of the fake stove lasts in a test (6 min); a run counted from no start time reads far more
+ON_TIME_MAX_H = 0.1
 
 # The fake stove's registers the tests change, as simulated-stove.h and the table name them
 FIRMWARE_REGISTER = 0x0000  # D002's first input register: the fixture's 48 reads as "480611_06"
@@ -131,6 +136,15 @@ def is_known(state) -> bool:
     return not (isinstance(value, float) and math.isnan(value)) and value != "unknown"
 
 
+def is_port_taken(port: int) -> bool:
+    """True when a program already listens on the port: the test's client would connect to that one."""
+    try:
+        socket.create_connection((HOST, port), timeout=1.0).close()
+    except OSError:
+        return False
+    return True
+
+
 class Program:
     """One run of a build: the program, its log lines, and an API client with the entities' states."""
 
@@ -164,6 +178,8 @@ class Program:
     # RUN
 
     async def start(self) -> None:
+        if is_port_taken(self.build.port):
+            raise TestFailed(f"port {self.build.port} is taken: another run of these tests may be going on")
         self.started_at = time.monotonic()
         self.process = await asyncio.create_subprocess_exec(
             str(self.build.program), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
@@ -382,8 +398,9 @@ async def send_board_info(program: Program, after: int) -> None:
     raise TestFailed("the board info never went out")
 
 
-async def nest_command_results(program: Program, checks: Checks) -> None:
-    """The bug test: NEST_COUNT command results, each sending a command that ends at once from inside on_value."""
+async def nest_command_results(program: Program, checks: Checks) -> int:
+    """The bug test: NEST_COUNT command results, each sending a command that ends at once from inside on_value.
+    Gives the number of stack depths the results came from."""
     mark = program.mark()
     await program.act("start_nest", count=NEST_COUNT)
     try:
@@ -396,11 +413,20 @@ async def nest_command_results(program: Program, checks: Checks) -> None:
                  f"{len(program.lines_with('nest result at depth', mark))} results at {len(depths)} depths")
     checks.check("the program still runs", await program.wait_for_exit(1.0) is None,
                  f"exit {program.process.returncode}")
+    return len(depths)
 
 
 @integration_test("full")
 async def a_command_sent_from_a_command_results_on_value_starts_after_it_not_inside_it(program, checks):
     await nest_command_results(program, checks)
+
+
+async def the_bug_test_fails_on_nested_command_results(program: Program, checks: Checks) -> None:
+    """The control's test: on the component without the fix, the bug test fails, on results from many depths."""
+    bug_test = Checks()
+    depths = await nest_command_results(program, bug_test)
+    checks.check("the bug test fails", bool(bug_test.failures))
+    checks.check("the command results come from more than one depth of the stack", depths > 1, f"{depths} depths")
 
 
 @integration_test("full")
@@ -559,16 +585,17 @@ async def the_on_time_and_the_thermostat_follow_the_stove_state(program, checks)
     await program.act("set_register", kind="input", address=STATE_REGISTER, value=STATE_IGNITING)
     await program.wait_for_climate(lambda state: state.action == ClimateAction.HEATING, "showed heating")
     await program.wait_for_line("on time started", mark)
-    on_time = await program.wait_for_state("current_on_time", is_known, "showed a time")
-    checks.check("the current on time is a time", on_time.state >= 0.0, str(on_time))
+    started = await program.wait_for_state("current_on_time", is_known, "showed a time")
+    checks.check("the current on time is the hours of a run that just started",
+                 0.0 <= started.state < ON_TIME_MAX_H, str(started))
     await program.act("set_register", kind="input", address=STATE_REGISTER, value=STATE_EXTINGUISHING)
     await program.wait_for_climate(lambda state: state.action == ClimateAction.FAN, "showed the fan")
 
     # A state the profile does not name changes nothing the thermostat shows: it publishes nothing
     climate_key = program.climate_info().key
+    published = len(program.history.get(climate_key, []))
     await program.act("set_register", kind="input", address=STATE_REGISTER, value=STATE_NOT_NAMED)
     await program.wait_for_state("stove_state", lambda state: state.state == "unknown", "showed unknown")
-    published = len(program.history.get(climate_key, []))
     await asyncio.sleep(1.5)
     checks.check("the thermostat publishes nothing for a state with no name",
                  len(program.history.get(climate_key, [])) == published)
@@ -576,8 +603,9 @@ async def the_on_time_and_the_thermostat_follow_the_stove_state(program, checks)
     await program.act("set_register", kind="input", address=STATE_REGISTER, value=STATE_OFF)
     await program.wait_for_line("on time ended", mark)
     await program.wait_for_climate(lambda state: state.action == ClimateAction.OFF, "showed off")
-    on_time = await program.wait_for_state("current_on_time", is_known, "kept the last run")
-    checks.check("the current on time keeps the last run's hours", on_time.state >= 0.0, str(on_time))
+    ended = await program.wait_for_state("current_on_time", is_known, "kept the last run")
+    checks.check("the current on time keeps the last run's hours",
+                 started.state <= ended.state < ON_TIME_MAX_H, str(ended))
     await program.act("set_register", kind="holding", address=POWER_REGISTER, value=0)
     await program.wait_for_climate(lambda state: state.mode == ClimateMode.OFF, "showed off")
 
@@ -849,6 +877,7 @@ class Run:
         self.coverage = coverage
         self.profiles = work / "profiles" if coverage else None
         self.failures: list[str] = []
+        self.has_run_a_test = False
         self.builds: dict[str, Build] = {}
 
     def compile(self, device_file: Path, name: str, port: int, substitutions: dict[str, str]) -> Build:
@@ -906,7 +935,7 @@ class Run:
         finally:
             if program.process is not None:
                 code = await program.stop()
-                checks.check("the program ended with exit 0", code == 0, f"exit {code}")
+                checks.check(EXIT_CHECK, code == 0, f"exit {code}")
             (self.work / "logs" / f"{build.name}-{case.run.__name__}.log").write_text("\n".join(program.lines),
                                                                                     encoding="utf-8")
         return checks.failures
@@ -915,6 +944,7 @@ class Run:
         print(f"{'PASS' if not failures else 'FAIL'} {name}", flush=True)
         for failure in failures:
             print(f"     {failure}")
+        self.has_run_a_test = True
         if failures:
             self.failures.append(name)
 
@@ -923,12 +953,14 @@ class Run:
             if only is None or only in case.name:
                 self.report(case.name, await self.run_case(case, self.builds[case.build]))
         if only is None or "control" in only:
-            # The control: the bug test must fail on the component without the fix
-            bug_test = TestCase("control", "control",
-                                a_command_sent_from_a_command_results_on_value_starts_after_it_not_inside_it)
-            failures = await self.run_case(bug_test, self.builds["control"])
+            # The control: the bug test must fail on the component without the fix. A program that the nested
+            # calls end also shows the bug, so its exit code does not count
+            control = TestCase("control", "control", the_bug_test_fails_on_nested_command_results)
+            failures = await self.run_case(control, self.builds["control"])
             self.report("control: the bug test fails on the component without the deferred publish",
-                        [] if failures else ["the bug test passed on the component without the fix"])
+                        [failure for failure in failures if not failure.startswith(EXIT_CHECK)])
+        if not self.has_run_a_test:
+            raise CannotRun(f"no test's name holds {only!r}")
 
 
 def main() -> int:
