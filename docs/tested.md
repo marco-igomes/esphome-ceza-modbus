@@ -63,6 +63,7 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | Stop (`F000` = 0) from the thermostat's off, stove burning, on the `ceza_modbus` component v0.2.0 (test 9) | "confirmed"; the thermostat's action "fan" for the 18 min "Stove state" read extinguishing, then off |
 | "Stove" off 35 s after that stop, stove extinguishing, on the `ceza_modbus` component v0.2.0 | "F000=0 confirmed: already set" |
 | "Clear alarm" with no alarm, stove off, on the `ceza_modbus` component v0.2.0 (test 12) | "D012=0 confirmed: already set"; nothing written |
+| An automation that presses "Clear alarm" again on each of its results ("Stove last command result" `on_value`, no `delay`): one press, no alarm, stove off and cold, on the `ceza_modbus` component v0.2.0 | "D012=0 confirmed: already set" six times in the log, then the board restarted about 1 s after the press; nothing written; back on the API 8 s later, and no restart after that |
 | Pellet loading and burner cleaning on, then off, stove off (test 13) | "confirmed" both ways for each; "off" while not running: "confirmed: already set"; "on" again within 30 s: "not sent: repeated too soon" |
 | Burner cleaning on during pellet loading | refused, nothing sent |
 | Pellet loading on, then off, with the "Burner cleaning" wait | "confirmed" both ways; "Burner cleaning" stayed off; no gap, so the wait did not come into play |
@@ -83,6 +84,7 @@ through the three resistors of [Wiring](wiring.md), and USB powered the board.
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | "confirmed" each way |
 | Clock write, `send_board_info: true` | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
 | Install, stove off: the clock line at boot | "clock write <date and time> confirmed", then the line of the clock registers |
+| The board's time from `platform: sntp` only, as in the examples: the tested board's own device file with Home Assistant's time taken out, stove off and cold, on the `ceza_modbus` component v0.2.0 (an install, then a board restart) | sntp set the time 25 s after Wi-Fi came up, and at once after the restart; it matched the syslog server's time to the second. The time was valid at each boot, kept across the restart, so the first "clock write <date and time> confirmed" came 1 s after Wi-Fi, before sntp. After the restart it came 1 s after sntp |
 | Pellet loading on, then off 0.35 s later, stove off | the off was sent, not "already set"; "D100=1 not confirmed by the stove" and "D100=0 confirmed" 10 s after the "on" |
 | Burner cleaning on, then off 0.40 s later, stove off | the off was sent; "D104=1 not confirmed by the stove", "D104=0 confirmed" |
 | Burner cleaning on 0.22 s after pellet loading on, stove off | "D104=1 not sent: pellet loading or burner cleaning is on", then "D100=1 confirmed" |

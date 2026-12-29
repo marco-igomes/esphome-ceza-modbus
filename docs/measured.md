@@ -43,8 +43,7 @@ factory values it holds.
 - The voltages at J4 with nothing connected to it.
 - The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer. Also that a client shows no
   light for it.
-- The board's time from `platform: sntp`, as the example gives it. Every clock row of
-  [What is tested](tested.md#on-a-real-stove) ran with Home Assistant's time.
+- The board's time from `platform: sntp` after the board's power comes on, when it has kept no time.
 - The live tests that no row of [What is tested](tested.md#on-a-real-stove) names. See
   [Live tests](live-tests.md).
 - Some of the start checks and stops of [Safety](safety.md). The list is below.

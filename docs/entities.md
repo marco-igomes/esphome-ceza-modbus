@@ -209,8 +209,8 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   come at once, with nothing sent: the board's checks stopped the command, or the stove already held the value (for
   an on/off setting, such as "Stove" off or "Eco stop" on, after one read of the stove). An automation in the device
   file that sends the same command again on such a result, with no `delay`, sends it before the first command has
-  ended, and so on without end: the board does nothing else in that time, or, for an on/off setting, reads no other
-  value.
+  ended, and so on. For a result that comes at once, the board restarts within about a second. For an on/off
+  setting, it goes on, and the board reads no other value.
 - "Stove request count" is exact for about three weeks without a restart. Past that, a count moves in steps of 2
   or more ([How it works](how-it-works.md#what-the-entities-show)).
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
