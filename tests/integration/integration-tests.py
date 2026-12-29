@@ -433,7 +433,7 @@ async def the_bug_test_fails_on_nested_command_results(program: Program, checks:
 async def the_entities_show_the_stove_values_and_take_their_ranges_and_lists_from_the_stove_limits(program, checks):
     from aioesphomeapi import ClimateAction, ClimateFanMode, ClimateMode
 
-    await program.wait_for_values(*POLLED)
+    await program.wait_for_values(*POLLED, "room_temperature")
     checks.check("room temperature 21 °C", program.state("room_temperature").state == 21.0,
                  str(program.state("room_temperature")))
     checks.check("stove state off", program.state("stove_state").state == "off", str(program.state("stove_state")))
@@ -455,7 +455,8 @@ async def the_entities_show_the_stove_values_and_take_their_ranges_and_lists_fro
         number = program.entity(object_id)
         checks.check(f"{object_id} range {minimum} to {maximum}", (number.min_value, number.max_value) ==
                      (minimum, maximum), f"{number.min_value} to {number.max_value}")
-    state = await program.wait_for_climate(lambda state: state.target_temperature == 22.0, "showed 22 °C")
+    state = await program.wait_for_climate(lambda state: state.target_temperature == 22.0 and
+                                           not math.isnan(state.current_temperature), "showed 22 °C and the room's")
     checks.check("thermostat off, fan auto, PL1, at 21 °C",
                  state.mode == ClimateMode.OFF and state.action == ClimateAction.OFF and
                  state.fan_mode == ClimateFanMode.AUTO and state.custom_preset == "PL1" and
