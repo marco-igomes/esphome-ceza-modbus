@@ -11,6 +11,10 @@
 - The component also validates and builds for ESPHome's host platform (`host:`), which the new integration tests
   use ([How it works](docs/how-it-works.md#tests)). There it has no Wi-Fi, no NVS and no reset reason: the current
   on time is not kept across a restart, and the board info is not sent. A board works as before.
+- Five helpers of `ceza-stove-esphome.h` that no entity called and no doc named are gone: `get_number`, `has_alarm`,
+  `has_known_state`, `send_command_pair` and `report_not_sent`. `get_text_if_connected` returns the text, not an
+  `optional`. A device file's lambda that used them no longer compiles: it can call the methods of
+  `ceza_modbus::stove()` in `ceza-stove.h` instead.
 
 ## v0.2.0 (2026-12-28)
 

@@ -475,16 +475,6 @@ async def each_entity_sends_its_command_and_shows_its_result(program, checks):
                  state.target_temperature == 24.0 and state.fan_mode == ClimateFanMode.AUTO and
                  state.preset == ClimatePreset.NONE and not state.custom_preset, str(state))
 
-    # The helpers of a device file's lambda: a read, a pair of settings in one write, and a result of no write
-    mark = program.mark()
-    after = len(program.history_of(RESULT_SENSOR))
-    await program.act("call_lambda_helpers")
-    line = await program.wait_for_line("helpers:", mark)
-    checks.check("the helpers read the stove", line.endswith("helpers: E001 24, alarm no, known state yes"), line)
-    await program.wait_for(lambda: [state.state for state in program.history_of(RESULT_SENSOR)[after:]],
-                           lambda shown: "E617+E618=3 confirmed" in shown and
-                           "E001=99 not sent: not a valid value" in shown, "the helpers' command results")
-
 
 @integration_test("full")
 async def the_commands_that_can_start_the_stove_go_once_it_has_answered_for_35_s(program, checks):
@@ -582,10 +572,6 @@ async def the_on_time_and_the_thermostat_follow_the_stove_state(program, checks)
     await asyncio.sleep(1.5)
     checks.check("the thermostat publishes nothing for a state with no name",
                  len(program.history.get(climate_key, [])) == published)
-    helpers = program.mark()
-    await program.act("call_lambda_helpers")
-    line = await program.wait_for_line("helpers:", helpers)
-    checks.check("the helpers see a state with no name", line.endswith("known state no"), line)
 
     await program.act("set_register", kind="input", address=STATE_REGISTER, value=STATE_OFF)
     await program.wait_for_line("on time ended", mark)
@@ -732,10 +718,6 @@ async def settings_the_stove_does_not_give_stay_unknown(program, checks):
     state = program.climate_state()
     checks.check("the thermostat has no target", state is not None and math.isnan(state.target_temperature),
                  str(state))
-    mark = program.mark()
-    await program.act("call_lambda_helpers")
-    line = await program.wait_for_line("helpers:", mark)
-    checks.check("the helpers read no target", line.endswith("helpers: E001 nan, alarm no, known state yes"), line)
 
 
 @integration_test("full", settings=f"silent_function={READ_INPUT_REGISTERS}")
@@ -745,9 +727,6 @@ async def values_the_stove_does_not_give_stay_unknown(program, checks):
     for object_id in ("stove_state", "room_temperature", "stove_firmware_code", "stove_alarm"):
         checks.check(f"{object_id} has no value", not is_known(program.state(object_id)), str(program.state(object_id)))
     mark = program.mark()
-    await program.act("call_lambda_helpers")
-    line = await program.wait_for_line("helpers:", mark)
-    checks.check("the helpers read no state", line.endswith("known state no"), line)
     program.press("log_stove_values")
     await program.wait_for_line("values end", mark)
     checks.check("the values start with the firmware not read",

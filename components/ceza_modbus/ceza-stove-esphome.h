@@ -198,10 +198,7 @@ inline bool has_value(const char *code) { return stove().has_value(code); }
 // True when an on/off code reads on. False while unread.
 inline bool is_on(const char *code) { return stove().is_on(code); }
 
-// The code's value as a float. NAN when unread or not numeric.
-inline float get_number(const char *code) { return stove().get_number(code); }
-
-// Like get_number, but NAN (unknown) while disconnected. For a sensor or a number.
+// The code's value as a float; NAN (unknown) while unread, not numeric or disconnected. For a sensor or a number.
 inline float get_number_if_connected(const char *code) {
   return stove().get_number_if_connected(code, esphome::millis());
 }
@@ -230,14 +227,6 @@ inline esphome::optional<bool> get_motor_run_bool(const char *code) {
   return stove().is_motor_run_shown_on(code, esphome::millis());
 }
 
-// True while the stove reports an alarm.
-inline bool has_alarm() { return stove().has_alarm(); }
-
-// True while the stove's state (D009) was read and is a value the profile names.
-inline bool has_known_state() {
-  return has_value(codes::STATE) && is_known_state(static_cast<int>(get_number(codes::STATE)));
-}
-
 // COMMANDS: send_
 // Each returns false when nothing was sent; the last command result says why.
 
@@ -249,18 +238,8 @@ inline bool send_command(const char *code, float value, const char *source) {
 inline bool send_on(const char *code, const char *source) { return send_command(code, 1.0f, source); }
 inline bool send_off(const char *code, const char *source) { return send_command(code, 0.0f, source); }
 
-// Sends one value to two settings of adjacent registers in one write.
-inline bool send_command_pair(const char *first_code, const char *second_code, float value, const char *source) {
-  return stove().send_command_pair(first_code, second_code, value, esphome::millis(), source);
-}
-
 inline bool send_start(const char *source) { return stove().send_start(esphome::millis(), source); }
 
 inline bool send_clear_alarm(const char *source) { return stove().send_clear_alarm(esphome::millis(), source); }
-
-// Ends a command that was not sent, such as a preset with no power level, so its result shows.
-inline bool report_not_sent(const char *code, float value, CommandResult result, const char *source) {
-  return stove().report_not_sent(code, value, result, source);
-}
 
 }  // namespace ceza_modbus

@@ -88,14 +88,6 @@ api:
             const esphome::climate::ClimateTraits traits = id(stove_climate).get_traits();
             ESP_LOGI("test", "climate range %.0f to %.0f", traits.get_visual_min_temperature(),
                      traits.get_visual_max_temperature());
-    # The helpers of ceza-stove-esphome.h that no entity calls, as a lambda of a device file would call them
-    - action: call_lambda_helpers
-      then:
-        - lambda: |-
-            ESP_LOGI("test", "helpers: E001 %.0f, alarm %s, known state %s", ceza_modbus::get_number("E001"),
-                     ceza_modbus::has_alarm() ? "yes" : "no", ceza_modbus::has_known_state() ? "yes" : "no");
-            ceza_modbus::send_command_pair("E617", "E618", 3.0f, "lambda");
-            ceza_modbus::report_not_sent("E001", 99.0f, ceza_modbus::CommandResult::INVALID_VALUE, "lambda");
 
 ceza_modbus:
   id: device_ceza_modbus
