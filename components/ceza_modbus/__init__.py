@@ -43,6 +43,7 @@ CONF_CEZA_MODBUS_ID = "ceza_modbus_id"
 CONF_READ_ONLY = "read_only"
 CONF_ALLOW_UNKNOWN_FIRMWARE = "allow_unknown_firmware"
 CONF_SEND_BOARD_INFO = "send_board_info"
+CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM = "allow_stove_to_stay_on_during_alarm"
 CONF_CONTROLLER_FAMILY = "controller_family"
 
 # The stove's line: Modbus RTU at 19200 baud, 8 data bits, no parity, 1 stop bit
@@ -81,6 +82,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_READ_ONLY, default=True): cv.boolean,
             cv.Optional(CONF_ALLOW_UNKNOWN_FIRMWARE, default=False): cv.boolean,
             cv.Optional(CONF_SEND_BOARD_INFO, default=False): cv.boolean,
+            cv.Optional(CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM, default=False): cv.boolean,
             **_choice(CONF_CONTROLLER_FAMILY, CONTROLLER_FAMILIES, DEFAULT_CONTROLLER_FAMILY),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -167,3 +169,4 @@ async def to_code(config):
     cg.add(var.set_read_only(config[CONF_READ_ONLY]))
     cg.add(var.set_allow_unknown_firmware(config[CONF_ALLOW_UNKNOWN_FIRMWARE]))
     cg.add(var.set_send_board_info(config[CONF_SEND_BOARD_INFO]))
+    cg.add(var.set_allow_stove_to_stay_on_during_alarm(config[CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM]))

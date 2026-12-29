@@ -79,6 +79,9 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
+  # false (the default): the board turns "Stove" off at each new alarm, so "Clear alarm" leaves the stove off.
+  # true: "Stove" stays on during an alarm, as the stove keeps it, and "Clear alarm" relights the stove.
+  allow_stove_to_stay_on_during_alarm: false
 
 sensor:
   - platform: ceza_modbus

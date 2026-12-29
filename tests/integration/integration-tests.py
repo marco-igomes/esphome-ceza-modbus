@@ -868,6 +868,51 @@ async def allow_unknown_firmware_names_a_firmware_the_table_does_not_list(progra
                                "allowed by allow_unknown_firmware"), line)
 
 
+@integration_test("full")
+async def the_board_turns_stove_off_once_at_each_new_alarm(program, checks):
+    from aioesphomeapi import ClimateMode
+
+    await program.wait_for_values(*POLLED)
+    checks.check("no warning at boot while allow_stove_to_stay_on_during_alarm is false",
+                 not program.lines_with("stays on during an alarm"))
+    await program.act("set_register", kind="holding", address=POWER_REGISTER, value=1)
+    await program.wait_for_state("stove", lambda state: state.state is True, "showed on")
+    for alarm in (1, 2):
+        mark = program.mark()
+        results = len(program.history_of(RESULT_SENSOR))
+        await program.act("set_register", kind="input", address=ALARM_REGISTER, value=ALARM_FUMES_PRESSURE_SWITCH)
+        line = await program.wait_for_line("command F000=0 confirmed", mark)
+        checks.check(f"alarm {alarm}: the log names the alarm as the source", line.endswith("(from alarm)"), line)
+        await program.wait_for_state("stove", lambda state: state.state is False, "showed off")
+        await program.wait_for_climate(lambda state: state.mode == ClimateMode.OFF, "showed off")
+        await program.wait_for_state("stove_alarm", lambda state: state.state is True, "showed the alarm")
+        await program.wait_for(lambda: [state.state for state in program.history_of(RESULT_SENSOR)[results:]],
+                               lambda shown: "F000=0 confirmed" in shown, "the stop's result")
+        # "Stove" on again on the stove's panel during the same alarm stays on
+        mark = program.mark()
+        await program.act("set_register", kind="holding", address=POWER_REGISTER, value=1)
+        await program.wait_for_state("stove", lambda state: state.state is True, "showed on again")
+        await asyncio.sleep(3.0)
+        checks.check(f"alarm {alarm}: no second stop in the same alarm",
+                     not program.lines_with("command F000=0", mark), str(program.lines_with("command F000=0", mark)))
+        # The alarm reset on the panel: the next one is new
+        await program.act("set_register", kind="input", address=ALARM_REGISTER, value=0)
+        await program.wait_for_state("stove_alarm", lambda state: state.state is False, "showed no alarm")
+
+
+@integration_test("minimal")
+async def allow_stove_to_stay_on_during_alarm_is_a_warning_at_boot_and_nothing_is_sent(program, checks):
+    await program.wait_for_state("stove_state", lambda state: state.state == "off", "showed off")
+    line = await program.wait_for_line('"Stove" stays on during an alarm')
+    checks.check("allow_stove_to_stay_on_during_alarm is a warning at boot", WARNING in line, line)
+    mark = program.mark()
+    await program.act("set_register", kind="holding", address=POWER_REGISTER, value=1)
+    await program.act("set_register", kind="input", address=ALARM_REGISTER, value=ALARM_FUMES_PRESSURE_SWITCH)
+    await asyncio.sleep(4.0)
+    checks.check("nothing is sent or refused at the alarm", not program.lines_with("F000=0", mark),
+                 str(program.lines_with("F000=0", mark)))
+
+
 # RUNNER
 
 class Run:

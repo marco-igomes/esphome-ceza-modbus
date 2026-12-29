@@ -2,6 +2,14 @@
 
 ## v0.2.1 (date of the tag)
 
+- **The board now turns "Stove" off (`F000` = 0) by itself, once at each new alarm.** This is the default from
+  this release on, also for a board that only updates: it holds whenever `read_only` is `false`. Before, the board
+  sent nothing at an alarm, "Stove" stayed on as the stove keeps it, and "Clear alarm" relit the stove at once.
+  Now the clear leaves the stove off, and a start is a second command. The new hub option
+  `allow_stove_to_stay_on_during_alarm: true` brings back the stove's own way. The stop shows as any command,
+  with the source `alarm` in the log. It is not sent for an alarm already there when the board first reads it
+  (after a restart, a link loss, or 5 s with no read), and it was not sent to a hot stove yet. See
+  [Options](docs/options.md#the-hub-options) and [Safety](docs/safety.md#the-boards-stop-at-a-new-alarm).
 - The board publishes each command's result in the next loop, after the command has ended. Before, it published the
   result inside the call that ended the command, so a command that an automation sent on the result started inside
   the one before it. An automation that sent the same command again on each result that comes at once, with no

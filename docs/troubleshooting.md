@@ -53,7 +53,8 @@ refusals, or ESPHome's text for a missing part. A refused file builds no firmwar
 - The firmware was measured on one stove with one controller firmware (`D002` = `480611_06`). Three limits follow:
   - Part of the firmware has not run on a real stove.
   - "Pellet loading" and "Burner cleaning" have no time limit.
-  - No fault stops the stove by itself.
+  - No fault of the board or the link stops the stove by itself. At a new stove alarm the board turns "Stove" off,
+    unless `allow_stove_to_stay_on_during_alarm` is `true`.
 
   See [Safety, Before you use it](safety.md#before-you-use-it).
 - The switches, the select and the thermostat keep their last state while the board cannot reach the stove.

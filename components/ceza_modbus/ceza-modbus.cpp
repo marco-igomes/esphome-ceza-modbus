@@ -48,7 +48,7 @@ void CezaModbus::setup() {
       this->defer([sensor, result]() { sensor->publish_state(result); });
     };
   }
-  setup_stove(this->allow_unknown_firmware_, publish_result);
+  setup_stove(this->allow_unknown_firmware_, this->allow_stove_to_stay_on_during_alarm_, publish_result);
   this->limits_wait_started_ms_ = esphome::millis();
 
   this->set_interval("bus", BUS_LOOP_INTERVAL_MS,

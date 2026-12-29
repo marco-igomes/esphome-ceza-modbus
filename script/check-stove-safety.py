@@ -40,8 +40,8 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - a call of a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
     write_chrono_program) or of a UART (write_array..., write_byte, write_str), or of stove().send: each skips every
     check of the stove
-  - the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit of the bus or the
-    stove, or a hook of its log, by name: each would undo a check
+  - the master's write check, read only, transmit, allow_unknown_firmware, allow_stove_to_stay_on_during_alarm, a wait
+    or limit of the bus or the stove, or a hook of its log, by name: each would undo a check
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
   - a restore of a state at boot (get_initial_state, restore_state_, make_entity_preference, ESPPreferenceObject)
   - the switch class without its stove start through send_start
@@ -105,7 +105,8 @@ BOARD_CHECK_MEMBERS = (
     "is_write_allowed", "read_only", "transmit", "sends_board_info", "answer_timeout_ms", "request_gap_ms",
     "silent_interval_ms", "late_answer_wait_ms", "frame_gap_ms", "poll_interval_ms", "stale_block_ms",
     "input_block_max_age_ms", "connection_timeout_ms", "answer_gap_ms", "command_max_age_ms", "max_waiting_writes",
-    "board_info_interval_ms", "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms",
+    "board_info_interval_ms", "allow_unknown_firmware", "allow_stove_to_stay_on_during_alarm",
+    "confirmation_timeout_ms", "start_rate_limit_ms",
     "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_after_answering_start_ms",
     "start_state_max_age_ms", "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result",
     "on_exchange", "on_clock_result", "on_stove_clock_read",

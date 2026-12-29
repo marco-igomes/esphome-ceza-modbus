@@ -79,10 +79,13 @@ inline bool save_on_time() { return true; }
 inline void load_on_time() {}
 #endif
 
-// Initialises the stove at boot: loads the persisted on time, logs every command taken and every result with its
-// source, and hands each result to `publish_result` inside the call that ended its command.
-inline void setup_stove(bool allow_unknown_firmware, std::function<void(const std::string &)> publish_result) {
+// Initialises the stove at boot: sets the hub's two options of the stove, loads the persisted on time, logs every
+// command taken and every result with its source, and hands each result to `publish_result` inside the call that
+// ended its command.
+inline void setup_stove(bool allow_unknown_firmware, bool allow_stove_to_stay_on_during_alarm,
+                        std::function<void(const std::string &)> publish_result) {
   stove().allow_unknown_firmware = allow_unknown_firmware;
+  stove().allow_stove_to_stay_on_during_alarm = allow_stove_to_stay_on_during_alarm;
   stove().on_command_taken = [](const std::string &text) { ESP_LOGI(STOVE_TAG, "command %s", text.c_str()); };
   stove().on_command_result = [publish_result](const std::string &result, const std::string &source,
                                                const std::string &detail) {
@@ -95,6 +98,9 @@ inline void setup_stove(bool allow_unknown_firmware, std::function<void(const st
   load_on_time();
   if (allow_unknown_firmware) {
     ESP_LOGW(STOVE_TAG, "writes allowed whatever the controller firmware is");
+  }
+  if (allow_stove_to_stay_on_during_alarm) {
+    ESP_LOGW(STOVE_TAG, "\"Stove\" stays on during an alarm: \"Clear alarm\" relights the stove");
   }
 }
 
@@ -148,8 +154,9 @@ inline void log_values_page() {
   }
 }
 
-// To call every few milliseconds: ends the commands the stove reported or did not report in time, logs the
-// next page of values, and says when the controller firmware is not one the table lists.
+// To call every few milliseconds: ends the commands the stove reported or did not report in time, sends "Stove"
+// off at a new alarm, logs the next page of values, and says when the controller firmware is not one the table
+// lists.
 inline void loop_stove() {
   static int shown_firmware_state = -1;
   stove().loop(esphome::millis());

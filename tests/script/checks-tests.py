@@ -368,7 +368,8 @@ COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 # The file and the line of the call of setup_bus in the hub
 SETUP_BUS_FILE = "ceza-modbus.cpp"
 SETUP_BUS_LINE = "  setup_bus(this->uart_, this->read_only_, this->send_board_info_);\n"
-SETUP_STOVE_LINE = "  setup_stove(this->allow_unknown_firmware_, publish_result);\n"
+SETUP_STOVE_LINE = ("  setup_stove(this->allow_unknown_firmware_, this->allow_stove_to_stay_on_during_alarm_, "
+                    "publish_result);\n")
 # The stove switch's start, in the switch class
 STOVE_START_LINE = "    send_start(this->source_);\n"
 TEXT_SENSOR_BASES = "public esphome::PollingComponent,\n                        public RefreshedEntity {"

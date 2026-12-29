@@ -22,6 +22,7 @@ ceza_modbus:
   uart_id: device_fake_stove
   time_id: device_time
   allow_unknown_firmware: true
+  allow_stove_to_stay_on_during_alarm: true
 
 sensor:
   - platform: ceza_modbus

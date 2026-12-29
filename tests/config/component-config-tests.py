@@ -381,7 +381,8 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     # A bare `ceza_modbus:` takes the defaults of its keys
     run.check_valid("bare ceza_modbus: takes the defaults",
                     device_file(shipped, "case-bare", base="example-bare-hub.yaml"),
-                    {"read_only": "true", "allow_unknown_firmware": "false", "send_board_info": "false"})
+                    {"read_only": "true", "allow_unknown_firmware": "false", "send_board_info": "false",
+                     "allow_stove_to_stay_on_during_alarm": "false"})
 
     # The hub's UART
     for key, value, text in (

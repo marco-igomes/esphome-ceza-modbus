@@ -133,7 +133,9 @@ The time zone is the board's own. This table shows how the board picks it:
 
 With `read_only: true`, the component only reads.
 
-Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data.
+Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data. A third write is the board's
+own choice: "Stove" off (`F000` = 0) once at each new alarm, unless `allow_stove_to_stay_on_during_alarm` is
+`true`. See [Options](options.md#the-hub-options).
 
 **Board info.** This depends on `send_board_info`:
 

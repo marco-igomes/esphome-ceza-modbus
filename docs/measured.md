@@ -50,6 +50,8 @@ factory values it holds.
 
 ### Not tested, in detail
 
+- The board's "Stove" off at a new alarm (`allow_stove_to_stay_on_during_alarm: false`). No stop was sent to a
+  stove that is hot from an alarm. The first alarm with it is the test: see [Live tests](live-tests.md), test 24.
 - "Clear alarm" sending nothing during a motor run.
 - Every start-type command refused for 35 s after the stove started answering, also when the board gets a valid
   answer 3 s or more after it sent the request of the last one. On a stove, only these were refused: after the

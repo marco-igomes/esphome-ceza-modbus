@@ -3,6 +3,7 @@
 #include "test-runner.h"
 #include "test-support.h"
 
+#include <algorithm>
 #include <cmath>
 #include <span>
 
@@ -2581,6 +2582,8 @@ TEST(a_start_asked_after_a_bus_loop_held_late_over_the_input_answer_is_refused_p
 TEST(a_start_taken_before_an_alarm_is_read_is_still_sent) {
   for (const uint32_t stove_delay_ms : STOVE_ANSWER_DELAYS_MS) {
     SimulatedBench bench;
+    // The stove's own way: by default the board's stop at the new alarm drops this start
+    bench.stove.allow_stove_to_stay_on_during_alarm = true;
     start_at_the_wire_speed(bench, stove_delay_ms);
     // The stand-in stove builds the answer of the next input read with the alarm
     bench.wire.input[test_support::ALARM_REGISTER] = 5;
@@ -3680,6 +3683,275 @@ TEST(a_stove_stop_refused_once_twice_max_waiting_writes_wait_still_drops_the_wai
   CHECK_EQUAL(bench.results.size(), results_before + 2);
   CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
   CHECK_EQUAL(power_writes(bench, false, sent_before), 0u);
+}
+
+// STOVE OFF AT A NEW ALARM
+
+// The source of the stop the board sends at a new alarm.
+static const char *const ALARM_SOURCE = "alarm";
+
+static bool is_power_bit_on(SimulatedBench &bench) { return (bench.wire.holding[POWER_REGISTER] & POWER_MASK) != 0; }
+
+// How many commands the board sent at a new alarm.
+static long stops_at_an_alarm(SimulatedBench &bench) {
+  return std::count(bench.sources.begin(), bench.sources.end(), std::string(ALARM_SOURCE));
+}
+
+// The result of the last command the board sent at a new alarm, or "" when it sent none.
+static std::string last_result_at_an_alarm(SimulatedBench &bench) {
+  for (size_t index = bench.sources.size(); index > 0; index--) {
+    if (bench.sources[index - 1] == ALARM_SOURCE) {
+      return bench.results[index - 1];
+    }
+  }
+  return "";
+}
+
+// The stand-in stove shows alarm 2; the board reads it in the next poll rounds.
+static void raise_alarm(SimulatedBench &bench) {
+  bench.wire.input[test_support::ALARM_REGISTER] = 2;
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+}
+
+static void end_alarm(SimulatedBench &bench) {
+  bench.wire.input[test_support::ALARM_REGISTER] = 0;
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+}
+
+// Starts a bench at the wire's speed and the board's loop periods, the stove on and read.
+static void start_on_at_the_wire_speed(SimulatedBench &bench) {
+  bench.use_wire_speed(STOVE_ANSWER_DELAYS_MS[0]);
+  bench.use_board_loop_timing(BOARD_BUS_LOOP_INTERVAL_MS, false);
+  start(bench, "poll-round-on.txt");
+}
+
+TEST(the_board_turns_the_stove_off_at_a_new_alarm_by_default) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  CHECK(!bench.stove.has_alarm());
+  CHECK(bench.stove.is_on(codes::STOVE_POWER));
+  raise_alarm(bench);
+  CHECK(bench.stove.has_alarm());
+  CHECK(!is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  CHECK_TEXT(last_result_at_an_alarm(bench), "F000=0 confirmed");
+}
+
+TEST(nothing_is_sent_at_an_alarm_with_allow_stove_to_stay_on_during_alarm) {
+  SimulatedBench bench;
+  bench.stove.allow_stove_to_stay_on_during_alarm = true;
+  start(bench, "poll-round-on.txt");
+  raise_alarm(bench);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+}
+
+TEST(a_read_only_board_tries_nothing_at_an_alarm_and_shows_no_result) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  bench.bus.read_only = true;
+  const size_t results_before = bench.results.size();
+  raise_alarm(bench);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+  CHECK_EQUAL(bench.results.size(), results_before);
+}
+
+TEST(an_alarm_already_there_at_the_first_read_sends_nothing) {
+  SimulatedBench bench;
+  bench.wire.load("poll-round-on.txt");
+  bench.wire.load("limits.txt");
+  bench.wire.input[test_support::ALARM_REGISTER] = 2;
+  bench.run_until_ready();
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+}
+
+TEST(stove_on_again_during_the_same_alarm_is_not_turned_off_again) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  raise_alarm(bench);
+  CHECK(!is_power_bit_on(bench));
+  // From the stove's panel
+  bench.wire.holding[POWER_REGISTER] |= POWER_MASK;
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+  CHECK(bench.stove.is_on(codes::STOVE_POWER));
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+}
+
+TEST(an_alarm_found_after_a_link_loss_is_not_new) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  bench.wire.is_silent = true;
+  bench.run(bench.bus.connection_timeout_ms + 1000);
+  CHECK(!bench.bus.is_connected(bench.now_ms));
+  bench.wire.input[test_support::ALARM_REGISTER] = 2;
+  bench.wire.is_silent = false;
+  bench.run(6 * POLL_ROUND_WAIT_MS);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+  // The next alarm after a read of none is new again
+  end_alarm(bench);
+  raise_alarm(bench);
+  CHECK(!is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+}
+
+TEST(each_new_alarm_sends_one_stop) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  raise_alarm(bench);
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  end_alarm(bench);
+  bench.wire.holding[POWER_REGISTER] |= POWER_MASK;
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+  raise_alarm(bench);
+  CHECK(!is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 2L);
+}
+
+TEST(an_alarm_with_the_stove_off_sends_nothing) {
+  SimulatedBench bench;
+  start_with_the_power_bit_off(bench, "poll-round-off.txt");
+  CHECK(!bench.stove.is_on(codes::STOVE_POWER));
+  raise_alarm(bench);
+  CHECK(bench.stove.has_alarm());
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+}
+
+TEST(a_stop_at_an_alarm_that_the_board_refuses_is_not_asked_again) {
+  SimulatedBench bench;
+  bench.wire.load("poll-round-on.txt");
+  bench.wire.load("limits.txt");
+  // D002 reads 480611_07, a firmware the table does not list
+  bench.wire.input[0x0003] = 7;
+  bench.run_until_ready();
+  CHECK(!bench.stove.is_firmware_known());
+  raise_alarm(bench);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  CHECK_TEXT(last_result_at_an_alarm(bench), "F000=0 not sent: unknown controller firmware");
+  bench.run(10 * POLL_ROUND_WAIT_MS);
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  CHECK_EQUAL(power_writes(bench, false), 0u);
+}
+
+TEST(a_clear_asked_as_soon_as_the_alarm_shows_goes_out_after_the_stop) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  bench.wire.input[test_support::ALARM_REGISTER] = 2;
+  for (int steps = 0; steps < 1000 && !bench.stove.has_alarm(); steps++) {
+    bench.step();
+  }
+  CHECK(bench.stove.has_alarm());
+  // The stop was taken in the stove loop that first saw the alarm
+  CHECK(!bench.taken_lines.empty());
+  CHECK_TEXT(bench.taken_lines.back(), "F000=0 from alarm: taken");
+  CHECK(bench.stove.send_clear_alarm(bench.now_ms, "test"));
+  bench.run(3 * POLL_ROUND_WAIT_MS);
+  size_t stop_index = bench.sent.size();
+  size_t clear_index = bench.sent.size();
+  for (size_t index = 0; index < bench.sent.size(); index++) {
+    const auto &frame = bench.sent[index];
+    const bool is_power_write =
+        frame[1] == functions::WRITE_REGISTERS && (frame[2] << 8 | frame[3]) == POWER_REGISTER;
+    if (is_power_write && stop_index == bench.sent.size()) {
+      stop_index = index;
+    }
+    if (frame[1] == functions::CLEAR_ALARM && clear_index == bench.sent.size()) {
+      clear_index = index;
+    }
+  }
+  CHECK(stop_index < bench.sent.size());
+  CHECK(clear_index < bench.sent.size());
+  CHECK(stop_index < clear_index);
+  CHECK_TEXT(last_result_at_an_alarm(bench), "F000=0 confirmed");
+  CHECK(!is_power_bit_on(bench));
+  CHECK(!bench.stove.has_alarm());
+  CHECK(!bench.stove.is_on(codes::STOVE_POWER));
+}
+
+TEST(a_stove_on_that_waits_when_the_new_alarm_is_read_is_dropped_by_the_stop) {
+  for (const uint32_t stove_delay_ms : STOVE_ANSWER_DELAYS_MS) {
+    for (uint32_t phase_ms = 10; phase_ms <= 50; phase_ms += 10) {
+      for (const bool is_stove_loop_first : {false, true}) {
+        SimulatedBench bench;
+        bench.use_wire_speed(stove_delay_ms);
+        bench.use_board_loop_timing(phase_ms, is_stove_loop_first);
+        start_with_the_power_bit_off(bench, "poll-round-off.txt");
+        // The stand-in stove builds the answer of the next input read with the alarm
+        bench.wire.input[test_support::ALARM_REGISTER] = 5;
+        run_until_an_input_read_is_out(bench);
+        const size_t sent_before = bench.sent.size();
+        CHECK(bench.stove.send_start(bench.now_ms, "switch Stove"));
+        bench.run(6000);
+        CHECK(bench.stove.has_alarm());
+        CHECK(!is_power_bit_on(bench));
+        CHECK_EQUAL(power_writes(bench, true, sent_before), 0u);
+        CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+        CHECK_TEXT(last_result_at_an_alarm(bench), "F000=0 confirmed: already set");
+      }
+    }
+  }
+}
+
+TEST(a_new_alarm_waits_for_f000_to_be_read) {
+  SimulatedBench bench;
+  start_on_at_the_wire_speed(bench);
+  // Only the holding reads stop answering: F000 goes unread, the alarm is still read
+  bench.wire.silent_function = functions::READ_HOLDING_REGISTERS;
+  bench.run(7000);
+  CHECK(!bench.stove.has_value(codes::STOVE_POWER));
+  CHECK(bench.stove.has_value(codes::ALARM));
+  bench.wire.input[test_support::ALARM_REGISTER] = 2;
+  bench.run(3000);
+  CHECK(bench.stove.has_alarm());
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+  bench.wire.silent_function = 0;
+  bench.run(6000);
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  CHECK_TEXT(last_result_at_an_alarm(bench), "F000=0 confirmed");
+  CHECK(!is_power_bit_on(bench));
+}
+
+TEST(an_alarm_first_read_after_its_block_went_stale_is_not_new) {
+  SimulatedBench bench;
+  start_on_at_the_wire_speed(bench);
+  const uint32_t link_losses_before = bench.bus.link_loss_count();
+  // Only the block of readings stops answering, for longer than Bus::stale_block_ms: the link stays up
+  bench.wire.silent_function = functions::READ_INPUT_REGISTERS;
+  bench.run(3000);
+  bench.wire.input[test_support::ALARM_REGISTER] = 5;
+  bench.run(3000);
+  CHECK(bench.bus.is_connected(bench.now_ms));
+  CHECK(!bench.stove.has_value(codes::ALARM));
+  bench.wire.silent_function = 0;
+  bench.run(6000);
+  CHECK_EQUAL(bench.bus.link_loss_count(), link_losses_before);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 0L);
+}
+
+TEST(an_alarm_code_that_changes_with_no_read_of_none_is_not_a_new_alarm) {
+  SimulatedBench bench;
+  start(bench, "poll-round-on.txt");
+  raise_alarm(bench);
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
+  // From the stove's panel
+  bench.wire.holding[POWER_REGISTER] |= POWER_MASK;
+  bench.wire.input[test_support::ALARM_REGISTER] = 5;
+  bench.run(4 * POLL_ROUND_WAIT_MS);
+  CHECK(bench.stove.has_alarm());
+  CHECK(is_power_bit_on(bench));
+  CHECK_EQUAL(stops_at_an_alarm(bench), 1L);
 }
 
 // LINK LOSS

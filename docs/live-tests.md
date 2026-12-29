@@ -45,7 +45,7 @@ maintainers, for what has already run.
    go off. It may show something else, if your device file says so.
 6. No client: disconnect every client of the native API for a few minutes. For example, in Home Assistant, disable
    the device. Expect the stove to go on as it was, and nothing written. With `send_board_info: true`,
-   expect only the board info and the clock.
+   expect only the board info and the clock. A new alarm in that time is the one case that writes: see test 24.
 7. This starts the stove, and sends its stop at once. Pick the moment. Rate limit: with the stove off, turn
    "Stove" on. Then turn it off at once. Then turn it on again within 30 s. Expect the second start refused with
    "not sent: repeated too soon". Expect either the first start "confirmed" and the stop sent, landing during
@@ -56,12 +56,15 @@ maintainers, for what has already run.
 8. Paired write: change "Pellet recipe" by one step. Expect one write and "confirmed". Change it back.
 9. This stops a burning stove. Extinguishing: with the stove burning, turn it off. Expect the thermostat's action to show "fan" until the stove is off.
 10. Refused start with an alarm: while the stove shows an alarm, turn "Stove" on and set the thermostat to heat.
-    Expect "not sent: alarm present, clear it first" for both, and no write in the log. Run this test the first
-    time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the refusal.
-11. "Clear alarm" with an alarm: before you press it, note `F000` ("Stove" on or off). Press it once. Expect
-    "D012=0 confirmed", the alarm gone, and no `F000` write in the log. On `480611_06`, with "Stove" on, expect the
-    stove to relight by itself; with "Stove" off, expect it to stay off. On another stove, note whether it relit.
-    Run this test the first time the stove shows an alarm by itself. Do not cause an alarm.
+    Expect "not sent: alarm present, clear it first" for both, and no `F000` = 1 write in the log. Run this test
+    the first time the stove shows an alarm by itself. Do not cause an alarm. Until then, the unit tests cover the
+    refusal.
+11. "Clear alarm" with an alarm: before you press it, note `F000` ("Stove" on or off). With
+    `allow_stove_to_stay_on_during_alarm: false`, the default, expect "Stove" off after the board's stop (test 24).
+    Press "Clear alarm" once. Expect "D012=0 confirmed", the alarm gone, and no `F000` write in the log after the
+    press. On `480611_06`, with "Stove" on, expect the stove to relight by itself; with "Stove" off, expect it to
+    stay off. On another stove, note whether it relit. Run this test the first time the stove shows an alarm by
+    itself. Do not cause an alarm.
 12. "Clear alarm" with no alarm: with the stove off, press it. Expect "D012=0 confirmed: already set" and nothing
     written.
 13. This runs the pellet feeder and the fumes extractor, with the stove off. See
@@ -139,3 +142,11 @@ maintainers, for what has already run.
     restart, and the limits read at the next boot. Do it again with "Restart" in place of the power cut:
     expect "restart the board to get the thermostat and the numbers" and no restart. Do it again with a flash over
     USB in place of the power cut, and note which of the two you get.
+24. The board's stop at a new alarm, with `allow_stove_to_stay_on_during_alarm: false`: run this test the first
+    time the stove shows an alarm by itself while "Stove" is on. Do not cause an alarm. Expect, in the log,
+    `command F000=0 from alarm: taken`, then `command F000=0 confirmed (from alarm)`, within about 2 s of the
+    alarm. Expect "Stove" and the thermostat off, "Stove alarm" on, and the stove state failure. Then watch what
+    only the stove can show: note "Fumes extractor speed" while "Fumes temperature" is still high. An extractor
+    that stops with the fumes still hot is the result that says no: note the times, and set the option `true`,
+    with the stove cold, before the next fire. Then run tests 10 and 11. Until the first alarm, the unit tests and
+    the integration tests cover the stop.

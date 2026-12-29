@@ -93,7 +93,8 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
    ```
 
    If you copied an example, these blocks are already there: only set `read_only: false`. Install again. Now the
-   controls send commands to the stove.
+   controls send commands to the stove. The board also turns "Stove" off by itself when the stove shows a new
+   alarm: see `allow_stove_to_stay_on_during_alarm` in [Options](docs/options.md#the-hub-options).
 5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 (a) to (e) with the stove cold. The
    others start or stop the stove, need it burning, wait for an alarm, change the presets or the service count, cut
    the Wi-Fi, or need a clone of this repository or a restart button: they are for maintainers. The tests use six

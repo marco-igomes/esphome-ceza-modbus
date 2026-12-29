@@ -11,6 +11,7 @@ ceza_modbus:
   read_only: true
   allow_unknown_firmware: false
   send_board_info: false
+  allow_stove_to_stay_on_during_alarm: false
 ```
 
 `ceza_modbus:` with nothing under it is valid. It reads the stove and writes nothing, with every default below.
@@ -19,9 +20,10 @@ A device file has one `ceza_modbus:`, because one board serves one stove.
 | Option | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `id` | made by ESPHome | | The name other parts of the file use for the component. The examples use `device_ceza_modbus`. |
-| `read_only` | `true` | `true` or `false` | `true`: the component never writes to the stove. `false`: the controls send commands. |
+| `read_only` | `true` | `true` or `false` | `true`: the component never writes to the stove. `false`: the controls send commands, and the board turns "Stove" off at a new alarm (see `allow_stove_to_stay_on_during_alarm`). |
 | `allow_unknown_firmware` | `false` | `true` or `false` | `true`: writes go out whatever firmware code (`D002`) the stove reads. See the note below this table. |
 | `send_board_info` | `false` | `true` or `false` | `true`: the board sends its IP address, Wi-Fi name, Wi-Fi signal, the clock and one state value, as a Ceza Wi-Fi board does. The clock uses the board's time zone. See [Setup](setup.md#the-boards-time), and for the state value [What the board sends](setup.md#what-the-board-sends-to-the-stove). |
+| `allow_stove_to_stay_on_during_alarm` | `false` | `true` or `false` | `false`: the board turns "Stove" off (`F000` = 0) once at each new alarm. `true`: the board sends nothing at an alarm, and "Stove" stays on, as the stove keeps it. See the note below this table. |
 | `uart_id` | the file's `uart:` entry | a `uart:` entry | The line to the stove. Set it when the file has more than one `uart:` entry. See the note below this table. |
 | `time_id` | the file's `time:` entry | a `time:` entry | The board's clock. Set it when the file has two `time:` entries. See [Setup](setup.md#the-boards-time). |
 
@@ -30,6 +32,25 @@ About `allow_unknown_firmware`:
 - While the stove's firmware code is not in the table, the board refuses every write. The result is "not sent:
   unknown controller firmware".
 - Set `true` only once the readings match the panel.
+
+About `allow_stove_to_stay_on_during_alarm`:
+
+- On firmware `480611_06` the stove keeps "Stove" on (`F000` = 1) during an alarm, so "Clear alarm" relights it at
+  once. With `false`, the board turns "Stove" off when the alarm shows. The clear then leaves the stove off, and a
+  start is a second command.
+- A new alarm is one the board reads after a read of no alarm. The stop goes out with nobody asking, also with no
+  Wi-Fi and no client. It shows as any command does: "Stove last command result" reads "F000=0 confirmed", "Stove
+  command count" goes up by one, and the log names its source, `(from alarm)`.
+- With `false`, "Stove" can still be on during an alarm. The board sends no stop in these cases:
+  - the board is set to read only;
+  - the alarm was already there at the board's first read of it: after a restart of the board, a link loss, or 5 s
+    with no answer for the block of readings;
+  - someone turned "Stove" on again on the stove's panel during the same alarm;
+  - the stop was refused, as while the firmware code is not in the table. The board tries once at each new alarm.
+
+  In each of them the clear can relight the stove. Turn "Stove" off first.
+- With `true`, the log has a warning at boot: `"Stove" stays on during an alarm: "Clear alarm" relights the stove`.
+- The stop was not sent to a hot stove yet. See [What was measured](measured.md).
 
 About `uart_id`:
 

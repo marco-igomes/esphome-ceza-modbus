@@ -97,7 +97,8 @@ hub interval 50 ms
 loop_stove
    │
    ▼
-Stove::loop: ends the commands the stove reported, or did not in time
+Stove::loop: ends the commands the stove reported, or did not in time;
+             then sends "Stove" off at a new alarm (turn_stove_off_at_new_alarm)
 
 entity update
    │
@@ -126,7 +127,7 @@ and the hours, see [Entities](entities.md#values-that-can-be-unknown-or-odd).
 
 | Entity | Code | What the stove does with it |
 | --- | --- | --- |
-| "Stove" | `F000` | stays 1 after an alarm, until "Stove" off; "Clear alarm" with `F000` = 1 relights the stove at once |
+| "Stove" | `F000` | stays 1 after an alarm, until "Stove" off; "Clear alarm" with `F000` = 1 relights the stove at once. The board writes `F000` = 0 at a new alarm, unless `allow_stove_to_stay_on_during_alarm` is `true` |
 | "Stove state" | `D009` | 5 (failure) while an alarm is present |
 | "Stove alarm", "Stove alarm code" | `D012` | stays until "Clear alarm", also after "Stove" off |
 
@@ -227,6 +228,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The same start not repeated | `Stove::is_rate_limited`, `Stove::start_rate_limit_ms` |
 | A stop is never refused by a start check | `is_start_command` (a stop is not start-type) and the order in `Stove::send` |
 | A stop drops a "Stove" on whose write frame has not gone out | `Stove::send_register_write`, `ceza-stove.h`; `Bus::drop_unsent_bit_writes`, `Bus::finish_in_flight_request`, `ceza-bus.h` |
+| "Stove" off once at a new alarm, and what a new alarm is | `Stove::turn_stove_off_at_new_alarm`, run at the end of `Stove::loop`; the option `Stove::allow_stove_to_stay_on_during_alarm`, set by `setup_stove`, `ceza-stove-esphome.h` |
 | How a motor run shows on, and the wait of "Burner cleaning" | `Stove::is_motor_run_shown_on` |
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
