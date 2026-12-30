@@ -9,7 +9,7 @@ The read as written is a first, quick one: it finds a key by its line, so it can
 a valid one, and the read of what ESPHome loads decides.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
-  - a top-level key not in EXAMPLE_KEYS, or `actions:` (or the older `services:`) under `api:`: a way in that
+  - a top-level key not in EXAMPLE_KEYS, or `actions:` or `services:` under `api:`: a way in that
     sends commands or installs firmware
   - under a key of EXAMPLE_PLATFORMS, an item that does not read as the key's one platform, or no item; a
     `platform:` under any other top-level key. `ota:` is one of the keys: another platform of it installs

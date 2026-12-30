@@ -1309,7 +1309,7 @@ constexpr uint32_t PELLET_LOADING_OFF_AFTER_ON_MS = 350;
 constexpr uint32_t MOTOR_RUN_WITH_FEEDER_OFF_MS = 1200;
 
 // Turns pellet loading on and off again before a poll showed it, then shows the motor run with the feeder bit
-// off, as the stove did, and runs until a poll read it. The stand-in stove shows only what the test sets.
+// off, as the stove does, and runs until a poll read it. The stand-in stove shows only what the test sets.
 static void turn_pellet_loading_off_before_a_poll_showed_it(SimulatedBench &bench) {
   bench.wire.ignores_motor_runs = true;
   const size_t sent_before = bench.sent.size();
@@ -1715,8 +1715,8 @@ TEST(a_start_while_the_stove_resets_after_a_power_cut_is_not_sent) {
   SimulatedBench bench;
   start(bench, "poll-round-off.txt");
   const size_t sent_before = bench.sent.size();
-  // Seen live for about 21 s, from 11 to 12 s after the stove's power came back: logic state 0 (Reset) and stove
-  // state 0
+  // The stove reads logic state 0 (Reset) and stove state 0 while it resets: for about 21 s, from 11 to 12 s
+  // after its power comes back
   bench.wire.input[test_support::LOGIC_STATE_REGISTER] = 0;
   bench.wire.input[STATE_REGISTER] = 0;
   bench.run(1500);
