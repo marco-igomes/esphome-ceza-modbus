@@ -108,6 +108,7 @@ resistors of [Wiring](wiring.md), with the board on USB power.
 | "Clear alarm" in failure, "Stove" on (Home Assistant's history) | "Stove state" off, then igniting 3 s after the press; "Stove" stays on |
 | "Clear alarm" in failure, "Stove" off, on the `ceza_modbus` component v0.1.0 (Home Assistant's history) | "Stove state" off; igniting only after "Stove" on |
 | "Current on time" at the end of a run that reads extinguishing, then off, on the `ceza_modbus` component v0.2.0 | 0.3294 h (19 min 46 s), the time to the last read of the stove burning; kept until the next start sets it to 0 |
+| "Current on time" through a whole burn, on the `ceza_modbus` component v0.2.1: the thermostat's heat with the stove off, its off 31 min 55 s later | it restarts at the first read of igniting and counts through igniting (9 min 34 s), on and extinguishing (12 min 3 s); 0.7328 h (43 min 58 s) at off, the time from the first read of igniting to the last read of extinguishing; kept after that. The log: "on time started" at the first read of igniting, "on time ended" at off |
 
 ## Table rows not proven
 
