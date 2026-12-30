@@ -50,7 +50,7 @@ About `allow_stove_to_stay_on_during_alarm`:
 
   In each of them the clear can relight the stove. Turn "Stove" off first.
 - With `true`, the log has a warning at boot: `"Stove" stays on during an alarm: "Clear alarm" relights the stove`.
-- The stop ran once on a burning stove, at alarm 5. See [What is tested](tested.md#on-a-real-stove) and
+- The stop is tested on a burning stove at alarm 5 only. See [What is tested](tested.md#on-a-real-stove) and
   [What was measured](measured.md).
 
 About `uart_id`:

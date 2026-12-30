@@ -108,8 +108,8 @@ A start-type command is one that can start the stove or a motor run. These are t
   `(not a known state: D009=0)`. A motor run needs the stove off, so it ends "not sent: the stove is not off" then.
 
   After the stove's power comes back, the stove resets. On firmware `480611_06`, `D009` reads 0 for about 21 s,
-  from 11 to 12 s after the power came back. Before that, `D009` still reads the state it had. The reset ended about
-  33 s after the power came back. A board powered by the stove starts after the power comes back, so its 35 s wait,
+  from 11 to 12 s after the power comes back. Before that, `D009` still reads the state it had. The reset ends about
+  33 s after the power comes back. A board powered by the stove starts after the power comes back, so its 35 s wait,
   above, lasts past the reset. A board with its own power starts that wait when the stove answers again after 3 s
   or more with no valid answer. A start still waiting for its turn then is dropped, see below. When the stove answers
   again sooner, the wait does not start, and a start asked before `D009` reads 0 is sent. How soon the stove
@@ -281,8 +281,8 @@ alarm (D012) read above 0, after a read of 0
   turned on again on the stove's panel during the same alarm stays on.
 - So "Stove" can be on during an alarm with the option `false`. The clear then relights the stove: see
   [Clear alarm](#clear-alarm).
-- It ran once on a burning stove, at alarm 5 (fumes pressure switch), on firmware `480611_06`: the fumes extractor
-  went on, faster, while the fumes were hot ([What is tested](tested.md#on-a-real-stove)). At another alarm, or on
+- Tested on a burning stove at alarm 5 (fumes pressure switch) only, on firmware `480611_06`: the fumes extractor
+  goes on, faster, while the fumes are hot ([What is tested](tested.md#on-a-real-stove)). At another alarm, or on
   another stove, whether `F000` = 0 changes the stove's own shutdown is not measured. See
   [live test 24](live-tests.md).
 
@@ -309,7 +309,7 @@ The right column shows what a client such as Home Assistant shows.
 
 ## What it relies on
 
-Check each item in your stove's manual. They were not checked on every stove. See [Sources](tested.md#sources) for
+Check each item in your stove's manual. They are not checked on every stove. See [Sources](tested.md#sources) for
 the documents named here.
 
 - The stove controller's own interlocks and alarms.

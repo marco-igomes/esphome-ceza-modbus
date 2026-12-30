@@ -132,7 +132,7 @@ uart:
 
 ## Power from the stove
 
-USB is the simple way to power the board. It is the only way that was tested.
+USB is the simple way to power the board. It is the only tested way.
 
 To power the board from the stove, put a step-down converter between the 25 V wire and the board's 5 V input. The
 converter must take at least 30 V in.

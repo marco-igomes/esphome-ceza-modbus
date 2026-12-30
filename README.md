@@ -42,7 +42,7 @@ This firmware fits stoves whose controller board is made by Ceza s.r.l. The boar
 often has a Ceza Wi-Fi board and uses the "My Stove Remote" app.
 
 The Ceza controller is one board for several kinds of appliance, air and hydro. This firmware was measured on an
-air pellet insert. Hydro stoves use the same codes, but they were not tested. See
+air pellet insert. Hydro stoves use the same codes, but they are not tested. See
 [What was measured](docs/measured.md#not-tested) for what that means.
 
 Some brands that use a Ceza controller:

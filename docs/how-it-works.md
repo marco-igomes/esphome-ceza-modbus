@@ -261,8 +261,8 @@ The table maps each code to a register. What a code is, its letter and the codes
 [Safety, The codes](safety.md#the-codes).
 
 - "Ph2" is Ceza's name for the controller family of the table (`ceza-ph2-registers.h`). Another family keeps its
-  codes in other registers and gets a table of its own. Nobody checked whether another family uses the same codes,
-  because no other family was read.
+  codes in other registers and gets a table of its own. Whether another family uses the same codes is not known:
+  no other family is read.
 - Ceza's own code list is not published. See [Sources](tested.md#sources).
 - To add a code to a table, do these steps:
   1. Write its row with the fields the table's first comment names.
@@ -393,8 +393,8 @@ A family that is not the stove's shows wrong readings. By default it also refuse
 
 Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) says for a board that is not listed.
 
-- The examples were built only for classic ESP32 boards (not S2, S3, C3 or C6).
-- Keep the ESP-IDF framework: it is the only one the examples were built with.
+- The examples are for classic ESP32 boards only (not S2, S3, C3 or C6).
+- Keep the ESP-IDF framework: it is the only one the examples build with.
 - Anything only that board has, such as a screen, a power chip or an LED, goes in its device file.
 - A board with an LED may show Wi-Fi and the stove link, as `examples/m5stack-atom-lite.yaml` does. Keep the LED
   `internal: true` so no client sees it. `script/check-status-led.py` checks that file only. It does not check a
