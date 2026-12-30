@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.2.1 (date of the tag)
+## v0.2.1 (2026-12-30)
 
 - **The board now turns "Stove" off (`F000` = 0) by itself, once at each new alarm.** This is the default from
   this release on, also for a board that only updates: it holds whenever `read_only` is `false`. Before, the board
