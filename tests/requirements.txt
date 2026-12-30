@@ -1,0 +1,2 @@
+# The current ESPHome release, which CI builds with; Dependabot proposes each new one
+esphome==2026.12.3

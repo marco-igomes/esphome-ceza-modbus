@@ -15,7 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ESPHOME_CURRENT: "2026.12.1"
+  # The oldest ESPHome the component allows; tests/requirements.txt names the current one
+  ESPHOME_OLDEST: "2026.11.3"
 
 jobs:
   changes:
@@ -99,7 +100,7 @@ jobs:
           "clang++-$LLVM_VERSION" --version
           "llvm-profdata-$LLVM_VERSION" --version
           "llvm-cov-$LLVM_VERSION" --version
-          pip install "esphome==$ESPHOME_CURRENT" "coverage==7.18.1"
+          pip install --requirement tests/requirements.txt "coverage==7.18.1"
       - name: Coverage
         run: >-
           make -C tests coverage INTEGRATION=1 MIN_LINES=100 MIN_BRANCHES=100 ESPHOME=esphome PYTHON=python3
@@ -117,7 +118,7 @@ jobs:
       matrix:
         example: [m5stack-atom-lite, esp32-devkit]
         # The oldest version the component allows, and the current one
-        esphome: ["2026.11.3", "2026.12.1"]
+        esphome: [oldest, current]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -126,7 +127,16 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ESPHome
-        run: pip install "esphome==${{ matrix.esphome }}"
+        id: esphome
+        run: |
+          if [ "${{ matrix.esphome }}" = oldest ]; then
+            pip install "esphome==$ESPHOME_OLDEST"
+          else
+            pip install --requirement tests/requirements.txt
+          fi
+          version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
+          echo "version=$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Make the secrets of the examples
         working-directory: examples
         run: |
@@ -142,21 +152,21 @@ jobs:
             ~/.platformio
             tests/build/examples/.esphome
           key: >-
-            esphome-${{ matrix.esphome }}-${{ matrix.example }}-${{
+            esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-${{
             hashFiles('components/**', 'examples/*.yaml', '!examples/secrets.yaml') }}
-          restore-keys: esphome-${{ matrix.esphome }}-${{ matrix.example }}-
+          restore-keys: esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-
       - name: Compile
         run: esphome compile tests/build/examples/${{ matrix.example }}.yaml
       # Once per version; the build with the test table compiles on the current version only
       - name: Config tests
         if: matrix.example == 'esp32-devkit'
-        run: make -C tests config-tests COMPILE=${{ matrix.esphome == env.ESPHOME_CURRENT && '1' || '' }}
+        run: make -C tests config-tests COMPILE=${{ matrix.esphome == 'current' && '1' || '' }}
       # Once per version: the component on ESPHome's host platform, against the fake stove
       - name: Integration tests
         if: matrix.example == 'esp32-devkit'
         run: make -C tests integration-tests
 
-  # The one check a merge waits for: the names of the jobs above change with the versions they build
+  # The one check a merge waits for: a change to the docs alone skips the jobs above
   ci-passed:
     name: CI passed
     needs: [changes, host-tests, coverage, esphome]

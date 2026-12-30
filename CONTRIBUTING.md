@@ -100,6 +100,10 @@ The CI runs the same tests with GCC and Clang, runs the coverage step above, val
 ESPHome, runs the config tests and the integration tests, lints the YAML, checks the links in the docs, checks the
 changelog and the lines that name a release, and scans every commit for secrets.
 
+It builds with two ESPHome versions: the oldest the component allows (`ESPHOME_OLDEST` in
+`.github/workflows/ci.yml`) and the current release, which `tests/requirements.txt` names. Dependabot opens a pull
+request for each new release.
+
 Each of its two workflows ends with one job that passes only when the others did: `CI passed` and `Checks passed`.
 Merge a pull request when both are green. A change to the docs alone skips the tests and the builds, and
 `CI passed` still reports.
