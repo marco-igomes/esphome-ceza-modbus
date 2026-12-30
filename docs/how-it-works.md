@@ -156,6 +156,8 @@ Other values:
   sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count moves in steps of 2 or more.
   At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there after
   about three weeks without a restart.
+- "Current on time": a run starts at the first read of igniting or on. A read of extinguishing with no run
+  recorded starts none: a hot stove reads it after "Clear alarm" with "Stove" off, with no start.
 - "Current on time": the run ends at the last read, taken every 1 s, that saw the stove burning (igniting, on or
   extinguishing), not at the first read of off or failure. A gap that ends with the stove off or in failure does
   not count: the run ends at the last burning read before it. The gap can be no link to the stove, a stale block

@@ -188,6 +188,8 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   [How it works](how-it-works.md#what-the-entities-show), a page for maintainers.
   - While a run is recorded, the value counts only while the stove reads burning (igniting, on or extinguishing).
     While the stove reads off or failure, it shows the hours up to the last burning read.
+  - A run starts when the stove reads igniting or on. Extinguishing with no run recorded starts none: a hot stove
+    reads it after "Clear alarm" with "Stove" off, with no start.
   - It is unknown while a run is recorded and the stove's state is unread or not listed, the time is not valid, or no
     burning read is known since the board started. It is also unknown while the link is down.
   - With no run recorded, it shows the hours of the last ended run, unknown before the first run.

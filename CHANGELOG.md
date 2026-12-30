@@ -8,8 +8,12 @@
   Now the clear leaves the stove off, and a start is a second command. The new hub option
   `allow_stove_to_stay_on_during_alarm: true` brings back the stove's own way. The stop shows as any command,
   with the source `alarm` in the log. It is not sent for an alarm already there when the board first reads it
-  (after a restart, a link loss, or 5 s with no read), and it was not sent to a hot stove yet. See
-  [Options](docs/options.md#the-hub-options) and [Safety](docs/safety.md#the-boards-stop-at-a-new-alarm).
+  (after a restart, a link loss, or 5 s with no read). It ran once on a burning stove, at alarm 5
+  ([Tested](docs/tested.md#on-a-real-stove)). See [Options](docs/options.md#the-hub-options) and
+  [Safety](docs/safety.md#the-boards-stop-at-a-new-alarm).
+- "Current on time" starts a run only when the stove reads igniting or on. Before, a read of extinguishing with no
+  run recorded started one too: after "Clear alarm" with "Stove" off, a hot stove reads extinguishing with no
+  start, and the hours of the run before the alarm were replaced by the minutes of that cool-down.
 - The board publishes each command's result in the next loop, after the command has ended. Before, it published the
   result inside the call that ended the command, so a command that an automation sent on the result started inside
   the one before it. An automation that sent the same command again on each result that comes at once, with no

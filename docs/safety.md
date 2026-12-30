@@ -281,8 +281,10 @@ alarm (D012) read above 0, after a read of 0
   turned on again on the stove's panel during the same alarm stays on.
 - So "Stove" can be on during an alarm with the option `false`. The clear then relights the stove: see
   [Clear alarm](#clear-alarm).
-- It was not sent to a stove that is hot from an alarm. Whether `F000` = 0 changes the stove's own shutdown then
-  is not measured. See [live test 24](live-tests.md).
+- It ran once on a burning stove, at alarm 5 (fumes pressure switch), on firmware `480611_06`: the fumes extractor
+  went on, faster, while the fumes were hot ([What is tested](tested.md#on-a-real-stove)). At another alarm, or on
+  another stove, whether `F000` = 0 changes the stove's own shutdown is not measured. See
+  [live test 24](live-tests.md).
 
 ## Faults
 

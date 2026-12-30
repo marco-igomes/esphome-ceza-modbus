@@ -6118,6 +6118,48 @@ TEST(the_current_on_time_counts_only_while_the_stove_reads_burning) {
   CHECK_EQUAL(current_on_time_hours(on_time, bench.stove, bench.now_ms, 1000 + 9000), 1.0f);
 }
 
+TEST(extinguishing_goes_on_with_a_run_and_starts_none) {
+  SimulatedBench bench;
+  OnTime on_time;
+  start(bench, "poll-round-on.txt");
+  CHECK(update_on_time(on_time, bench.stove, bench.now_ms, 1000));
+  set_stove_state(bench, stove_profile().state_extinguishing);
+  bench.run(POLL_ROUND_WAIT_MS);
+  CHECK(!update_on_time(on_time, bench.stove, bench.now_ms, 1000 + 3600));
+  CHECK(on_time.is_running());
+  CHECK_EQUAL(current_on_time_hours(on_time, bench.stove, bench.now_ms, 1000 + 3600), 1.0f);
+  // An alarm ends the run; the stove then reads extinguishing after "Clear alarm", with no start
+  set_stove_state(bench, stove_profile().state_failure);
+  bench.run(POLL_ROUND_WAIT_MS);
+  CHECK(update_on_time(on_time, bench.stove, bench.now_ms, 1000 + 3700));
+  set_stove_state(bench, stove_profile().state_extinguishing);
+  bench.run(POLL_ROUND_WAIT_MS);
+  CHECK(!update_on_time(on_time, bench.stove, bench.now_ms, 1000 + 4000));
+  CHECK(!on_time.is_running());
+  CHECK_EQUAL(current_on_time_hours(on_time, bench.stove, bench.now_ms, 1000 + 5400), 1.0f);
+  // Igniting and on each start the next run
+  for (const int start_state : {stove_profile().state_igniting, stove_profile().state_on}) {
+    set_stove_state(bench, stove_profile().state_off);
+    bench.run(POLL_ROUND_WAIT_MS);
+    update_on_time(on_time, bench.stove, bench.now_ms, 1000 + 7000);
+    CHECK(!on_time.is_running());
+    set_stove_state(bench, start_state);
+    bench.run(POLL_ROUND_WAIT_MS);
+    CHECK(update_on_time(on_time, bench.stove, bench.now_ms, 1000 + 7200));
+    CHECK_EQUAL(on_time.started_at, 1000u + 7200u);
+  }
+
+  // With no run recorded at all: extinguishing starts none
+  SimulatedBench fresh_bench;
+  OnTime none;
+  start(fresh_bench, "poll-round-off.txt");
+  set_stove_state(fresh_bench, stove_profile().state_extinguishing);
+  fresh_bench.run(POLL_ROUND_WAIT_MS);
+  CHECK(!update_on_time(none, fresh_bench.stove, fresh_bench.now_ms, 1000));
+  CHECK(!none.is_running());
+  CHECK(std::isnan(current_on_time_hours(none, fresh_bench.stove, fresh_bench.now_ms, 1000 + 3600)));
+}
+
 TEST(the_current_on_time_is_unknown_while_a_run_is_recorded_and_no_burning_read_is_known) {
   SimulatedBench bench;
   OnTime on_time;

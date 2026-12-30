@@ -358,6 +358,12 @@ inline bool is_burning_state(int state) {
   return state == profile.state_igniting || state == profile.state_on || state == profile.state_extinguishing;
 }
 
+// True for a value of codes::STATE that starts a run of the on time: igniting or on.
+inline bool is_run_start_state(int state) {
+  const StoveProfile &profile = stove_profile();
+  return state == profile.state_igniting || state == profile.state_on;
+}
+
 // One stove on one bus.
 class Stove {
  public:
@@ -1359,8 +1365,9 @@ inline bool read_known_state(const Stove &stove, uint32_t now_ms, int &state) {
 }
 
 // Records the stove turning on or off in `on_time` at `timestamp`, the board's clock as a Unix timestamp (0: not
-// set); nothing with no clock or no known state (read_known_state). A run ends at the last call that read the
-// stove burning, or at `timestamp` with none since the board started. Returns true when that started or ended a run.
+// set); nothing with no clock or no known state (read_known_state). A run starts when the stove reads igniting or
+// on; extinguishing goes on with a run and starts none. A run ends at the last call that read the stove burning,
+// or at `timestamp` with none since the board started. Returns true when that started or ended a run.
 inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
   int state = 0;
   if (timestamp == 0 || !read_known_state(stove, now_ms, state)) {
@@ -1372,7 +1379,9 @@ inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms,
   }
   const bool has_burning_read = on_time.last_seen_burning_at != 0;
   const uint32_t recorded_at = is_burning || !has_burning_read ? timestamp : on_time.last_seen_burning_at;
-  return on_time.update(is_burning, recorded_at);
+  // After "Clear alarm" the stove reads extinguishing with no start
+  const bool is_in_run = is_burning && (on_time.is_running() || is_run_start_state(state));
+  return on_time.update(is_in_run, recorded_at);
 }
 
 // The hours of the current on time at `timestamp`. While a run goes on (`is_running()`): up to `timestamp` while the

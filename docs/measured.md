@@ -50,8 +50,9 @@ factory values it holds.
 
 ### Not tested, in detail
 
-- The board's "Stove" off at a new alarm (`allow_stove_to_stay_on_during_alarm: false`). No stop was sent to a
-  stove that is hot from an alarm. The first alarm with it is the test: see [Live tests](live-tests.md), test 24.
+- The board's "Stove" off at a new alarm (`allow_stove_to_stay_on_during_alarm: false`), at any alarm but alarm 5
+  (fumes pressure switch). At alarm 5 it ran once: see [What is tested](tested.md#on-a-real-stove). The first
+  alarm on your stove is the test: see [Live tests](live-tests.md), test 24.
 - "Clear alarm" sending nothing during a motor run.
 - Every start-type command refused for 35 s after the stove started answering, also when the board gets a valid
   answer 3 s or more after it sent the request of the last one. On a stove, only these were refused: after the
@@ -66,8 +67,7 @@ factory values it holds.
   [Safety](safety.md#the-start-checks).
 - The relight of a stove after an eco stop that "Stove mode" manual or a preset (`PL1` up to `PL<n>`) may cause,
   since each sends `F001` = 0.
-- "Current on time" ending at the last read of the stove burning, when the stove then reads failure, or the time
-  is not valid.
+- "Current on time" ending at the last read of the stove burning, when the time is then not valid.
 - "Stove" off and the thermostat's off while the stove does not answer the reads of its readings. Also a command
   the board took just before those reads went unread.
 - "Burner cleaning" staying off while a pellet loading "on" of the board waits, and for 5 s after.
