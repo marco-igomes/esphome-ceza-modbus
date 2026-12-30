@@ -41,7 +41,6 @@ factory values it holds.
 - Power from the stove through a step-down converter.
 - A 3.3 V to 5 V level shifter in place of the resistors.
 - The voltages at J4 with nothing connected to it.
-- The LED of the M5Stack Atom Lite going off once its blue 30 s end (test 21).
 - The live tests that no row of [What is tested](tested.md#on-a-real-stove) names. See
   [Live tests](live-tests.md).
 - Some of the start checks and stops of [Safety](safety.md). The list is below.
@@ -62,8 +61,8 @@ factory values it holds.
 - A stove start and "Clear alarm" refused while the stove state (`D009`) is none of its five values.
 - A stop taken while 8 other commands wait, and "Stove" off sent however long it waits for its turn.
 - Every start-type command refused for 10 s after a motor-run start goes out, also across a link loss. Tested on
-  a stove only with these, once the run no longer shows: "Eco stop" off, "Room thermostat" off and "Stove mode"
-  manual. Not tested: "Stove" on, a start of the other run, and any of them across a link loss.
+  a stove only with these, once the run no longer shows: "Stove" on, "Eco stop" off, "Room thermostat" off and
+  "Stove mode" manual. Not tested: a start of the other run, and any of them across a link loss.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
   [Safety](safety.md#the-start-checks).
 - The relight of a stove after an eco stop that "Stove mode" manual or a preset (`PL1` up to `PL<n>`) may cause,
