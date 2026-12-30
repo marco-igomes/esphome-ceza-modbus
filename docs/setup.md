@@ -46,14 +46,15 @@ your ESPHome config folder
 
 The `ceza_modbus` component is not in ESPHome. `external_components:` makes ESPHome fetch it when you build.
 Name a release or a commit in the `ref`. A fix gets a new version. The releases are listed in the
-[Changelog](../CHANGELOG.md). Who can change the code you build, and what that costs, is in
+[Changelog](../CHANGELOG.md). These pages describe the `main` branch: what it holds that no release has yet is
+under `Unreleased` there. Who can change the code you build, and what that costs, is in
 [Safety, Who can reach it](safety.md#who-can-reach-it).
 
 The examples fetch a release from GitHub:
 
 ```yaml
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.1
     components: [ceza_modbus]
 ```
 
@@ -133,7 +134,9 @@ The time zone is the board's own. This table shows how the board picks it:
 
 With `read_only: true`, the component only reads.
 
-Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data.
+Otherwise the board sends like a Ceza Wi-Fi board does. It sends two kinds of data. A third write is the board's
+own choice: "Stove" off (`F000` = 0) once at each new alarm, unless `allow_stove_to_stay_on_during_alarm` is
+`true`. See [Options](options.md#the-hub-options).
 
 **Board info.** This depends on `send_board_info`:
 

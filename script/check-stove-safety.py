@@ -9,7 +9,7 @@ The read as written is a first, quick one: it finds a key by its line, so it can
 a valid one, and the read of what ESPHome loads decides.
 
 In the examples (examples/*.yaml but the secrets files), as written and as ESPHome loads them:
-  - a top-level key not in EXAMPLE_KEYS, or `actions:` (or the older `services:`) under `api:`: a way in that
+  - a top-level key not in EXAMPLE_KEYS, or `actions:` or `services:` under `api:`: a way in that
     sends commands or installs firmware
   - under a key of EXAMPLE_PLATFORMS, an item that does not read as the key's one platform, or no item; a
     `platform:` under any other top-level key. `ota:` is one of the keys: another platform of it installs
@@ -40,8 +40,8 @@ In the component's own code (components/ceza_modbus/ceza-modbus.* and <entity ty
   - a call of a write of the bus (write_registers, write_register_bits, clear_alarm, run_motor,
     write_chrono_program) or of a UART (write_array..., write_byte, write_str), or of stove().send: each skips every
     check of the stove
-  - the master's write check, read only, transmit, allow_unknown_firmware, a wait or limit of the bus or the
-    stove, or a hook of its log, by name: each would undo a check
+  - the master's write check, read only, transmit, allow_unknown_firmware, allow_stove_to_stay_on_during_alarm, a wait
+    or limit of the bus or the stove, or a hook of its log, by name: each would undo a check
   - setup_bus and setup_stove called other than once each, in ceza-modbus.cpp
   - a restore of a state at boot (get_initial_state, restore_state_, make_entity_preference, ESPPreferenceObject)
   - the switch class without its stove start through send_start
@@ -80,7 +80,7 @@ except ImportError:
     yaml = None
 
 FOLDER = Path(__file__).resolve().parent.parent
-EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "tests" / "example-source.py")
+EXAMPLE_SOURCE_SPEC = importlib.util.spec_from_file_location("example_source", FOLDER / "script" / "example-source.py")
 EXAMPLE_SOURCE = importlib.util.module_from_spec(EXAMPLE_SOURCE_SPEC)
 sys.modules[EXAMPLE_SOURCE_SPEC.name] = EXAMPLE_SOURCE
 EXAMPLE_SOURCE_SPEC.loader.exec_module(EXAMPLE_SOURCE)
@@ -105,7 +105,8 @@ BOARD_CHECK_MEMBERS = (
     "is_write_allowed", "read_only", "transmit", "sends_board_info", "answer_timeout_ms", "request_gap_ms",
     "silent_interval_ms", "late_answer_wait_ms", "frame_gap_ms", "poll_interval_ms", "stale_block_ms",
     "input_block_max_age_ms", "connection_timeout_ms", "answer_gap_ms", "command_max_age_ms", "max_waiting_writes",
-    "board_info_interval_ms", "allow_unknown_firmware", "confirmation_timeout_ms", "start_rate_limit_ms",
+    "board_info_interval_ms", "allow_unknown_firmware", "allow_stove_to_stay_on_during_alarm",
+    "confirmation_timeout_ms", "start_rate_limit_ms",
     "motor_run_after_stove_start_ms", "start_after_motor_run_start_ms", "start_after_answering_start_ms",
     "start_state_max_age_ms", "feeder_off_before_motor_run_end_ms", "on_command_taken", "on_command_result",
     "on_exchange", "on_clock_result", "on_stove_clock_read",

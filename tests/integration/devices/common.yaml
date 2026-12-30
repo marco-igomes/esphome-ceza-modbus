@@ -1,0 +1,88 @@
+# The part every integration test build shares, as a package: the host platform, the API with the actions on the
+# fake stove and the board, the test clock and the fake stove. A device file sets the substitutions it reads.
+
+host:
+
+api:
+  port: ${api_port}
+  actions:
+    # A register of the fake stove: kind "input" or "holding"
+    - action: set_register
+      variables:
+        kind: string
+        address: int
+        value: int
+      then:
+        - lambda: |-
+            test_support::SimulatedStove &stove = id(device_fake_stove).stove();
+            (kind == "input" ? stove.input : stove.holding)[static_cast<uint16_t>(address)] =
+                static_cast<uint16_t>(value);
+    - action: set_limits
+      variables:
+        address: int
+        minimum: int
+        maximum: int
+      then:
+        - lambda: |-
+            id(device_fake_stove).stove().set_limits(static_cast<uint16_t>(address), static_cast<uint16_t>(minimum),
+                                                     static_cast<uint16_t>(maximum));
+    # A request with this function code is neither acted on nor answered; 0 for none
+    - action: set_silent_function
+      variables:
+        function: int
+      then:
+        - lambda: "id(device_fake_stove).stove().silent_function = static_cast<uint8_t>(function);"
+    # One of the breaks of fake-stove.h's set_break, on or off
+    - action: break_stove
+      variables:
+        name: string
+        is_broken: bool
+      then:
+        - lambda: "id(device_fake_stove).set_break(name.str(), is_broken);"
+    - action: put_on_line
+      variables:
+        hex: string
+      then:
+        - lambda: "id(device_fake_stove).put_on_line(test_support::from_hex(hex.str()));"
+    - action: fail_next_read
+      then:
+        - lambda: "id(device_fake_stove).fail_next_read();"
+    - action: set_has_time
+      variables:
+        has_time: bool
+      then:
+        - lambda: "id(device_time).set_has_time(has_time);"
+    # The board info of a board on Wi-Fi, which the host platform has not; the bus reads its own again each second
+    - action: set_board_info
+      variables:
+        local_time: int
+      then:
+        - lambda: |-
+            ceza_modbus::BoardInfo info;
+            info.is_wifi_connected = true;
+            info.ip_address = {192, 0, 2, 10};
+            info.ssid = "test-network";
+            info.signal_dbm = -50;
+            info.local_time = static_cast<uint32_t>(local_time);
+            ceza_modbus::bus().set_board_info(info);
+
+mdns:
+  disabled: true
+
+external_components:
+  - source:
+      type: local
+      path: ${component_folder}
+    components: [ceza_modbus]
+  - source:
+      type: local
+      path: ../components
+    components: [fake_stove, test_clock]
+
+time:
+  - platform: test_clock
+    id: device_time
+
+fake_stove:
+  id: device_fake_stove
+  coverage: ${coverage}

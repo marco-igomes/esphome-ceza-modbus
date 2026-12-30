@@ -42,7 +42,7 @@ This firmware fits stoves whose controller board is made by Ceza s.r.l. The boar
 often has a Ceza Wi-Fi board and uses the "My Stove Remote" app.
 
 The Ceza controller is one board for several kinds of appliance, air and hydro. This firmware was measured on an
-air pellet insert. Hydro stoves use the same codes, but they were not tested. See
+air pellet insert. Hydro stoves use the same codes, but they are not tested. See
 [What was measured](docs/measured.md#not-tested) for what that means.
 
 Some brands that use a Ceza controller:
@@ -60,7 +60,7 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
 ## What you need
 
 - A pellet stove with a Ceza controller.
-- An ESP32 board with Wi-Fi, and the USB cable that powers it. See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
+- An ESP32 board with Wi-Fi, and a USB cable: it installs the first firmware, and it powers the board unless you use [power from the stove](docs/wiring.md#power-from-the-stove). See [Wiring](docs/wiring.md#the-pins-of-each-board) for the pins of each board, and [What was measured](docs/measured.md#not-tested) for what ran on a stove.
 - Three resistors (two of 1 kΩ, one of 2 kΩ) and three wires. The stove's Ceza Wi-Fi board connects with four
   wires, at the header J4 of the stove's adapter board; the ESP32 board takes three of them. For a board with a
   Grove port: a Grove-to-DuPont cable and a soldering iron. See [Wiring](docs/wiring.md) for where they go.
@@ -93,7 +93,8 @@ app. Then compare your stove with [the stove it was measured on](docs/measured.m
    ```
 
    If you copied an example, these blocks are already there: only set `read_only: false`. Install again. Now the
-   controls send commands to the stove.
+   controls send commands to the stove. The board also turns "Stove" off by itself when the stove shows a new
+   alarm: see `allow_stove_to_stay_on_during_alarm` in [Options](docs/options.md#the-hub-options).
 5. **Test it.** Run [live tests](docs/live-tests.md) 1 to 6, 8, 12 and 13 (a) to (e) with the stove cold. The
    others start or stop the stove, need it burning, wait for an alarm, change the presets or the service count, cut
    the Wi-Fi, or need a clone of this repository or a restart button: they are for maintainers. The tests use six
@@ -117,7 +118,7 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.0
+  - source: github://marco-igomes/esphome-ceza-modbus@v0.2.1
     components: [ceza_modbus]
 
 logger:
@@ -179,8 +180,7 @@ board: see [Wiring, The pins of each board](docs/wiring.md#the-pins-of-each-boar
 
 ## What you get
 
-- A thermostat. Set it to `heat` to start the stove. Set it to `off` to stop it. Its heat, off, target and fan
-  modes have not run on a stove yet: see [What was measured](docs/measured.md#not-tested).
+- A thermostat. Set it to `heat` to start the stove. Set it to `off` to stop it.
 - A "Clear alarm" button.
 - A sensor or a control for every other reading and setting of the stove.
 
@@ -207,7 +207,7 @@ you post a log. See [Safety](docs/safety.md#who-can-reach-it).
 | [Live tests](docs/live-tests.md) | The tests to run on a real stove |
 | [What was measured](docs/measured.md) | The stove it was measured on, and what has not run on a real stove |
 | [Examples](examples/README.md) | The two example device files and their secrets file |
-| [Changelog](CHANGELOG.md) | What changed in each release |
+| [Changelog](CHANGELOG.md) | What changed in each release, and under `Unreleased` what these pages describe that no release has yet |
 
 Pages for maintainers, who change the code:
 

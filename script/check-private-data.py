@@ -29,7 +29,7 @@ from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent
 THIS_CHECK = Path(__file__).resolve().relative_to(FOLDER)
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
+FIXTURES = FOLDER / "tests" / "fixtures"
 TABLES = FOLDER / "components" / "ceza_modbus"
 TABLE_FILES = "ceza-*-registers.h"
 SKIPPED_FOLDERS = {"build", ".git", "__pycache__"}

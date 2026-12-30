@@ -15,11 +15,10 @@ import shutil
 import sys
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parent
-REPOSITORY = TESTS.parent
+REPOSITORY = Path(__file__).resolve().parent.parent
 EXAMPLES = REPOSITORY / "examples"
 COMPONENTS = REPOSITORY / "components"
-DEFAULT_OUT = TESTS / "build" / "examples"
+DEFAULT_OUT = REPOSITORY / "tests" / "build" / "examples"
 
 RELEASE_SOURCE = re.compile(r"^  - source: github://marco-igomes/esphome-ceza-modbus@\S+\n", re.MULTILINE)
 

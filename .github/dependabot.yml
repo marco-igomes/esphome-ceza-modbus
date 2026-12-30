@@ -7,3 +7,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # tests/requirements.txt: the current ESPHome release, which CI builds with
+  - package-ecosystem: pip
+    directory: /tests
+    schedule:
+      interval: weekly

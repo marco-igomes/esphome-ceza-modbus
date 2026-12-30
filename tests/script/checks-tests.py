@@ -1,4 +1,4 @@
-"""Tests of the folder's check-*.py scripts: each finds every planted break once and passes the files near a rule.
+"""Tests of the check-*.py scripts of script/: each finds every planted break once and passes the files near a rule.
 Also the two refusals of example-source.py.
 
 Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
@@ -19,12 +19,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-TESTS = Path(__file__).resolve().parent
+REPOSITORY = Path(__file__).resolve().parents[2]
+SCRIPTS = REPOSITORY / "script"
 
 
 def load_module(name: str):
-    """Loads `tests/<name>.py` as a module."""
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    """Loads `script/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its module up in sys.modules
     sys.modules[spec.name] = module
@@ -52,6 +53,7 @@ STOVE_SAFETY = load_module("check-stove-safety")
 WORKFLOWS = load_module("check-workflows")
 PRIVATE_DATA = load_module("check-private-data")
 HEADER_TABLES = load_module("check-header-tables")
+CHANGELOG_CHECK = load_module("check-changelog")
 
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
@@ -363,11 +365,12 @@ CLEAN_EXAMPLE = (
 )
 
 # The component's folder, which the stove safety check reads beside the examples
-COMPONENT = TESTS.parent / "components" / "ceza_modbus"
+COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 # The file and the line of the call of setup_bus in the hub
 SETUP_BUS_FILE = "ceza-modbus.cpp"
 SETUP_BUS_LINE = "  setup_bus(this->uart_, this->read_only_, this->send_board_info_);\n"
-SETUP_STOVE_LINE = "  setup_stove(this->allow_unknown_firmware_, publish_result);\n"
+SETUP_STOVE_LINE = ("  setup_stove(this->allow_unknown_firmware_, this->allow_stove_to_stay_on_during_alarm_, "
+                    "publish_result);\n")
 # The stove switch's start, in the switch class
 STOVE_START_LINE = "    send_start(this->source_);\n"
 TEXT_SENSOR_BASES = "public esphome::PollingComponent,\n                        public RefreshedEntity {"
@@ -551,11 +554,12 @@ PLANTED_HEADER_PASSES = {
     "in_a_macro": "#define ROWS \\\n  constexpr CodeRow TABLE[] = {{1}};\n",
 }
 # Where the header table check must read: each folder of the component and of the tests
-PLANTED_HEADER_PATHS = ("components/ceza_modbus/a.h", "components/ceza_modbus/sensor/a.h", "tests/a.h",
-                        "tests/fixtures/a.h", "tests/stubs/esphome/a.h")
+PLANTED_HEADER_PATHS = ("components/ceza_modbus/a.h", "components/ceza_modbus/sensor/a.h", "tests/fixtures/a.h",
+                        "tests/unit/a.h", "tests/unit/stubs/esphome/a.h",
+                        "tests/integration/components/fake_stove/a.h")
 
 # The example with the status LED
-STATUS_LED_EXAMPLE = TESTS.parent / "examples" / "m5stack-atom-lite.yaml"
+STATUS_LED_EXAMPLE = REPOSITORY / "examples" / "m5stack-atom-lite.yaml"
 # The example's last line: scripts and intervals added after it go at the end of the file
 LAST_LINE = "      - delay: 30s\n"
 # The one action of device_script_show_when_connected
@@ -705,7 +709,7 @@ def run_private_data_check(folder: Path) -> tuple[int, list[str]]:
     """The exit code and the output lines of a copy of the private data check, run at its stand-in's place in
     `folder`."""
     check = folder / CHECK_STAND_IN
-    shutil.copyfile(TESTS / "check-private-data.py", check)
+    shutil.copyfile(SCRIPTS / "check-private-data.py", check)
     run = subprocess.run([sys.executable, str(check)], capture_output=True, text=True)
     return run.returncode, run.stdout.splitlines()
 
@@ -1011,7 +1015,7 @@ class PrivateDataPublishedFilesCheckTest(CheckTest):
     def test_reads_every_file_when_git_ignores_this_check(self):
         folder = planted_git_repository(self.folder("check_ignored"), {})
         (folder / ".git" / "info").mkdir(exist_ok=True)
-        (folder / ".git" / "info" / "exclude").write_text("tests/\n", encoding="utf-8")
+        (folder / ".git" / "info" / "exclude").write_text("script/\n", encoding="utf-8")
         self.assertEqual(private_data_files(folder),
                          [".DS_Store", ".gitignore", "examples/secrets.yaml", CHECK_STAND_IN])
 
@@ -1126,7 +1130,7 @@ class StoveSafetyCheckTest(CheckTest):
 
     def test_each_list_entry_is_in_an_example(self):
         platforms, keys, texts = set(), set(), []
-        for path in (TESTS.parent / "examples").glob("*.yaml"):
+        for path in (REPOSITORY / "examples").glob("*.yaml"):
             if path.name in STOVE_SAFETY.SECRETS_FILES:
                 continue
             text = path.read_text(encoding="utf-8")
@@ -1209,7 +1213,7 @@ class HeaderTableCheckTest(CheckTest):
     def header_folder(self, name: str, files: dict[str, str]) -> Path:
         """A folder with a header of the component and one of the tests that hold no table, and `files`."""
         return files_folder(self.folder(name), {"components/ceza_modbus/none.h": self.NO_TABLE,
-                                                "tests/none.h": self.NO_TABLE, **files})
+                                                "tests/unit/none.h": self.NO_TABLE, **files})
 
     def test_passes_the_folder(self):
         self.assertEqual(HEADER_TABLES.problems(), [])
@@ -1239,14 +1243,14 @@ class HeaderTableCheckTest(CheckTest):
         self.assertEqual(HEADER_TABLES.problems(folder), [])
 
     def test_stops_without_a_header(self):
-        for name, path in (("no_component", "tests/a.h"), ("no_tests", "components/ceza_modbus/a.h")):
+        for name, path in (("no_component", "tests/unit/a.h"), ("no_tests", "components/ceza_modbus/a.h")):
             with self.subTest(name), self.assertRaisesRegex(SystemExit, "no header found in .*the check cannot run"):
                 HEADER_TABLES.problems(files_folder(self.folder(name), {path: self.NO_TABLE}))
 
     def test_stops_at_braces_that_do_not_pair(self):
         for name, text in (("no_end", "namespace a {\n"), ("no_start", "}\n")):
             with self.subTest(name), self.assertRaisesRegex(SystemExit, "a.h: a . without its .: the check cannot run"):
-                HEADER_TABLES.problems(self.header_folder(name, {"tests/a.h": text}))
+                HEADER_TABLES.problems(self.header_folder(name, {"tests/unit/a.h": text}))
 
 
 class StatusLedCheckTest(CheckTest):
@@ -1385,6 +1389,101 @@ class ReleaseLinesCheckTest(CheckTest):
     def test_stops_when_no_line_names_a_release(self):
         folder = files_folder(self.folder("no_release_line"), {"CHANGELOG.md": self.CHANGELOG, "README.md": "x\n"})
         self.assert_stops(folder, "no line names a release of marco-igomes/esphome-ceza-modbus")
+
+    def test_reads_the_newest_release_under_an_unreleased_section(self):
+        folder = self.release_folder("unreleased", "v1.1.0")
+        unreleased = "## Unreleased\n\n### New\n\n- A line that names v9.9.9.\n\n## v1.1.0 "
+        files_folder(folder, {"CHANGELOG.md": self.CHANGELOG.replace("## v1.1.0 ", unreleased, 1)})
+        self.assertEqual(load_module("check-release-lines").problems(folder), [])
+
+    def tagged_folder(self, name: str, tags: list[str]) -> Path:
+        """A release folder whose newest release is v1.1.0, in a git repository whose origin holds `tags`."""
+        origin = self.folder(f"{name}_origin")
+        git(origin, "init", "-q", "--bare")
+        folder = new_git_repository(self.release_folder(name, "v1.1.0"))
+        git(folder, "remote", "add", "origin", str(origin))
+        git(folder, "-c", "user.name=planted", "-c", "user.email=planted", "commit", "-q", "--allow-empty", "-m", "x")
+        for tag in tags:
+            git(folder, "tag", tag)
+            git(folder, "push", "-q", "origin", tag)
+        return folder
+
+    def test_tagged_finds_a_newest_release_with_no_tag_on_origin(self):
+        for name, tags in {"no_tag": [], "older_tag": ["v1.0.0"], "longer_tag": ["v1.1.01"]}.items():
+            with self.subTest(name):
+                folder = self.tagged_folder(name, tags)
+                self.assertEqual(load_module("check-release-lines").problems(folder, is_tag_needed=True),
+                                 ["CHANGELOG.md: v1.1.0 has no tag on origin"])
+                self.assertEqual(load_module("check-release-lines").problems(folder), [])
+
+    def test_tagged_passes_when_origin_has_the_tag(self):
+        folder = self.tagged_folder("tagged", ["v1.0.0", "v1.1.0"])
+        self.assertEqual(load_module("check-release-lines").problems(folder, is_tag_needed=True), [])
+
+    def test_tagged_stops_when_git_cannot_list_the_tags_of_origin(self):
+        folder = new_git_repository(self.release_folder("no_origin", "v1.1.0"))
+        with self.assertRaises(SystemExit) as stop, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            load_module("check-release-lines").problems(folder, is_tag_needed=True)
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("git could not list the tags of origin", stderr.getvalue())
+
+
+class ChangelogCheckTest(CheckTest):
+    RELEASED = "## v1.0.0 (2026-01-01)\n\n- A line under no heading, as an older release holds.\n"
+    NOT_UNDER_A_LEVEL = "a line that is not under `### Breaking`, `### New` or `### Fixed`"
+
+    def problems(self, name: str, changelog: str) -> list[str]:
+        return CHANGELOG_CHECK.problems(files_folder(self.folder(name), {"CHANGELOG.md": changelog}))
+
+    def test_passes_the_folder(self):
+        self.assertEqual(CHANGELOG_CHECK.problems(), [])
+
+    def test_passes_each_planted_near_miss(self):
+        plants = {
+            "no_unreleased_section": "# Changelog\n\n" + self.RELEASED,
+            "empty_section": "# Changelog\n\n## Unreleased\n\n" + self.RELEASED,
+            "every_heading": "## Unreleased\n\n### Breaking\n\n- One.\n\n### New\n- Two.\n  Its second line.\n\n"
+                             "### Fixed\n\n- Three.\n\n" + self.RELEASED,
+            "heading_without_a_line": "## Unreleased\n\n### Fixed\n\n" + self.RELEASED,
+            "deeper_heading_under_a_level": "## Unreleased\n\n### New\n\n#### A part\n\n- One.\n",
+            "other_heading_in_a_release": "## Unreleased\n\n" + self.RELEASED + "\n### Changed\n\n- One.\n",
+        }
+        for name, changelog in plants.items():
+            with self.subTest(name):
+                self.assertEqual(self.problems(name, changelog), [])
+
+    def test_finds_each_planted_break_once(self):
+        plants = {
+            "line_before_a_heading": ("## Unreleased\n\n- One.\n  Its second line.\n\n- Two.\n\n### Fixed\n\n- Three.\n",
+                                      f"3: {self.NOT_UNDER_A_LEVEL}"),
+            "other_heading": ("## Unreleased\n\n### Changed\n\n- One.\n- Two.\n",
+                              "3: `### Changed` is not `### Breaking`, `### New` or `### Fixed`"),
+            "heading_in_another_case": ("## Unreleased\n\n### fixed\n\n- One.\n",
+                                        "3: `### fixed` is not `### Breaking`, `### New` or `### Fixed`"),
+            "second_heading": ("## Unreleased\n\n### New\n\n- One.\n\n### New\n\n- Two.\n", "7: a second `### New`"),
+            "not_the_first_section": (self.RELEASED + "\n## Unreleased\n\n### New\n\n- One.\n",
+                                      "5: `## Unreleased` is not the first section"),
+            "section_that_is_no_release": ("## Unreleased\n\n### New\n\n- One.\n\n## Notes\n\n### Fixed\n\n- Two.\n",
+                                           "7: `## Notes` is not `## Unreleased` or `## v<x.y.z> (<date>)`"),
+            "release_heading_without_a_date": ("## Unreleased\n\n## v1.0.0\n\n- One.\n",
+                                               "3: `## v1.0.0` is not `## Unreleased` or `## v<x.y.z> (<date>)`"),
+        }
+        for name, (changelog, problem) in plants.items():
+            with self.subTest(name):
+                self.assertEqual(self.problems(name, changelog), [f"CHANGELOG.md:{problem}"])
+
+    def test_reads_the_lines_under_each_heading(self):
+        text = "## Unreleased\n\n### New\n\n- One.\n  Its second line.\n\n### Fixed\n\n" + self.RELEASED
+        self.assertEqual(CHANGELOG_CHECK.read_unreleased(text),
+                         ({"New": ["", "- One.", "  Its second line.", ""], "Fixed": [""]}, []))
+
+    def test_stops_without_a_changelog(self):
+        with self.assertRaises(SystemExit) as stop, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            CHANGELOG_CHECK.problems(self.folder("no_changelog"))
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("no CHANGELOG.md found: the check cannot run", stderr.getvalue())
 
 
 class ExampleSourceTest(CheckTest):

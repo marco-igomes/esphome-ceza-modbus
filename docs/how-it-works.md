@@ -56,6 +56,8 @@ The files are in `components/ceza_modbus/`:
   - "refresh", 20 ms: when `is_refresh_due()`, `update()` of every polled entity.
   - "limits", 100 ms: `update_limits`, only when the device file lists the thermostat or a number whose range comes
     from the stove.
+- The hub publishes each command's result with `defer`, in the next loop, not inside the call that ended the
+  command. An automation on "Stove last command result" then never runs inside a command.
 - A polled entity class derives from `RefreshedEntity`. Its constructor joins the hub's refresh, so a polled class
   cannot be made without it. The counter sensor is not polled that way.
 - The controller holds the kind of a stove (air or water) and its model as values:
@@ -95,7 +97,8 @@ hub interval 50 ms
 loop_stove
    │
    ▼
-Stove::loop: ends the commands the stove reported, or did not in time
+Stove::loop: ends the commands the stove reported, or did not in time;
+             then sends "Stove" off at a new alarm (turn_stove_off_at_new_alarm)
 
 entity update
    │
@@ -119,12 +122,12 @@ state. See [Safety](safety.md#faults) for what a client sees then.
 ### What the entities show
 
 Almost every entity shows one code as the stove holds it. The stove decides these, and the board adds nothing. The
-table below is as seen on one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)). For "Service due"
+table below is from one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)). For "Service due"
 and the hours, see [Entities](entities.md#values-that-can-be-unknown-or-odd).
 
 | Entity | Code | What the stove does with it |
 | --- | --- | --- |
-| "Stove" | `F000` | stays 1 after an alarm, until "Stove" off; "Clear alarm" with `F000` = 1 relights the stove at once |
+| "Stove" | `F000` | stays 1 after an alarm, until "Stove" off; "Clear alarm" with `F000` = 1 relights the stove at once. The board writes `F000` = 0 at a new alarm, unless `allow_stove_to_stay_on_during_alarm` is `true` |
 | "Stove state" | `D009` | 5 (failure) while an alarm is present |
 | "Stove alarm", "Stove alarm code" | `D012` | stays until "Clear alarm", also after "Stove" off |
 
@@ -153,6 +156,8 @@ Other values:
   sensor values, which hold whole numbers exactly up to 16,777,216. Past that, a count moves in steps of 2 or more.
   At about 530 requests a minute ([Tested](tested.md#on-a-real-stove)), "Stove request count" gets there after
   about three weeks without a restart.
+- "Current on time": a run starts at the first read of igniting or on. A read of extinguishing with no run
+  recorded starts none: a hot stove reads it after "Clear alarm" with "Stove" off, with no start.
 - "Current on time": the run ends at the last read, taken every 1 s, that saw the stove burning (igniting, on or
   extinguishing), not at the first read of off or failure. A gap that ends with the stove off or in failure does
   not count: the run ends at the last burning read before it. The gap can be no link to the stove, a stale block
@@ -225,6 +230,7 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The same start not repeated | `Stove::is_rate_limited`, `Stove::start_rate_limit_ms` |
 | A stop is never refused by a start check | `is_start_command` (a stop is not start-type) and the order in `Stove::send` |
 | A stop drops a "Stove" on whose write frame has not gone out | `Stove::send_register_write`, `ceza-stove.h`; `Bus::drop_unsent_bit_writes`, `Bus::finish_in_flight_request`, `ceza-bus.h` |
+| "Stove" off once at a new alarm, and what a new alarm is | `Stove::turn_stove_off_at_new_alarm`, run at the end of `Stove::loop`; the option `Stove::allow_stove_to_stay_on_during_alarm`, set by `setup_stove`, `ceza-stove-esphome.h` |
 | How a motor run shows on, and the wait of "Burner cleaning" | `Stove::is_motor_run_shown_on` |
 | Which commands are start-type | `START_COMMANDS`, `ceza-stove.h` |
 | A start-type code takes only 0 or 1, and no pair of settings writes one | `is_start_code`, in `Stove::send` and `Stove::send_command_pair`, `ceza-stove.h` |
@@ -233,10 +239,10 @@ The rules themselves are in the code. See [Safety](safety.md) for what a user se
 | The result texts | `command_result_to_string`, beside `CommandResult`, `ceza-stove.h` |
 | The frames of functions 0x41 to 0x43 (limits, clear alarm, motor runs, the clock, the six chrono programs) | `ceza-functions.h` |
 | Every wait and limit of the board (values and meaning) | the members with a default in `Bus` and `Stove`; the five loop periods in `ceza-modbus.h`; `REFRESH_INTERVAL_MS` in `ceza-stove-esphome.h` |
-| No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `tests/check-stove-safety.py` checks each |
-| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in the first lines of the script |
-| No example sends a stove command by itself | the example device files; `tests/check-stove-safety.py` checks them as written and as ESPHome loads them: what they may hold is in [The examples' safety check](#the-examples-safety-check) |
-| Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `tests/check-stove-safety.py` checks them |
+| No switch restores a state, and nothing is sent at boot | `switch/__init__.py` (refuses `restore_mode`, `initial_state` and `restore_state`; its default restore mode is `DISABLED`) and an empty `StoveSwitch::setup()`; the thermostat's schema has no restore key; `script/check-stove-safety.py` checks each |
+| No way in without the API key in an example (list: [Who can reach it](safety.md#who-can-reach-it)) | the example device files; `script/check-stove-safety.py` checks them as written and as ESPHome loads them: the keys and lines it refuses are in the first lines of the script |
+| No example sends a stove command by itself | the example device files; `script/check-stove-safety.py` checks them as written and as ESPHome loads them: what they may hold is in [The examples' safety check](#the-examples-safety-check) |
+| Pellet loading and burner cleaning are `entity_category: config` | their rows in `switch/__init__.py`; `script/check-stove-safety.py` checks them |
 | The hub's options and their defaults | `CONFIG_SCHEMA` in `__init__.py` |
 | The line to the stove: 19200 baud, 8 data bits, no parity, 1 stop bit, both pins, the receive buffer | `FINAL_VALIDATE_SCHEMA` in `__init__.py` |
 | The codes whose limits set the entities, the read of each, and whether a ranged command may go now | `LIMIT_CODES`, `read_limit`, `read_stove_limits`, `limits_refusal`, `thermostat_limits_refusal`, `send_number`, `ceza-stove-limits.h` |
@@ -255,8 +261,8 @@ The table maps each code to a register. What a code is, its letter and the codes
 [Safety, The codes](safety.md#the-codes).
 
 - "Ph2" is Ceza's name for the controller family of the table (`ceza-ph2-registers.h`). Another family keeps its
-  codes in other registers and gets a table of its own. Nobody checked whether another family uses the same codes,
-  because no other family was read.
+  codes in other registers and gets a table of its own. Whether another family uses the same codes is not known:
+  no other family is read.
 - Ceza's own code list is not published. See [Sources](tested.md#sources).
 - To add a code to a table, do these steps:
   1. Write its row with the fields the table's first comment names.
@@ -279,7 +285,7 @@ kind of reading needs a value in the type's enum (`SensorReading`, `Counter`, `B
 - A command entity sends through the same `send_*` helper as the others; a number whose range comes from the stove
   sends through `send_number` in `ceza-stove-limits.h`. A rule about when a command may go belongs in
   `ceza-stove.h`, for every stove; a rule about the stove's limits, in `ceza-stove-limits.h`.
-- A polled entity derives from `RefreshedEntity`. `tests/check-stove-safety.py` fails on one that does not.
+- A polled entity derives from `RefreshedEntity`. `script/check-stove-safety.py` fails on one that does not.
 - The code's row must be in the table file first. See [Ceza codes](#ceza-codes).
 
 ## Add a kind of stove
@@ -372,10 +378,10 @@ Step 1, the table file:
 - The family name is the part of the file name between `ceza-` and `-registers.h`, in lower case.
 - These are the places of the tests to change for step 2:
   - the recorded rounds and limits of `tests/fixtures/`;
-  - the registers of the stand-in stove in `tests/test-support.h`;
-  - the register constants of the test programs;
+  - the registers of the stand-in stove in `tests/fixtures/simulated-stove.h`;
+  - the register constants of the test programs and of `tests/integration/integration-tests.py`;
   - the frames the tests compare, written as hex.
-- `tests/fixtures/ceza-made-up-registers.h` and `tests/second-table-tests.cpp` show a second table on the same
+- `tests/fixtures/ceza-made-up-registers.h` and `tests/unit/second-table-tests.cpp` show a second table on the same
   `Bus` and `Stove`. `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome on copies of the component with
   that table. It is not part of `make -C tests`.
 - If the default family's file is renamed or gone, `esphome config` stops at load and names the file.
@@ -387,39 +393,65 @@ A family that is not the stove's shows wrong readings. By default it also refuse
 
 Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) says for a board that is not listed.
 
-- The examples were built only for classic ESP32 boards (not S2, S3, C3 or C6).
-- Keep the ESP-IDF framework: it is the only one the examples were built with.
+- The examples are for classic ESP32 boards only (not S2, S3, C3 or C6).
+- Keep the ESP-IDF framework: it is the only one the examples build with.
 - Anything only that board has, such as a screen, a power chip or an LED, goes in its device file.
 - A board with an LED may show Wi-Fi and the stove link, as `examples/m5stack-atom-lite.yaml` does. Keep the LED
-  `internal: true` so no client sees it. `tests/check-status-led.py` checks that file only. It does not check a
+  `internal: true` so no client sees it. `script/check-status-led.py` checks that file only. It does not check a
   copy for another board.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
 - Add its example to the `example` list of `.github/workflows/ci.yml`, so CI validates and builds it.
 
 ## Tests
 
-From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the checks' own tests, git 2.32
+```text
+script/            the check-*.py scripts, coverage-report.py, example-source.py and release.py
+tests/
+├── Makefile       every command below
+├── fixtures/      the recorded rounds and limits, the stand-in stove, the made-up table
+├── unit/          the C++ test programs, and the stand-ins for ESPHome's headers in stubs/
+├── config/        the config tests
+├── integration/   the integration tests, their device files and their components
+└── script/        the tests of the scripts of script/
+```
+
+From this folder, on a computer with a C++20 compiler, Python 3.9 or newer and, for the tests of the scripts, git 2.32
 or newer:
 
 ```bash
 make -C tests
 ```
 
-It builds and runs every test program. Then it runs every `check-*.py` script of the folder and their tests
-(`checks-tests.py`). It sends nothing to a stove. The tests of the examples' safety check that need PyYAML run
-only in `make -C tests examples`: see [The examples' safety check](#the-examples-safety-check).
+It builds and runs every test program of `tests/unit/`. Then it runs every `check-*.py` script of `script/`, their
+tests (`tests/script/checks-tests.py`) and the tests of the release script (`tests/script/release-tests.py`). It
+sends nothing to a stove. The tests of the examples' safety check
+that need PyYAML run only in `make -C tests examples`: see
+[The examples' safety check](#the-examples-safety-check).
 
 - One test program runs one test by its name. It lists its tests with `--list`, such as
   `tests/build/ceza-stove-tests --list`.
 - `make -C tests config-tests ESPHOME=<esphome>` runs ESPHome itself on copies of the component. What it checks is
-  in the first lines of `tests/component-config-tests.py`. With `COMPILE=1` it also
+  in the first lines of `tests/config/component-config-tests.py`. With `COMPILE=1` it also
   compiles a build with the made-up table. It needs ESPHome, so it is not part of `make -C tests`.
+- `make -C tests integration-tests ESPHOME=<esphome> PYTHON=<python>` builds the component with ESPHome itself for
+  its host platform (`host:`), with a fake stove on its UART, and runs a program for each test. Each test drives
+  its program through the native API, as Home Assistant does: the entities, their commands and the device files'
+  actions on the fake stove. The name of each test says what it checks; `tests/integration/integration-tests.py`
+  says how it runs. It needs ESPHome and a C++ compiler, and PYTHON must be the Python that has ESPHome, so it is
+  not part of `make -C tests`.
+  - The device files are in `tests/integration/devices/`, the fake stove and the test clock in
+    `tests/integration/components/`. The fake stove answers with the stand-in stove of
+    `tests/fixtures/simulated-stove.h`, which the unit tests use too.
+  - The host platform has no Wi-Fi and no NVS: the lines under `#ifdef USE_ESP32` run only on a board. CI compiles
+    them in each example.
+  - A control test builds the component again with the deferred publish of the command result taken out: the
+    test of the deferred publish must fail on it.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
-- `make -C tests coverage MIN_LINES=100 MIN_BRANCHES=100` and its exclusions file: see
+- `make -C tests coverage`, its options and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
 - The tests on a real stove are yours to run. See [Live tests](live-tests.md).
 - Each test program and each check script says what it covers in its first lines.
-- Run `python3 tests/check-private-data.py` before you publish a fork. Its first lines say what it finds. It does
+- Run `python3 script/check-private-data.py` before you publish a fork. Its first lines say what it finds. It does
   not find names of people, rooms or hosts, so read the files too. `.gitignore` keeps a `secrets.yaml` in this
   folder out of git.
 - The check reads the files on disk, not the commits. In a git checkout, run it when `git status` shows nothing to
@@ -428,12 +460,12 @@ only in `make -C tests examples`: see [The examples' safety check](#the-examples
   change the value before you publish (a key, a password), or publish a history that never held it.
 - The fixtures in `tests/fixtures/` are cut from recordings of one stove. The board's IP address, the technical
   menu's password and the brand and model names the stove holds are replaced.
-- Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/test-support.h`) set the
-  board's loop periods and the wire's speed. None runs ESPHome's own scheduler.
+- Loop timing: the bench options `use_board_loop_timing` and `use_wire_speed` (`tests/unit/test-support.h`) set the
+  board's loop periods and the wire's speed. None runs ESPHome's own scheduler; the integration tests do.
 
 ### The examples' safety check
 
-`tests/check-stove-safety.py` lets the example device files hold only the top-level keys, the platforms, the
+`script/check-stove-safety.py` lets the example device files hold only the top-level keys, the platforms, the
 lambdas, and the actions and conditions with a dot in their name (such as `light.turn_on`) that its lists name.
 ESPHome's own steps with no dot, such as `delay` and `if`, are on no list; what they hold is checked. The docstring
 of the script and the comment over each list say the rest. Of device files it reads only the examples.
@@ -442,7 +474,7 @@ It reads each example as written, and as ESPHome loads it (`make -C tests exampl
 key or a flow form does not hide a line. For the second read it parses the output of `esphome config` with PyYAML,
 the library ESPHome prints it with, and judges each value whole, however many lines it takes. It stops with `not
 YAML as esphome config prints it` on an output it cannot read that way. The tests of that read are
-`tests/loaded-example-tests.py`; `make -C tests examples` runs them after the check, since they need PyYAML.
+`tests/script/loaded-example-tests.py`; `make -C tests examples` runs them after the check, since they need PyYAML.
 Three things are read as written only. The spaces before the first key: ESPHome's output starts every top-level
 key at the start of its line. The release line: the copy ESPHome loads names your clone in its place, and there
 `external_components:` may hold only that one local source. The `!include` tags and `!env_var`: ESPHome's output

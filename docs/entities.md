@@ -141,7 +141,13 @@ again once the level is back inside the stove's limits. Picking `other level` se
 
 - **One press sends a command. The board asks for no confirmation.** See [Safety](safety.md#the-start-checks) for
   the commands a client should ask about first.
-- "Clear alarm" is the only way the board clears an alarm. See [Safety](safety.md#clear-alarm).
+- One command goes out with nobody pressing: the board turns "Stove" off (`F000` = 0) once when the stove shows a
+  new alarm. The log names its source, `(from alarm)`. With `allow_stove_to_stay_on_during_alarm: true` the board
+  sends nothing. See [Options](options.md#the-hub-options).
+- "Clear alarm" is the only way the board clears an alarm. With "Stove" off, the clear leaves the stove off: start
+  it with "Stove" or the thermostat's heat. With "Stove" still on during the alarm, the clear relights it at once:
+  turn "Stove" or the thermostat off first. The stove itself keeps "Stove" on during an alarm, and the board's
+  stop is not sent in every case. See [Safety](safety.md#clear-alarm).
 - While an alarm is present, "Stove" on and the thermostat's heat send nothing.
 - "Eco stop" on and "Room thermostat" on are sent like any setting. Their "off" can relight the stove. See
   [Safety](safety.md#what-can-start-the-stove).
@@ -182,14 +188,16 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
   [How it works](how-it-works.md#what-the-entities-show), a page for maintainers.
   - While a run is recorded, the value counts only while the stove reads burning (igniting, on or extinguishing).
     While the stove reads off or failure, it shows the hours up to the last burning read.
+  - A run starts when the stove reads igniting or on. Extinguishing with no run recorded starts none: a hot stove
+    reads it after "Clear alarm" with "Stove" off, with no start.
   - It is unknown while a run is recorded and the stove's state is unread or not listed, the time is not valid, or no
     burning read is known since the board started. It is also unknown while the link is down.
   - With no run recorded, it shows the hours of the last ended run, unknown before the first run.
 - The text sensors show `unknown` while the board does not reach the stove or has not read the value. Text sensors
   are "Stove state", "Alarm message", "Firmware code" and the like. A client shows them as unknown.
 - "Operating hours" and "Hours since service" count while the stove is switched on ("Stove" on), whether it burns
-  or not. After an alarm the stove stays switched on until "Stove" off, also after "Clear alarm", so the hours in
-  failure count too. "Current on time" counts only burning time.
+  or not. While "Stove" stays on during an alarm, the hours in failure count too, also after "Clear alarm". The
+  board's "Stove" off at a new alarm ends that count. "Current on time" counts only burning time.
 - The stove reports "Service due" (`D402`) only while it is switched on ("Stove" on), failure included. With
   "Stove" off, it reads off, even when the service is due.
 - "Combustion airflow" (`D154`): its unit is a best guess. The component reads it as cubic feet per minute and
@@ -203,12 +211,16 @@ These two run the pellet feeder or the fumes extractor with the stove off. The b
 - A command that the board's checks stop at once does not count. Its result starts with `not sent: …`.
 - "Stove last command result" says how each command ended, as `<code>=<value> <result>`. See the table below.
 - That entity holds the last result only. The log keeps each result with its source.
-- A command that an automation sends on a new result runs inside the call that publishes that result. Some results
-  come at once, with nothing sent: the board's checks stopped the command, or the stove already held the value (for
-  an on/off setting, such as "Stove" off or "Eco stop" on, after one read of the stove). An automation in the device
-  file that sends the same command again on such a result, with no `delay`, sends it before the first command has
-  ended, and so on without end: the board does nothing else in that time, or, for an on/off setting, reads no other
-  value.
+- The board's "Stove" off at a new alarm counts and shows its result like any command, with nobody pressing. Its
+  source in the log is `alarm`.
+- The board publishes each result in the next loop, after the command has ended. A command that an automation
+  sends on a new result starts only then. Some results come at once, with nothing sent: the board's checks stopped
+  the command, or the stove already held the value (for an on/off setting, such as "Stove" off or "Eco stop" on,
+  after one read of the stove). An automation in the device file that sends the same command again on such a
+  result, with no `delay`, sends it without end. For a result that comes at once, the automation sends it once
+  every loop, and the log gets a line each time. With "Clear alarm", that is about 100 times a second, and a press
+  2.2 s in ends "not sent: the stove's state is not read yet" ([Tested](tested.md#on-a-real-stove)).
+  For an on/off setting, the board reads no other value in that time.
 - "Stove request count" is exact for about three weeks without a restart. Past that, a count moves in steps of 2
   or more ([How it works](how-it-works.md#what-the-entities-show)).
 - For some results the log adds a detail in parentheses. The detail is the code that was not read, such as
@@ -250,7 +262,7 @@ translates them.
 | `not sent: no link to the stove` | The link is down. | Check the wiring and the stove. |
 | `not sent: the board is set to read only` | `read_only` is `true`. | Set it to `false` once the readings match the panel. |
 | `not sent in time` | The command waited more than 2 s for its turn. "Stove" off never ends this way while the table keeps `F000` in a register, as the Ceza table does: it waits as long as it takes. | Press again. |
-| `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off or the thermostat's off came before the board wrote it. This holds also when the board refused the off. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
+| `not sent: turned off before it was sent` | The command was "Stove" on, and "Stove" off, the thermostat's off or the board's "Stove" off at a new alarm came before the board wrote it. This holds also when the board refused the off. It still counts for `not sent: repeated too soon`. | Nothing. To start the stove, wait 30 s and press again. |
 | `not sent: too many commands waiting` | 8 commands already waited, or 16 for a stop. | Wait, then press again. |
 | `not sent: repeated too soon` | The board took the same start less than 30 s ago, sent or not. | Wait 30 s. |
 | `not sent: the stove just started answering` | The command was a start-type command (see [the start checks](safety.md#the-start-checks)), and the stove started answering less than 35 s ago: the board started, the link was lost, or the board got a valid answer 3 s or more after it sent the request of the last one. When the board refused it at once, the log line says how long the stove was answering. A command that waited for its turn while the stove started answering again ends the same way. | Wait 35 s, then press again. |

@@ -31,16 +31,22 @@ class CezaModbus;
 class RefreshedEntity {
  public:
   explicit RefreshedEntity(CezaModbus *hub);
-  virtual ~RefreshedEntity() = default;
   virtual void update() = 0;
+
+ protected:
+  // Never deleted through this class: the hub keeps each entity for the board's life.
+  ~RefreshedEntity() = default;
 };
 
 // An entity whose ranges or lists come from the stove's limits. Each one calls register_limits_listener(this) itself.
 class LimitsListener {
  public:
-  virtual ~LimitsListener() = default;
   // Called once at boot, before any client connects; nullptr when the stove gave none.
   virtual void apply_limits(const StoveLimits *limits) = 0;
+
+ protected:
+  // Never deleted through this class, as RefreshedEntity.
+  ~LimitsListener() = default;
 };
 
 class CezaModbus : public esphome::Component {
@@ -61,6 +67,9 @@ class CezaModbus : public esphome::Component {
     this->allow_unknown_firmware_ = allow_unknown_firmware;
   }
   void set_send_board_info(bool send_board_info) { this->send_board_info_ = send_board_info; }
+  void set_allow_stove_to_stay_on_during_alarm(bool allow_stove_to_stay_on_during_alarm) {
+    this->allow_stove_to_stay_on_during_alarm_ = allow_stove_to_stay_on_during_alarm;
+  }
   // The text sensor that shows each command's result; none when the device file does not list it.
   void set_command_result_text_sensor(esphome::text_sensor::TextSensor *sensor) {
     this->command_result_text_sensor_ = sensor;
@@ -91,6 +100,7 @@ class CezaModbus : public esphome::Component {
   bool read_only_{true};
   bool allow_unknown_firmware_{false};
   bool send_board_info_{false};
+  bool allow_stove_to_stay_on_during_alarm_{false};
   esphome::text_sensor::TextSensor *command_result_text_sensor_{nullptr};
   esphome::binary_sensor::BinarySensor *limits_from_stove_binary_sensor_{nullptr};
   esphome::text_sensor::TextSensor *stove_limits_text_sensor_{nullptr};

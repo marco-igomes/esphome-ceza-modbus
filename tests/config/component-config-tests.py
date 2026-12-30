@@ -28,8 +28,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parent
+TESTS = Path(__file__).resolve().parent.parent
 REPOSITORY = TESTS.parent
+SCRIPTS = REPOSITORY / "script"
 COMPONENT = REPOSITORY / "components" / "ceza_modbus"
 EXAMPLE = REPOSITORY / "examples" / "esp32-devkit.yaml"
 TEST_TABLE = TESTS / "fixtures" / "ceza-made-up-registers.h"
@@ -38,8 +39,8 @@ DEFAULT_WORK_FOLDER = TESTS / "build" / "config-tests"
 
 
 def load_module(name: str):
-    """Loads `tests/<name>.py` as a module."""
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), TESTS / f"{name}.py")
+    """Loads `script/<name>.py` as a module."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its module up in sys.modules
     sys.modules[spec.name] = module
@@ -357,6 +358,12 @@ def run_cases(run: Run, compile_too: bool, work: Path):
                           device_file(shipped, f"case-inverted-{switch_index}-{value}", extra=switch),
                           "Inverted is not supported for this platform!", is_one_message=True)
 
+    # An entity key whose value is not a mapping goes past the defaults and the boot state check to ESPHome's schema
+    run.check_refused("switch key with a value that is not a mapping refused",
+                      device_file(shipped, "case-switch-not-a-mapping",
+                                  extra="switch:\n  - platform: ceza_modbus\n    eco_stop: true\n"),
+                      "expected a dictionary.", is_one_message=True)
+
     run.check_refused("arduino framework refused",
                       device_file(shipped, "case-arduino", extra="esp32:\n  framework:\n    type: arduino\n"),
                       "This component needs the ESP-IDF framework: set `framework: type: esp-idf`.",
@@ -374,7 +381,8 @@ def run_cases(run: Run, compile_too: bool, work: Path):
     # A bare `ceza_modbus:` takes the defaults of its keys
     run.check_valid("bare ceza_modbus: takes the defaults",
                     device_file(shipped, "case-bare", base="example-bare-hub.yaml"),
-                    {"read_only": "true", "allow_unknown_firmware": "false", "send_board_info": "false"})
+                    {"read_only": "true", "allow_unknown_firmware": "false", "send_board_info": "false",
+                     "allow_stove_to_stay_on_during_alarm": "false"})
 
     # The hub's UART
     for key, value, text in (

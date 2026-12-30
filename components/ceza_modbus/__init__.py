@@ -1,6 +1,7 @@
 """ceza_modbus: an ESP32 as the Modbus RTU master of a pellet stove with a Ceza controller.
 
 The hub's options, and the helpers the entity platforms share. Each platform file lists its entity keys.
+It also builds for ESPHome's host platform, for the integration tests: there it reads no Wi-Fi.
 """
 
 from pathlib import Path
@@ -9,11 +10,20 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
 from esphome.components import esp32, time as time_, uart
-from esphome.const import CONF_ID, CONF_NAME, CONF_RX_BUFFER_SIZE, CONF_TIME_ID, CONF_UART_ID
+from esphome.const import (
+    CONF_ID,
+    CONF_NAME,
+    CONF_RX_BUFFER_SIZE,
+    CONF_TIME_ID,
+    CONF_UART_ID,
+    PLATFORM_ESP32,
+    PLATFORM_HOST,
+)
 from esphome.core import CORE
 
 DOMAIN = "ceza_modbus"
-DEPENDENCIES = ["uart", "time", "wifi"]
+# The ESP32 also needs wifi: FINAL_VALIDATE_SCHEMA checks it
+DEPENDENCIES = ["uart", "time"]
 # The entity domains the folder's own headers include; a device file's entities load the others
 AUTO_LOAD = ["text_sensor", "binary_sensor", "climate"]
 # One stove per board
@@ -33,6 +43,7 @@ CONF_CEZA_MODBUS_ID = "ceza_modbus_id"
 CONF_READ_ONLY = "read_only"
 CONF_ALLOW_UNKNOWN_FIRMWARE = "allow_unknown_firmware"
 CONF_SEND_BOARD_INFO = "send_board_info"
+CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM = "allow_stove_to_stay_on_during_alarm"
 CONF_CONTROLLER_FAMILY = "controller_family"
 
 # The stove's line: Modbus RTU at 19200 baud, 8 data bits, no parity, 1 stop bit
@@ -50,7 +61,7 @@ CezaModbus = ceza_modbus_ns.class_("CezaModbus", cg.Component)
 
 
 def _esp_idf_only(config):
-    if CORE.target_framework != esp32.FRAMEWORK_ESP_IDF:
+    if CORE.is_esp32 and CORE.target_framework != esp32.FRAMEWORK_ESP_IDF:
         raise cv.Invalid("This component needs the ESP-IDF framework: set `framework: type: esp-idf`.")
     return config
 
@@ -71,10 +82,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_READ_ONLY, default=True): cv.boolean,
             cv.Optional(CONF_ALLOW_UNKNOWN_FIRMWARE, default=False): cv.boolean,
             cv.Optional(CONF_SEND_BOARD_INFO, default=False): cv.boolean,
+            cv.Optional(CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM, default=False): cv.boolean,
             **_choice(CONF_CONTROLLER_FAMILY, CONTROLLER_FAMILIES, DEFAULT_CONTROLLER_FAMILY),
         }
     ).extend(cv.COMPONENT_SCHEMA),
-    cv.only_on_esp32,
+    cv.only_on([PLATFORM_ESP32, PLATFORM_HOST]),
     cv.require_esphome_version(2026, 11, 3),
     _esp_idf_only,
 )
@@ -102,6 +114,9 @@ _UART_BUFFER_SCHEMA = cv.Schema(
 
 
 def FINAL_VALIDATE_SCHEMA(config):  # the name ESPHome looks for
+    # The board info reads the ESP32's Wi-Fi; the host platform has none
+    if CORE.is_esp32 and "wifi" not in fv.full_config.get():
+        raise cv.Invalid(f"Component {DOMAIN} requires component wifi.")
     # Each schema reads the uart by its id: neither may get the other's output
     _UART_SETTINGS_SCHEMA(config)
     _UART_BUFFER_SCHEMA(config)
@@ -154,3 +169,4 @@ async def to_code(config):
     cg.add(var.set_read_only(config[CONF_READ_ONLY]))
     cg.add(var.set_allow_unknown_firmware(config[CONF_ALLOW_UNKNOWN_FIRMWARE]))
     cg.add(var.set_send_board_info(config[CONF_SEND_BOARD_INFO]))
+    cg.add(var.set_allow_stove_to_stay_on_during_alarm(config[CONF_ALLOW_STOVE_TO_STAY_ON_DURING_ALARM]))

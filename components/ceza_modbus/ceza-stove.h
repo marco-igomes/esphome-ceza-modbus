@@ -358,6 +358,12 @@ inline bool is_burning_state(int state) {
   return state == profile.state_igniting || state == profile.state_on || state == profile.state_extinguishing;
 }
 
+// True for a value of codes::STATE that starts a run of the on time: igniting or on.
+inline bool is_run_start_state(int state) {
+  const StoveProfile &profile = stove_profile();
+  return state == profile.state_igniting || state == profile.state_on;
+}
+
 // One stove on one bus.
 class Stove {
  public:
@@ -389,6 +395,8 @@ class Stove {
   uint32_t feeder_off_before_motor_run_end_ms = 5000;
   // When true, writes go out whatever the controller's firmware code (D002) reads.
   bool allow_unknown_firmware = false;
+  // When true, "Stove" (F000) stays on at an alarm, as the stove keeps it; false: it goes off at each new alarm.
+  bool allow_stove_to_stay_on_during_alarm = false;
 
   // Commands the bus took since boot. A taken command can still end unsent, or write nothing ("already set").
   uint32_t commands_taken_count = 0;
@@ -591,7 +599,8 @@ class Stove {
 
   // To call every few milliseconds: ends the commands the stove reported, and those it did not report in time or
   // before the link went down; notes when pellet loading was last seen, for is_motor_run_shown_on; forgets the
-  // starts whose rate limit or wait is over, and the start of answering whose start_after_answering_start_ms is over.
+  // starts whose rate limit or wait is over, and the start of answering whose start_after_answering_start_ms is over;
+  // sends "Stove" off at a new alarm, see turn_stove_off_at_new_alarm.
   void loop(uint32_t now_ms) {
     now_ms_ = now_ms;
     // Forgotten once over: 49.7 days later the 32-bit clock reads the same time again
@@ -640,6 +649,7 @@ class Stove {
       waiting = waiting_for_confirmation_.erase(waiting);
       finish(command, is_confirmed_now ? CommandResult::CONFIRMED : CommandResult::NOT_CONFIRMED);
     }
+    turn_stove_off_at_new_alarm();
   }
 
   // True while no command the board took is on the bus or waits for the stove's report, the logic state (D006) is
@@ -653,6 +663,31 @@ class Stove {
   }
 
  private:
+  // Sends "Stove" off (F000 = 0) once at a new alarm, unless allow_stove_to_stay_on_during_alarm. A new alarm is
+  // one read after a read of none. An alarm first read after unread values is not new: after a restart, a link
+  // loss, or a block that went stale.
+  void turn_stove_off_at_new_alarm() {
+    if (!has_value(codes::ALARM)) {
+      has_read_no_alarm_ = false;
+      return;
+    }
+    if (!has_alarm()) {
+      has_read_no_alarm_ = true;
+      return;
+    }
+    // The alarm stays new until F000 is read too
+    if (!has_read_no_alarm_ || !has_value(codes::STOVE_POWER)) {
+      return;
+    }
+    has_read_no_alarm_ = false;
+    // Also an on that still waits: the stop drops it, or goes out after it
+    const bool is_on_or_starting = is_on(codes::STOVE_POWER) || is_start_unfinished(codes::STOVE_POWER);
+    // Read only: nothing to try, so no "not sent" result at each alarm
+    if (!allow_stove_to_stay_on_during_alarm && !bus_.read_only && is_on_or_starting) {
+      send_command(codes::STOVE_POWER, 0.0f, now_ms_, "alarm");
+    }
+  }
+
   // One command: the code and value asked for, when and by whom.
   struct Command {
     std::string code;
@@ -1258,6 +1293,8 @@ class Stove {
   Bus &bus_;
   const CodeTable &table_;
   uint32_t now_ms_ = 0;
+  // True once the alarm (D012) read none since it was last unread: the next alarm read is then a new one.
+  bool has_read_no_alarm_ = false;
   // Commands sent with function 0x42 or 0x43 that the stove answered and has not reported yet, and motor-run
   // starts that went out with any other answer or none.
   std::vector<Command> waiting_for_confirmation_;
@@ -1328,8 +1365,9 @@ inline bool read_known_state(const Stove &stove, uint32_t now_ms, int &state) {
 }
 
 // Records the stove turning on or off in `on_time` at `timestamp`, the board's clock as a Unix timestamp (0: not
-// set); nothing with no clock or no known state (read_known_state). A run ends at the last call that read the
-// stove burning, or at `timestamp` with none since the board started. Returns true when that started or ended a run.
+// set); nothing with no clock or no known state (read_known_state). A run starts when the stove reads igniting or
+// on; extinguishing goes on with a run and starts none. A run ends at the last call that read the stove burning,
+// or at `timestamp` with none since the board started. Returns true when that started or ended a run.
 inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms, uint32_t timestamp) {
   int state = 0;
   if (timestamp == 0 || !read_known_state(stove, now_ms, state)) {
@@ -1341,7 +1379,9 @@ inline bool update_on_time(OnTime &on_time, const Stove &stove, uint32_t now_ms,
   }
   const bool has_burning_read = on_time.last_seen_burning_at != 0;
   const uint32_t recorded_at = is_burning || !has_burning_read ? timestamp : on_time.last_seen_burning_at;
-  return on_time.update(is_burning, recorded_at);
+  // After "Clear alarm" the stove reads extinguishing with no start
+  const bool is_in_run = is_burning && (on_time.is_running() || is_run_start_state(state));
+  return on_time.update(is_in_run, recorded_at);
 }
 
 // The hours of the current on time at `timestamp`. While a run goes on (`is_running()`): up to `timestamp` while the

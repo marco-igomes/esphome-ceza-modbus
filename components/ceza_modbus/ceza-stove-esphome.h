@@ -1,5 +1,5 @@
 // ESPHome binding of the stove: one ceza_modbus::Stove on the board's master, the current on
-// time persisted in NVS, and the helpers the entities call.
+// time persisted in NVS, and the helpers the entities call. On the host platform the on time stays in memory.
 //
 // get_, has_ and is_ read a value from the stove and send nothing; send_ sends a command to the stove.
 #pragma once
@@ -15,7 +15,9 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/optional.h"
+#ifdef USE_ESP32
 #include "nvs.h"
+#endif
 
 namespace ceza_modbus {
 
@@ -43,6 +45,7 @@ inline OnTime &on_time() {
 
 // PERSISTENCE
 
+#ifdef USE_ESP32
 // Writes the current on time to NVS. Returns true when it was written.
 inline bool save_on_time() {
   nvs_handle_t storage;
@@ -70,11 +73,19 @@ inline void load_on_time() {
   nvs_get_u32(storage, STORAGE_ON_TIME_ENDED_KEY, &on_time().ended_at);
   nvs_close(storage);
 }
+#else
+// The host platform keeps the on time in memory: a program started again begins with none.
+inline bool save_on_time() { return true; }
+inline void load_on_time() {}
+#endif
 
-// Initialises the stove at boot: loads the persisted on time, logs every command taken and every result with its
-// source, and hands each result to `publish_result`, such as a text sensor's publish_state.
-inline void setup_stove(bool allow_unknown_firmware, std::function<void(const std::string &)> publish_result) {
+// Initialises the stove at boot: sets the hub's two options of the stove, loads the persisted on time, logs every
+// command taken and every result with its source, and hands each result to `publish_result` inside the call that
+// ended its command.
+inline void setup_stove(bool allow_unknown_firmware, bool allow_stove_to_stay_on_during_alarm,
+                        std::function<void(const std::string &)> publish_result) {
   stove().allow_unknown_firmware = allow_unknown_firmware;
+  stove().allow_stove_to_stay_on_during_alarm = allow_stove_to_stay_on_during_alarm;
   stove().on_command_taken = [](const std::string &text) { ESP_LOGI(STOVE_TAG, "command %s", text.c_str()); };
   stove().on_command_result = [publish_result](const std::string &result, const std::string &source,
                                                const std::string &detail) {
@@ -87,6 +98,9 @@ inline void setup_stove(bool allow_unknown_firmware, std::function<void(const st
   load_on_time();
   if (allow_unknown_firmware) {
     ESP_LOGW(STOVE_TAG, "writes allowed whatever the controller firmware is");
+  }
+  if (allow_stove_to_stay_on_during_alarm) {
+    ESP_LOGW(STOVE_TAG, "\"Stove\" stays on during an alarm: \"Clear alarm\" relights the stove");
   }
 }
 
@@ -123,8 +137,9 @@ inline void log_values_page() {
     }
     const std::string value = stove().has_value(row.code) ? stove().get_string(row.code) : std::string("not read");
     RegisterLimits limits;
-    const bool has_limits = row.write == WriteMethod::REGISTER && row.location == ValueLocation::HOLDING_REGISTER &&
-                            bus().read_limits(row.address, limits) && !limits.is_whole_range();
+    // Only holding registers are written as registers
+    const bool has_limits =
+        row.write == WriteMethod::REGISTER && bus().read_limits(row.address, limits) && !limits.is_whole_range();
     if (has_limits) {
       ESP_LOGI(STOVE_TAG, "value %s=%s limits %d to %d step %u", row.code, value.c_str(),
                static_cast<int>(limits.minimum), static_cast<int>(limits.maximum),
@@ -139,8 +154,9 @@ inline void log_values_page() {
   }
 }
 
-// To call every few milliseconds: ends the commands the stove reported or did not report in time, logs the
-// next page of values, and says when the controller firmware is not one the table lists.
+// To call every few milliseconds: ends the commands the stove reported or did not report in time, sends "Stove"
+// off at a new alarm, logs the next page of values, and says when the controller firmware is not one the table
+// lists.
 inline void loop_stove() {
   static int shown_firmware_state = -1;
   stove().loop(esphome::millis());
@@ -189,18 +205,14 @@ inline bool has_value(const char *code) { return stove().has_value(code); }
 // True when an on/off code reads on. False while unread.
 inline bool is_on(const char *code) { return stove().is_on(code); }
 
-// The code's value as a float. NAN when unread or not numeric.
-inline float get_number(const char *code) { return stove().get_number(code); }
-
-// Like get_number, but NAN (unknown) while disconnected. For a sensor or a number.
+// The code's value as a float; NAN (unknown) while unread, not numeric or disconnected. For a sensor or a number.
 inline float get_number_if_connected(const char *code) {
   return stove().get_number_if_connected(code, esphome::millis());
 }
 
 // The code's value for a text sensor: "unknown" while disconnected or unread.
 // `to_string`, when given, converts the code's number: only for an UNSIGNED, SIGNED or BIT row of scale 1.
-inline esphome::optional<std::string> get_text_if_connected(const char *code,
-                                                            std::string (*to_string)(int) = nullptr) {
+inline std::string get_text_if_connected(const char *code, std::string (*to_string)(int) = nullptr) {
   return stove().get_text_if_connected(code, esphome::millis(), to_string);
 }
 
@@ -222,14 +234,6 @@ inline esphome::optional<bool> get_motor_run_bool(const char *code) {
   return stove().is_motor_run_shown_on(code, esphome::millis());
 }
 
-// True while the stove reports an alarm.
-inline bool has_alarm() { return stove().has_alarm(); }
-
-// True while the stove's state (D009) was read and is a value the profile names.
-inline bool has_known_state() {
-  return has_value(codes::STATE) && is_known_state(static_cast<int>(get_number(codes::STATE)));
-}
-
 // COMMANDS: send_
 // Each returns false when nothing was sent; the last command result says why.
 
@@ -241,18 +245,8 @@ inline bool send_command(const char *code, float value, const char *source) {
 inline bool send_on(const char *code, const char *source) { return send_command(code, 1.0f, source); }
 inline bool send_off(const char *code, const char *source) { return send_command(code, 0.0f, source); }
 
-// Sends one value to two settings of adjacent registers in one write.
-inline bool send_command_pair(const char *first_code, const char *second_code, float value, const char *source) {
-  return stove().send_command_pair(first_code, second_code, value, esphome::millis(), source);
-}
-
 inline bool send_start(const char *source) { return stove().send_start(esphome::millis(), source); }
 
 inline bool send_clear_alarm(const char *source) { return stove().send_clear_alarm(esphome::millis(), source); }
-
-// Ends a command that was not sent, such as a preset with no power level, so its result shows.
-inline bool report_not_sent(const char *code, float value, CommandResult result, const char *source) {
-  return stove().report_not_sent(code, value, result, source);
-}
 
 }  // namespace ceza_modbus

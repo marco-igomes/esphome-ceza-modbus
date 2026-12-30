@@ -1,1 +1,3 @@
 build/
+# ESPHome writes it beside the device files it compiles
+integration/devices/.gitignore

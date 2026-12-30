@@ -19,10 +19,7 @@ void StoveTextSensor::update() {
       to_string = alarm_to_string;
       break;
   }
-  const esphome::optional<std::string> text = get_text_if_connected(this->code_, to_string);
-  if (text.has_value()) {
-    this->publish_state(*text);
-  }
+  this->publish_state(get_text_if_connected(this->code_, to_string));
 }
 
 }  // namespace ceza_modbus

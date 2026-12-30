@@ -1,7 +1,8 @@
 # Wiring
 
 The stove's Ceza Wi-Fi board connects to the stove with four wires. The ESP32 board takes its place on three of
-those wires. The fourth wire carries power. Leave it unconnected.
+those wires. The fourth wire carries power. Leave it unconnected, unless you power the board from the stove: see
+[Power from the stove](#power-from-the-stove).
 
 **Switch the stove off, let it cool, and unplug it from the mains before you touch J4 or connect a wire.** Do this on
 every stove, also on one where you can reach J4 while the stove is on. On the measured stove, an insert, J4 can be
@@ -131,7 +132,7 @@ uart:
 
 ## Power from the stove
 
-USB is the simple way to power the board. It is the only way that was tested.
+USB is the simple way to power the board. It is the only tested way.
 
 To power the board from the stove, put a step-down converter between the 25 V wire and the board's 5 V input. The
 converter must take at least 30 V in.
