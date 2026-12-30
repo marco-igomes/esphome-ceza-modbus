@@ -43,7 +43,6 @@ factory values it holds.
 - The voltages at J4 with nothing connected to it.
 - The LED of the M5Stack Atom Lite while Wi-Fi is down or the stove does not answer. Also that a client shows no
   light for it.
-- The board's time from `platform: sntp` after the board's power comes on, when it has kept no time.
 - The live tests that no row of [What is tested](tested.md#on-a-real-stove) names. See
   [Live tests](live-tests.md).
 - Some of the start checks and stops of [Safety](safety.md). The list is below.
@@ -53,7 +52,9 @@ factory values it holds.
 - The board's "Stove" off at a new alarm (`allow_stove_to_stay_on_during_alarm: false`), at any alarm but alarm 5
   (fumes pressure switch). At alarm 5 it ran once: see [What is tested](tested.md#on-a-real-stove). The first
   alarm on your stove is the test: see [Live tests](live-tests.md), test 24.
-- "Clear alarm" sending nothing during a motor run.
+- "Clear alarm" refused during a motor run. That needs an alarm while a run is on, and the board starts no run
+  during an alarm. With no alarm the press ended "confirmed: already set" during a pellet loading run: see
+  [What is tested](tested.md#on-a-real-stove).
 - Every start-type command refused for 35 s after the stove started answering, also when the board gets a valid
   answer 3 s or more after it sent the request of the last one. On a stove, only these were refused: after the
   board starts, "Clear alarm" (test 5), "Eco stop" off, "Room thermostat" off, "Stove mode" manual and a preset;
@@ -62,7 +63,9 @@ factory values it holds.
   after the request of the stove's last valid answer went out.
 - A stove start and "Clear alarm" refused while the stove state (`D009`) is none of its five values.
 - A stop taken while 8 other commands wait, and "Stove" off sent however long it waited for its turn.
-- Every start-type command refused for 10 s after a motor-run start went out, also across a link loss.
+- Every start-type command refused for 10 s after a motor-run start went out, also across a link loss. On a
+  stove, only these were refused once the run no longer showed: "Eco stop" off, "Room thermostat" off and "Stove
+  mode" manual. Not tested: "Stove" on, a start of the other run, and any of them across a link loss.
 - A start-type command refused when the alarm or the stove state is too old (1.5 s). See
   [Safety](safety.md#the-start-checks).
 - The relight of a stove after an eco stop that "Stove mode" manual or a preset (`PL1` up to `PL<n>`) may cause,
