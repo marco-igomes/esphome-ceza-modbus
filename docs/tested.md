@@ -15,7 +15,7 @@ This page is for a maintainer. It says how each fact is known. Everything here w
 | The firmware compiles | CI validates and builds each example device file on ESPHome 2026.11.3 and 2026.12.1. Compile the code you install first: see test 1 in [Live tests](live-tests.md). |
 | The component's options and refusals | `make -C tests config-tests`, which runs ESPHome itself on copies of the component: some of the component's refusals (the first lines of `tests/config/component-config-tests.py` list them), the seven limit keys of v0.1.0 refused, no thermostat list in the build, and a build with a made-up table file |
 | What the thermostat shows, and a second table file | unit tests: the thermostat's mode, target, fan, preset and action from the values read; the master and the stove on a made-up table |
-| The component with ESPHome itself: the hub, the entities and ESPHome's scheduler | `make -C tests integration-tests`, which builds the component for ESPHome's host platform with a fake stove on its UART and drives each program through the native API: every entity's values, ranges and commands, the boot wait for the stove's limits and the restart after late limits, a link loss, the board info and the clock, bytes on the line with no request out, "Stove" off once at each new alarm (and nothing sent with `allow_stove_to_stay_on_during_alarm: true`), and each command's result published in the next loop (a control build without that fix must fail the test). They pass on ESPHome 2026.12.2; CI runs them on 2026.11.3 and 2026.12.1. The lines only an ESP32 build compiles (Wi-Fi, NVS, the reset reason) do not run there |
+| The component with ESPHome itself: the hub, the entities and ESPHome's scheduler | `make -C tests integration-tests`, which builds the component for ESPHome's host platform with a fake stove on its UART and drives each program through the native API: every entity's values, ranges and commands, the boot wait for the stove's limits and the restart after late limits, a link loss, the board info and the clock, bytes on the line with no request out, "Stove" off once at each new alarm (and nothing sent with `allow_stove_to_stay_on_during_alarm: true`), and each command's result published in the next loop (a control build that publishes it in the same loop must fail the test). They pass on ESPHome 2026.12.2; CI runs them on 2026.11.3 and 2026.12.1. The lines only an ESP32 build compiles (Wi-Fi, NVS, the reset reason) do not run there |
 
 See [How it works](how-it-works.md#tests) for what each test program covers and what the tests of the board's loop
 timing show.
@@ -37,6 +37,11 @@ resistors of [Wiring](wiring.md), with the board on USB power.
 | Eco stop on (`F004` = 1), room thermostat off | "not kept by the stove" |
 | Eco stop on (`F004` = 1), room thermostat on, nothing on the thermostat terminal | "confirmed" |
 | Eco stop off (`F004` = 0) after an eco stop, "Stove" on throughout | "confirmed"; no start command from the board |
+| Room thermostat off (`F003` = 0) after an eco stop, eco stop on, "Stove" on throughout | "confirmed"; "Stove state" igniting 2.1 s later; no start command from the board |
+| Eco stop on a burning stove, on the `ceza_modbus` component v0.2.1 (test 14): the thermostat's preset none, "Room thermostat" on, nothing on the thermostat terminal, then "Eco stop" on | "F001=1 confirmed", "F003=1 confirmed", "F004=1 confirmed"; "Stove state" extinguishing 2.4 s later and off 9 min 33 s after that; "Stove" stays on; no relight in the 11 min 16 s "Eco stop" is on |
+| Pellet loading on, 14 s after an eco stop brings "Stove state" to off, "Stove" on, on the `ceza_modbus` component v0.2.1 (test 20) | "D100=1 not sent: the stove is turned on or was just turned on"; nothing written |
+| The thermostat's preset PL1 (`F001` = 0) after an eco stop, "Stove state" off, "Stove" and "Eco stop" on, on the `ceza_modbus` component v0.2.1 | "E600=1 confirmed: already set", then "F001=0 confirmed"; "Eco stop" stays on; no relight in the 72 s until "Eco stop" off |
+| "Eco stop" off (`F004` = 0) after an eco stop, "Stove state" off, "Stove" on, "Stove mode" manual, on the `ceza_modbus` component v0.2.1 (test 14) | "F004=0 confirmed"; "Stove state" igniting 2.5 s later, with no start command from the board. "Current on time" ends at the off of the eco stop and restarts at this relight |
 | Stop (`F000` = 0) at logic state 12, igniting | "confirmed" |
 | Stop (`F000` = 0) at logic state 13, igniting, 46 s after the start, on the `ceza_modbus` component v0.2.0 | "F000=0 confirmed"; "Stove state" extinguishing 2 s later, but the stove goes on with its ignition: "on" 7 min 34 s after the stop, extinguishing 1 s after that, off 11 min 28 s later. The same at three stops at logic state 12 (Home Assistant's history) |
 | Stop (`F000` = 0) from the thermostat's off, alarm 2, state failure, on the `ceza_modbus` component v0.1.0 | "confirmed"; the thermostat and "Stove" off; the alarm and the failure state stay |
@@ -55,13 +60,15 @@ resistors of [Wiring](wiring.md), with the board on USB power.
 | Read only, stove off (test 3) | nothing written at boot; "F000=1 not sent: the board is set to read only" |
 | Read only, stove off and its mains cut, `examples/m5stack-atom-lite.yaml` with only its names and API key changed, on the `ceza_modbus` component v0.2.0 (test 3) | "F000=1 not sent: the board is set to read only" |
 | Link loss, stove off: the stove's cable out of the board for about 1 min (test 4) | "Stove alarm" unknown after 5 s, "Stove connected" off after 10 s; "F000=1 not sent: no link to the stove". Plugged back: reads, the clock, no command |
-| Link loss, stove off and cold: the stove's mains cut in place of the cable, on the `ceza_modbus` component v0.2.0 (test 4) | "Stove alarm" unknown about 4 s and "Stove connected" off 9 to 10 s after Home Assistant shows the mains off; "F000=1 not sent: no link to the stove". Mains back on: "Stove connected" on about 4 s later |
+| Link loss, stove off and cold: the stove's mains cut, on the `ceza_modbus` component v0.2.0 (test 4) | "Stove alarm" unknown about 4 s and "Stove connected" off 9 to 10 s after Home Assistant shows the mains off; "F000=1 not sent: no link to the stove". Mains back on: "Stove connected" on about 4 s later |
 | The LED of the M5Stack Atom Lite with the example's LED script: link loss, stove off, on the `ceza_modbus` component v0.2.1 (test 4) | blinks yellow while the stove does not answer; Home Assistant shows no light for it |
 | Link loss, the stove's mains off: the stove's cable out of the board for about 7 s, then back, on the `ceza_modbus` component v0.2.1 | cable out: no request sent, "<n> bytes on the line with no request out". Cable back: every request "no answer". "Stove connected" stays off |
 | Board power cut, stove off, about 3 min (test 5) | back on: "Stove connected" on, the clock written, no command |
 | The LED of the M5Stack Atom Lite with the example's LED script: board power cut, the stove's mains off, on the `ceza_modbus` component v0.2.1 (test 5) | blinks blue, then stays blue, then blinks yellow |
-| "Restart" in place of the power cut, stove burning, no alarm, on the `ceza_modbus` component v0.2.0: "Clear alarm" 15 s after the stove starts answering, then 7 min later (test 5) | "D012=0 not sent: the stove just started answering", then "D012=0 confirmed: already set"; with `send_board_info: true` only the board info written |
+| The LED of the M5Stack Atom Lite with the example's LED script: Wi-Fi drop, the board blocked on Wi-Fi for 61 s, stove off, on the `ceza_modbus` component v0.2.1 (test 21) | blinks blue while Wi-Fi is down, then stays blue once it is back. Wi-Fi back 6 s after the block ends; no restart; the log at INFO has no other write than "clock write <date and time> confirmed" |
+| "Restart", stove burning, no alarm, on the `ceza_modbus` component v0.2.0: "Clear alarm" 15 s after the stove starts answering, then 7 min later (test 5) | "D012=0 not sent: the stove just started answering", then "D012=0 confirmed: already set"; with `send_board_info: true` only the board info written |
 | "Restart", stove off, then within 10 s of the stove answering: "Eco stop" off, "Room thermostat" off, "Stove mode" manual and the thermostat's preset PL1, on the `ceza_modbus` component v0.2.0 | "F004=0", "F003=0" and "F001=0" (twice) "not sent: the stove just started answering", 6.6 to 9.7 s after it starts answering; the preset's "E600=1", before its "F001=0": "confirmed: already set". The same four about 40 s later: each "confirmed: already set" |
+| "Restart", stove off, on the `ceza_modbus` component v0.2.1: "Clear alarm" 16.9 s after the stove starts answering, then 51 s after it (test 5) | "D012=0 not sent: the stove just started answering (answering for 16.9 s)", then "D012=0 confirmed: already set"; the log at INFO has no other write than "clock write <date and time> confirmed" |
 | The stove's mains cut for 14 s, stove off and cold, then "Clear alarm" 0.4 s after the stove answers again, and 40 s later, on the `ceza_modbus` component v0.2.0 | "D012=0 not sent: the stove just started answering", then "D012=0 confirmed: already set" |
 | No client on the native API: the device disabled in Home Assistant for about 3 min, stove off (test 6) | nothing written |
 | No client on the native API: the integration entry disabled in Home Assistant for 3 min 13 s, stove off, on the `ceza_modbus` component v0.2.0 (test 6) | the board logs "waiting for client connection" until Home Assistant is back; nothing written |
@@ -93,6 +100,8 @@ resistors of [Wiring](wiring.md), with the board on USB power.
 | Limits read late: the board's power on with the stove's mains off, the mains on 7 min later, on the `ceza_modbus` component v0.2.1 (test 23, the power cut) | "the stove answers", then "stove limits read after the boot wait: restarting once so every client gets the entities" 1.8 s later; one restart; the native API back 7.4 s later, "Limits from stove" on |
 | Limits read late: "Restart" with the stove's mains off, the mains on 27 s later, on the `ceza_modbus` component v0.2.0 (test 23, "Restart") | "stove limits read after the boot wait: restart the board to get the thermostat and the numbers", and no restart; 25 s after the link, no thermostat and "Limits from stove" off. Both come with a second "Restart" |
 | One step and back, stove off: target temperature (`E001`), room fan level (`E601`), combustion air offset (`E615`+`E616`), room thermostat (`F003`) | "confirmed" each way |
+| One step and back, stove off, on the `ceza_modbus` component v0.2.1: the thermostat's fan mode (`E601`), "Room fan level" (`E601`), "Combustion air offset" (`E615`+`E616`), "Stove mode" (`F001`) and "Room thermostat" (`F003`) | "confirmed" each way, 0.1 to 0.3 s after the board takes the command; "Stove" and "Stove state" stay off |
+| "Log stove values", stove off, on the `ceza_modbus` component v0.2.1 | "values of the Ph2 table, 544 codes; controller firmware 480611_06", 544 "value" lines and "values end" 3.0 s later; nothing written. ESPHome warns twice in that time: "ceza_modbus took a long time for an operation" (54 and 66 ms) |
 | Clock write, `send_board_info: true` | the stove confirms it (`01 43 13 0A`); the panel's clock does not follow it; the clock at `0x0070` and `0x0071` follows neither this write nor the panel |
 | Install, stove off: the clock line at boot | "clock write <date and time> confirmed", then the line of the clock registers |
 | The board's time from `platform: sntp` only, as in the examples, stove off and cold, on the `ceza_modbus` component v0.2.0: an install, then a board restart | sntp sets the time 25 s after Wi-Fi comes up after the install, and at once after the restart, right to the second. The board keeps a valid time across both, so "clock write <date and time> confirmed" comes 1 s after Wi-Fi: before sntp after the install, 1 s after sntp after the restart |
@@ -112,7 +121,7 @@ resistors of [Wiring](wiring.md), with the board on USB power.
 
 ## Table rows not proven
 
-Every row of the register table was seen changing with its code, or is the one register that fits the code's
+Every row of the register table changes with its code on the stove, or is the one register that fits the code's
 value and limits, except these:
 
 - These fit by value or time, but are not proven: `C000`, `C007`, `C100`, `D153`, `D161` to `D164`, `D400`, `D409`, `D510`,
@@ -161,7 +170,7 @@ The docs and comments use these names for their sources. They are "Ceza's tables
 - The native API's 5 connections and 60 s login timeout, and the time taken from any client that logged in:
   ESPHome's source, 2026.11.3.
 - Home Assistant removes an entity the board hides at boot from the device, and puts it back with its id and
-  settings: Home Assistant's source. Not seen live.
+  settings: Home Assistant's source. Not tested live.
 - The first boot after a flash over the air follows a restart by software: ESPHome's source.
 - The ESPHome Device Builder's login: ESPHome's add-on `DOCS.md` and `config.yaml` (add-on 2026.12.0), and the
   Device Builder's `README.md` and `docs/THREAT_MODEL.md`.
@@ -177,4 +186,4 @@ These facts in the other pages come from the documents above:
 | The alarm limits of "Fumes temperature" ([Entities](entities.md#good-to-know-before-you-press-things)) | the stove maker's manual; Ceza's code list |
 | The panel's "Cro" programs: 10 weekly (P01 to P10) or 60 daily on a whole-hour grid | the sibling insert's manual, section 11.3.9 and annex 26.2 |
 | The panel's date, time and weekday are on its main screen with the stove off | the sibling insert's manual, section 11.3.1 |
-| A stop that lands during ignition: the stove ends its ignition, and only then shuts down | the manual, section 15 ("Bloqueado Encendido/OFF"); also seen on the stove ([On a real stove](#on-a-real-stove)) |
+| A stop that lands during ignition: the stove ends its ignition, and only then shuts down | the manual, section 15 ("Bloqueado Encendido/OFF"); also a row of [On a real stove](#on-a-real-stove) |

@@ -122,7 +122,7 @@ state. See [Safety](safety.md#faults) for what a client sees then.
 ### What the entities show
 
 Almost every entity shows one code as the stove holds it. The stove decides these, and the board adds nothing. The
-table below is as seen on one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)). For "Service due"
+table below is from one stove, firmware `480611_06` ([Tested](tested.md#on-a-real-stove)). For "Service due"
 and the hours, see [Entities](entities.md#values-that-can-be-unknown-or-odd).
 
 | Entity | Code | What the stove does with it |
@@ -445,7 +445,7 @@ that need PyYAML run only in `make -C tests examples`: see
   - The host platform has no Wi-Fi and no NVS: the lines under `#ifdef USE_ESP32` run only on a board. CI compiles
     them in each example.
   - A control test builds the component again with the deferred publish of the command result taken out: the
-    test of that fix must fail on it.
+    test of the deferred publish must fail on it.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
 - `make -C tests coverage`, its options and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).
