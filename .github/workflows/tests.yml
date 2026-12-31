@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  host-tests:
-    name: Host tests and checks (${{ matrix.cxx }})
+  unit-tests:
+    name: Unit tests and checks, ${{ matrix.cxx }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:

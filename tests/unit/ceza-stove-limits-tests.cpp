@@ -1,4 +1,4 @@
-// Host tests of ceza-stove-limits.h: the limits read from the stove, the choice the hub makes at boot, and the
+// Unit tests of ceza-stove-limits.h: the limits read from the stove, the choice the hub makes at boot, and the
 // commands of the entities that take them.
 #include "test-runner.h"
 #include "test-support.h"

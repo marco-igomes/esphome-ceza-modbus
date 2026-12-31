@@ -1,4 +1,4 @@
-// Host tests of ceza-register-table.h and of the table in ceza-ph2-registers.h: the shape
+// Unit tests of ceza-register-table.h and of the table in ceza-ph2-registers.h: the shape
 // of every row, finding a code, and the conversions between a code's value and its registers.
 #include "test-runner.h"
 #include "test-support.h"

@@ -113,10 +113,11 @@ is green.
 | Lint | `lint.yml` | The YAML files, the workflows | For every change |
 | Security | `security.yml` | Private data, the secret scan | For every change |
 | Docs | `docs.yml` | The links, the changelog and the release lines | For every change |
-| Tests | `tests.yml` | Host tests, config tests, integration tests, coverage | For a change to more than the docs |
+| Tests | `tests.yml` | Unit tests, config tests, integration tests, coverage | For a change to more than the docs |
 | Builds | `builds.yml` | Each example, with each ESPHome version | For a change to more than the docs |
 
-- Lint, Security and Docs are the file checks.
+- Lint, Security and Docs are the file checks. Tests and Builds start once they passed: a file check that fails
+  skips them, and the run ends there.
 - A change to the docs alone skips Tests and Builds. `script/what-changed.py` decides it, and its first lines say
   what counts as docs. A release commit does: it changes the changelog, and the release that the docs and the
   examples name. `ci.yml` holds that condition, on the jobs that call `tests.yml` and `builds.yml`: give no job of

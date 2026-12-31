@@ -8,7 +8,8 @@ The test jobs are those of TEST_JOBS: each calls a workflow file that holds test
 all the jobs of that file. Every other job is a file check. It fails when:
   - a job has any result but `success` and `skipped`, such as `failure` or `cancelled`;
   - a file check was skipped;
-  - a test job was skipped, unless EVENT is the weekly `schedule`, which runs no test, or CODE is `false`;
+  - a test job was skipped, unless EVENT is the weekly `schedule`, which runs no test, or CODE is `false`. A test
+    job skipped because a file check did not pass is no reason of its own: the file check is;
   - some test jobs were skipped and others ran;
   - a test job is not among the jobs the closing job needs, or it needs none.
 Exit: 0 it passes, 1 it fails, 2 the values cannot be read.
@@ -30,6 +31,8 @@ def failures(needs: dict[str, dict], event: str, code: str) -> list[str]:
     found = [f"{job}: not among the jobs the closing job needs" for job in TEST_JOBS if job not in needs]
     may_skip_tests = event == WEEKLY_EVENT or code == "false"
     results = {job: (value or {}).get("result") for job, value in needs.items()}
+    # The test jobs wait for the file checks: one that did not pass skips them
+    file_checks_passed = all(result == PASSED for job, result in results.items() if job not in TEST_JOBS)
     for job, result in sorted(results.items()):
         if result == PASSED:
             continue
@@ -37,7 +40,7 @@ def failures(needs: dict[str, dict], event: str, code: str) -> list[str]:
             found.append(f"{job}: {result}")
         elif job not in TEST_JOBS:
             found.append(f"{job}: skipped, and a file check runs for every change")
-        elif not may_skip_tests:
+        elif not may_skip_tests and file_checks_passed:
             found.append(f"{job}: skipped, and the change is not docs alone (event {event}, code={code})")
     test_results = {results[job] for job in TEST_JOBS if job in results}
     if SKIPPED in test_results and len(test_results) > 1:

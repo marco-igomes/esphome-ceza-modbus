@@ -1676,10 +1676,18 @@ class JobsPassedTest(unittest.TestCase):
             for result in ("failure", "cancelled"):
                 for event, code in (("pull_request", "true"), ("pull_request", "false"), ("schedule", "true")):
                     with self.subTest(job=job, result=result, event=event, code=code):
-                        # The tests are skipped where they may be, so the one reason is the job's own
-                        are_tests_skipped = job in self.FILE_CHECKS and (event, code) != ("pull_request", "true")
-                        needs = self.needs("skipped" if are_tests_skipped else "success", **{job: result})
+                        # A file check that did not pass skips the tests, so the one reason is the job's own
+                        needs = self.needs("skipped" if job in self.FILE_CHECKS else "success", **{job: result})
                         self.assertEqual(JOBS_PASSED.failures(needs, event, code), [f"{job}: {result}"])
+
+    def test_gives_only_the_file_check_as_the_reason_when_it_skipped_the_tests(self):
+        for job in self.FILE_CHECKS:
+            for event in ("pull_request", "push", "workflow_dispatch"):
+                with self.subTest(job=job, event=event):
+                    self.assertEqual(JOBS_PASSED.failures(self.needs("skipped", **{job: "failure"}), event, "true"),
+                                     [f"{job}: failure"])
+                    self.assertEqual(JOBS_PASSED.failures(self.needs("skipped", **{job: "skipped"}), event, "true"),
+                                     [f"{job}: skipped, and a file check runs for every change"])
 
     def test_fails_on_a_file_check_that_was_skipped_whatever_the_event(self):
         for job in self.FILE_CHECKS:
@@ -1756,6 +1764,9 @@ class JobsPassedTest(unittest.TestCase):
         self.assertEqual({tuple(conditions[job]) for job in JOBS_PASSED.TEST_JOBS},
                          {("if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'",)})
         self.assertEqual(set(jobs) - set(closing) - with_a_condition, set(self.FILE_CHECKS))
+        # A test job waits for every file check, so one that fails skips it
+        for job in JOBS_PASSED.TEST_JOBS:
+            self.assertIn(f"    needs: [{', '.join(self.FILE_CHECKS)}]", jobs[job], job)
 
     def test_no_job_of_a_called_workflow_file_has_a_condition_of_its_own(self):
         jobs = WORKFLOWS.jobs_of(self.WORKFLOW.read_text(encoding="utf-8").splitlines())
