@@ -55,9 +55,13 @@ SKIPPED = "skipped"
 def workflow_run(tests: str = "success", closing: str | None = "success", started_at: str = "2026-02-03T10:00:00Z",
                  path: str = RELEASE.WORKFLOW) -> dict:
     """A run of the workflow as the stand-in keeps it: the result of its test jobs and of its closing job. With
-    no closing result, one that still runs."""
+    no closing result, one that still runs. Its jobs have the names GitHub lists: a job of a called workflow file
+    after the name of the job that calls the file, and only that calling job when the tests were skipped."""
+    test_jobs = ({"Tests and builds": SKIPPED} if tests == SKIPPED
+                 else {f"Tests and builds / {RELEASE.TEST_JOB}": tests})
     return {"path": path, "status": "completed" if closing else "in_progress", "run_started_at": started_at,
-            "jobs": {"Private data": "success", RELEASE.TEST_JOB: tests, RELEASE.CLOSING_CHECK: closing}}
+            "jobs": {"Lint and file checks / Private data check": "success", **test_jobs,
+                     RELEASE.CLOSING_CHECK: closing}}
 
 
 def planted_files(changelog: str = CHANGELOG, release: str = "v0.3.1") -> dict[str, str]:
@@ -767,13 +771,24 @@ class WorkflowNamesTest(unittest.TestCase):
     def test_names_the_workflow_and_its_jobs_as_the_workflow_file_does(self):
         lines = (REPOSITORY / RELEASE.WORKFLOW).read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], f"name: {RELEASE.WORKFLOW_NAME}")
-        named = {job: [line for line in job_lines if line.startswith("    name: ")]
-                 for job, job_lines in CHECKS_TESTS.WORKFLOWS.jobs_of(lines).items()}
-        test_jobs = [job for job, names in named.items() if names == [f"    name: {RELEASE.TEST_JOB}"]]
-        self.assertEqual(len(test_jobs), 1)
-        self.assertIn(test_jobs[0], CHECKS_TESTS.JOBS_PASSED.TEST_JOBS)
-        self.assertEqual(len([job for job, names in named.items() if names == [f"    name: {RELEASE.CLOSING_CHECK}"]]),
-                         1)
+        jobs = CHECKS_TESTS.WORKFLOWS.jobs_of(lines)
+        self.assertEqual(len([job for job, job_lines in jobs.items()
+                              if f"    name: {RELEASE.CLOSING_CHECK}" in job_lines]), 1)
+        # The test job is a job of a file that a test job of the closing job's rule calls
+        called_names = []
+        for job in CHECKS_TESTS.JOBS_PASSED.TEST_JOBS:
+            called = [line.split("uses: ./", 1)[1] for line in jobs[job] if line.startswith("    uses: ./")]
+            self.assertEqual(len(called), 1, job)
+            called_lines = (REPOSITORY / called[0]).read_text(encoding="utf-8").splitlines()
+            called_names += [line for job_lines in CHECKS_TESTS.WORKFLOWS.jobs_of(called_lines).values()
+                             for line in job_lines if line.startswith("    name: ")]
+        self.assertEqual(called_names.count(f"    name: {RELEASE.TEST_JOB}"), 1)
+
+    def test_no_job_name_holds_the_mark_between_a_calling_job_and_a_called_one(self):
+        for path in sorted((REPOSITORY / RELEASE.WORKFLOW).parent.glob("*.yml")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("    name: "):
+                    self.assertNotIn(RELEASE.CALLED_JOB_MARK, line, path.name)
 
 
 if __name__ == "__main__":

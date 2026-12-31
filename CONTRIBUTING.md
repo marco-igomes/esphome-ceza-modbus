@@ -101,17 +101,20 @@ ESPHome, runs the config tests and the integration tests, lints the YAML, checks
 changelog and the lines that name a release, and scans every commit for secrets.
 
 It builds with two ESPHome versions: the oldest the component allows (`ESPHOME_OLDEST` in
-`.github/workflows/ci.yml`) and the current release, which `tests/requirements.txt` names. Dependabot opens a pull
-request for each new release.
+`.github/workflows/tests-and-builds.yml`) and the current release, which `tests/requirements.txt` names.
+Dependabot opens a pull request for each new release.
 
-All of it is one workflow, `Tests and checks` (`.github/workflows/ci.yml`). It ends with the job
+All of it is one workflow, `Tests and checks`, in three files of `.github/workflows/`: `ci.yml` starts it and calls
+the other two, `lint-and-file-checks.yml` and `tests-and-builds.yml`. It ends with the job
 `Tests and checks passed`: merge a pull request when that one is green.
 
-- The file checks run for every change: private data, the secret scan, the YAML and workflow lint, the links, the
-  changelog and the release lines.
-- The tests and the builds run for a change to more than the docs. A change to the docs alone skips them.
-  `script/what-changed.py` decides it, and its first lines say what counts as docs. A release commit does: it
-  changes the changelog, and the release that the docs and the examples name.
+- The lint and the file checks (`lint-and-file-checks.yml`) run for every change: private data, the secret scan,
+  the YAML and workflow lint, the links, the changelog and the release lines.
+- The tests and the builds (`tests-and-builds.yml`) run for a change to more than the docs. A change to the docs
+  alone skips them. `script/what-changed.py` decides it, and its first lines say what counts as docs. A release
+  commit does: it changes the changelog, and the release that the docs and the examples name. `ci.yml` holds that
+  condition once, on the job that calls `tests-and-builds.yml`: give no job of a called file a condition of its
+  own.
 - A run started by hand runs every job. The weekly run does the file checks, with the links to other sites, and
   no test.
 - `Tests and checks passed` fails when a job failed or was cancelled, when a file check was skipped, and when a

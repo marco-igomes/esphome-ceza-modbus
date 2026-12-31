@@ -1639,13 +1639,14 @@ class WhatChangedTest(CheckTest):
 
 
 class JobsPassedTest(unittest.TestCase):
-    FILE_CHECKS = ("changes", "private-data", "secrets", "lint", "links", "release")
-    WORKFLOW = REPOSITORY / ".github" / "workflows" / "ci.yml"
+    FILE_CHECKS = ("changes", "lint-and-file-checks")
+    WORKFLOWS_FOLDER = REPOSITORY / ".github" / "workflows"
+    WORKFLOW = WORKFLOWS_FOLDER / "ci.yml"
 
-    def needs(self, tests: str = "success", **results: str) -> dict[str, dict]:
-        """The `needs` of the closing job: every test job with the result `tests`, every file check passed, and
-        the jobs of `results`, named with `_` for `-`, with theirs."""
-        needs = {job: "success" for job in self.FILE_CHECKS} | {job: tests for job in JOBS_PASSED.TEST_JOBS}
+    def needs(self, test_result: str = "success", /, **results: str) -> dict[str, dict]:
+        """The `needs` of the closing job: every test job with `test_result`, every file check passed, and the
+        jobs of `results`, named with `_` for `-`, with theirs."""
+        needs = {job: "success" for job in self.FILE_CHECKS} | {job: test_result for job in JOBS_PASSED.TEST_JOBS}
         needs |= {job.replace("_", "-"): result for job, result in results.items()}
         return {job: {"result": result, "outputs": {}} for job, result in needs.items()}
 
@@ -1688,22 +1689,14 @@ class JobsPassedTest(unittest.TestCase):
                     found = JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code)
                     self.assertEqual(found, [f"{job}: skipped, and a file check runs for every change"])
 
-    def test_fails_when_one_test_job_was_skipped_and_the_others_ran(self):
-        for job in JOBS_PASSED.TEST_JOBS:
-            for event, code in (("pull_request", "false"), ("schedule", "true")):
-                with self.subTest(job=job, event=event):
-                    self.assertEqual(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code),
-                                     ["some test jobs were skipped and others ran"])
-            with self.subTest(job=job, event="pull_request", code="true"):
-                self.assertEqual(len(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), "pull_request", "true")), 2)
-
     def test_fails_on_a_result_it_does_not_know_and_on_a_job_with_none(self):
-        self.assertEqual(JOBS_PASSED.failures(self.needs(lint="neutral"), "push", "true"), ["lint: neutral"])
+        self.assertEqual(JOBS_PASSED.failures(self.needs(lint_and_file_checks="neutral"), "push", "true"),
+                         ["lint-and-file-checks: neutral"])
         needs = self.needs()
-        needs["lint"] = {}
-        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
-        needs["lint"] = None
-        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
+        needs["lint-and-file-checks"] = {}
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint-and-file-checks: None"])
+        needs["lint-and-file-checks"] = None
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint-and-file-checks: None"])
 
     def test_fails_when_the_closing_job_does_not_need_a_test_job(self):
         for job in JOBS_PASSED.TEST_JOBS:
@@ -1724,10 +1717,11 @@ class JobsPassedTest(unittest.TestCase):
     def test_reads_the_values_of_the_job_and_says_each_reason(self):
         code, printed, errors = self.said(NEEDS=json.dumps(self.needs("skipped")), EVENT="pull_request", CODE="false")
         self.assertEqual((code, errors), (0, ""))
-        self.assertIn("coverage: skipped\n", printed)
+        self.assertIn("tests-and-builds: skipped\n", printed)
         self.assertTrue(printed.endswith("event pull_request, code=false: passes\n"), printed)
-        code, printed, errors = self.said(NEEDS=json.dumps(self.needs(lint="failure")), EVENT="push", CODE="true")
-        self.assertEqual((code, errors), (1, "fails: lint: failure\n"))
+        code, printed, errors = self.said(NEEDS=json.dumps(self.needs(lint_and_file_checks="failure")), EVENT="push",
+                                          CODE="true")
+        self.assertEqual((code, errors), (1, "fails: lint-and-file-checks: failure\n"))
         self.assertTrue(printed.endswith("event push, code=true: 1 to fix\n"), printed)
 
     def test_stops_on_values_it_cannot_read(self):
@@ -1755,6 +1749,18 @@ class JobsPassedTest(unittest.TestCase):
         self.assertEqual({tuple(conditions[job]) for job in JOBS_PASSED.TEST_JOBS},
                          {("if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'",)})
         self.assertEqual(set(jobs) - set(closing) - with_a_condition, set(self.FILE_CHECKS))
+
+    def test_no_job_of_a_called_workflow_file_has_a_condition_of_its_own(self):
+        jobs = WORKFLOWS.jobs_of(self.WORKFLOW.read_text(encoding="utf-8").splitlines())
+        called = {line.rsplit("/", 1)[1] for lines in jobs.values() for line in lines
+                  if line.startswith("    uses: ./")}
+        self.assertEqual(called, {path.name for path in self.WORKFLOWS_FOLDER.glob("*.yml")} - {self.WORKFLOW.name})
+        for name in sorted(called):
+            lines = (self.WORKFLOWS_FOLDER / name).read_text(encoding="utf-8").splitlines()
+            self.assertIn("on:\n  workflow_call:\n", "\n".join(lines) + "\n", name)
+            for job, job_lines in WORKFLOWS.jobs_of(lines).items():
+                # The calling job has one result for the file: it would not show a job that was skipped here
+                self.assertEqual([line for line in job_lines if line.startswith("    if: ")], [], f"{name}: {job}")
 
 
 if __name__ == "__main__":

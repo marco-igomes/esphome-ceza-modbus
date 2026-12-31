@@ -1,9 +1,9 @@
 """Says whether a change holds more than docs: the tests and the firmware builds run only for such a change.
 
 Run with `python3 what-changed.py <commit>`. It compares HEAD with the commit it left `<commit>` at, their merge
-base, and prints `code=true` or `code=false`; on stderr, the changed files that are not docs. CI's job "What changed"
-runs it with the commit the change starts from, and `script/release.py` asks it whether a release branch changes
-more than docs.
+base, and prints `code=true` or `code=false`; on stderr, the changed files that are not docs. CI's job "What changed,
+docs or code" runs it with the commit the change starts from, and `script/release.py` asks it whether a release
+branch changes more than docs.
 A changed file is docs when
   - its name ends in `.md`, it is `LICENSE`, or it is under `docs/` or `.github/ISSUE_TEMPLATE/`;
   - it is an example, `examples/*.yaml`, and its two sides differ only in the release their lines name, as

@@ -4,11 +4,11 @@ Run by that job, with the values in the environment:
 `NEEDS='<toJSON(needs)>' EVENT=<github.event_name> CODE=<true|false> python3 script/jobs-passed.py`.
 CODE is what script/what-changed.py printed: `false` when the change is docs alone.
 
-The test jobs are those of TEST_JOBS; every other job is a file check. It fails when:
+The test jobs are those of TEST_JOBS: each calls a workflow file that holds tests, and has the result of all the
+jobs of that file. Every other job is a file check. It fails when:
   - a job has any result but `success` and `skipped`, such as `failure` or `cancelled`;
   - a file check was skipped;
   - a test job was skipped, unless EVENT is the weekly `schedule`, which runs no test, or CODE is `false`;
-  - some test jobs were skipped and others ran;
   - a test job is not among the jobs the closing job needs, or it needs none.
 Exit: 0 it passes, 1 it fails, 2 the values cannot be read.
 """
@@ -18,7 +18,7 @@ import os
 import sys
 
 # The ids of the jobs that run only for a change to more than the docs
-TEST_JOBS = ("host-tests", "coverage", "esphome", "integration")
+TEST_JOBS = ("tests-and-builds",)
 WEEKLY_EVENT = "schedule"
 PASSED, SKIPPED = "success", "skipped"
 
@@ -38,9 +38,6 @@ def failures(needs: dict[str, dict], event: str, code: str) -> list[str]:
             found.append(f"{job}: skipped, and a file check runs for every change")
         elif not may_skip_tests:
             found.append(f"{job}: skipped, and the change is not docs alone (event {event}, code={code})")
-    test_results = {results[job] for job in TEST_JOBS if job in results}
-    if SKIPPED in test_results and len(test_results) > 1:
-        found.append("some test jobs were skipped and others ran")
     return found
 
 

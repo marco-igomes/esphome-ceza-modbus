@@ -5,8 +5,9 @@ run-name: >-
   ${{ github.event_name == 'workflow_dispatch' && format('By hand on {0}', github.ref_name)
   || github.event_name == 'schedule' && 'Weekly run on main' || '' }}
 
-# The file checks run on every event. The tests and the firmware builds run for a change to more than the docs, and
-# on a run started by hand. "Tests and checks passed" reports either way
+# The one workflow. Its jobs are in two files it calls: lint-and-file-checks.yml on every event, and
+# tests-and-builds.yml for a change to more than the docs and on a run started by hand. "Tests and checks passed"
+# reports either way
 on:
   push:
     branches: [main]
@@ -24,283 +25,51 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}
   cancel-in-progress: true
 
-env:
-  # The oldest ESPHome the component allows; tests/requirements.txt names the current one
-  ESPHOME_OLDEST: "2026.11.3"
-
 jobs:
   changes:
-    name: What changed
+    name: What changed, docs or code
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changed.outputs.code }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       # Without a commit to compare with, as on a run started by hand, every job runs. A release commit is docs:
       # it changes the changelog, and the release that the docs and the examples name
-      - name: Whether anything but the docs changed
+      - name: Say whether anything but the docs changed
         id: changed
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 script/what-changed.py "$BEFORE" >> "$GITHUB_OUTPUT"
 
-  private-data:
-    name: Private data
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: IP addresses, MAC addresses, Wi-Fi names and other private values
-        run: python3 script/check-private-data.py
+  lint-and-file-checks:
+    name: Lint and file checks
+    uses: ./.github/workflows/lint-and-file-checks.yml
 
-  secrets:
-    name: Secret scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: gitleaks, every commit
-        run: |
-          docker run --rm -v "$PWD:/repository" ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            git /repository --redact --verbose --no-banner
-
-  lint:
-    name: YAML and workflow lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: yamllint
-        run: |
-          pip install yamllint==1.38.0
-          yamllint --strict .
-      - name: actionlint
-        uses: docker://rhysd/actionlint:1.7.12
-        with:
-          args: -color
-
-  links:
-    name: Links in the docs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Links inside the repository, with their anchors
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
-        with:
-          args: --offline --include-fragments --no-progress --root-dir "${{ github.workspace }}" './**/*.md'
-            './examples/*.yaml'
-          fail: true
-      - name: Links to other sites
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
-        with:
-          args: --no-progress --max-retries 3 --root-dir "${{ github.workspace }}" './**/*.md'
-            './examples/*.yaml'
-          fail: true
-
-  release:
-    name: Changelog and release lines
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Each line of Unreleased is under Breaking, New or Fixed
-        run: python3 script/check-changelog.py
-      - name: Each line that names a release names the newest one
-        run: python3 script/check-release-lines.py
-      # On main only: the pull request of a release names it before its tag exists
-      - name: The newest release has its tag
-        if: github.ref == 'refs/heads/main'
-        run: python3 script/check-release-lines.py --tagged
-
-  # The jobs below are the test jobs of script/jobs-passed.py: each has this one condition
-  host-tests:
-    name: Host tests and checks (${{ matrix.cxx }})
+  # The test job of script/jobs-passed.py: the one job with this condition
+  tests-and-builds:
+    name: Tests and builds
     needs: changes
     if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        cxx: [g++, clang++]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Build and run the tests, then the checks
-        run: make -C tests CXX=${{ matrix.cxx }}
-      - name: Build and run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, then the checks again
-        if: matrix.cxx == 'clang++'
-        run: >-
-          make -C tests CXX=clang++ BUILD=build/sanitize
-          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
-
-  # The unit tests, the config tests and the integration tests together, so every file of the component counts
-  coverage:
-    name: Coverage, 100% of lines and branches
-    needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      LLVM_VERSION: "18"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      # clang, llvm-profdata and llvm-cov of the same LLVM version
-      - name: Install clang, ESPHome and coverage.py
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            "clang-$LLVM_VERSION" "llvm-$LLVM_VERSION" "libclang-rt-$LLVM_VERSION-dev"
-          "clang++-$LLVM_VERSION" --version
-          "llvm-profdata-$LLVM_VERSION" --version
-          "llvm-cov-$LLVM_VERSION" --version
-          pip install --requirement tests/requirements.txt "coverage==7.18.1"
-      - name: Coverage
-        run: >-
-          make -C tests coverage INTEGRATION=1 MIN_LINES=100 MIN_BRANCHES=100 ESPHOME=esphome PYTHON=python3
-          COVERAGE_CXX="clang++-$LLVM_VERSION" COVERAGE_CC="clang-$LLVM_VERSION"
-          LLVM_PROFDATA="llvm-profdata-$LLVM_VERSION" LLVM_COV="llvm-cov-$LLVM_VERSION"
-
-  esphome:
-    name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
-    needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        example: [m5stack-atom-lite, esp32-devkit]
-        # The oldest version the component allows, and the current one
-        esphome: [oldest, current]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install ESPHome
-        id: esphome
-        run: |
-          if [ "${{ matrix.esphome }}" = oldest ]; then
-            pip install "esphome==$ESPHOME_OLDEST"
-          else
-            pip install --requirement tests/requirements.txt
-          fi
-          version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
-          echo "version=$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Make the secrets of the examples
-        working-directory: examples
-        run: |
-          printf 'wifi_ssid: "ci"\nwifi_password: "ci-password"\napi_encryption_key: "%s"\n' \
-            "$(openssl rand -base64 32)" > secrets.yaml
-      # The examples name the release; the copies build the component of this commit
-      - name: Validate
-        run: make -C tests examples
-      - name: Restore the build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.platformio
-            tests/build/examples/.esphome
-          key: >-
-            esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-${{
-            hashFiles('components/**', 'examples/*.yaml', '!examples/secrets.yaml') }}
-          restore-keys: esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-
-      - name: Compile
-        run: esphome compile tests/build/examples/${{ matrix.example }}.yaml
-      # Once per version; the build with the test table compiles on the current version only
-      - name: Config tests
-        if: matrix.example == 'esp32-devkit'
-        run: make -C tests config-tests COMPILE=${{ matrix.esphome == 'current' && '1' || '' }}
-
-  # The component on ESPHome's host platform, against the fake stove
-  integration:
-    name: Integration tests, ESPHome ${{ matrix.esphome }}
-    needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # The oldest version the component allows, and the current one
-        esphome: [oldest, current]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install ESPHome
-        id: esphome
-        run: |
-          if [ "${{ matrix.esphome }}" = oldest ]; then
-            pip install "esphome==$ESPHOME_OLDEST"
-          else
-            pip install --requirement tests/requirements.txt
-          fi
-          version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
-          echo "version=$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Restore PlatformIO's packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.platformio
-          key: esphome-${{ steps.esphome.outputs.version }}-host
-      - name: Integration tests
-        run: make -C tests integration-tests
+    uses: ./.github/workflows/tests-and-builds.yml
 
   # The one check a merge waits for. It needs every other job: script/check-workflows.py fails when one is left out
   passed:
     name: Tests and checks passed
-    needs: [changes, private-data, secrets, lint, links, release, host-tests, coverage, esphome, integration]
+    needs: [changes, lint-and-file-checks, tests-and-builds]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Every job passed; the tests may be skipped on the weekly run and for a change to the docs alone
+      - name: Check every job passed; the tests may be skipped on the weekly run and for a change to the docs alone
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}

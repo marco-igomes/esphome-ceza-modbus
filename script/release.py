@@ -67,8 +67,10 @@ FILE_LINK = re.compile(r"\]\((?![a-z][a-z0-9+.-]*:|#|/)(?P<path>[^)\s]+)\)")
 WORKFLOW, WORKFLOW_NAME = ".github/workflows/ci.yml", "Tests and checks"
 # The job that ends the workflow: it passes only when every other job did, or was rightly skipped
 CLOSING_CHECK = "Tests and checks passed"
-# A test job with one name whatever the matrix: `skipped` in a run that left the tests out
+# A job of the tests' workflow file with one name whatever the matrix: not in a run that left the tests out
 TEST_JOB = "Coverage, 100% of lines and branches"
+# What GitHub puts between the name of a job that calls a workflow file and the name of a job of that file
+CALLED_JOB_MARK = " / "
 RUNS_API = "repos/{owner}/{repo}/actions/runs"
 CHECKLIST = ("Live tests run on the stove, on this commit", "Their rows are in docs/tested.md")
 OPEN_BOX = re.compile(r"^\s*[-*+] \[ \]", re.MULTILINE)
@@ -232,7 +234,8 @@ def listed(tools: Tools, endpoint: str, fields: str, where: str) -> list[dict]:
 
 def workflow_runs(tools: Tools, commit: str, where: str) -> list[dict]:
     """The runs of the workflow on `commit`, the newest first. A run that has ended holds, in `jobs`, the result
-    of each of its jobs by name."""
+    of each of its jobs by name; a job of a called workflow file by its own name, without that of the job that
+    calls the file."""
     runs = listed(tools, f"{RUNS_API}?head_sha={commit}&per_page=100",
                   ".workflow_runs[] | {id, path, status, run_started_at, html_url}", where)
     runs = sorted((run for run in runs if run["path"] == WORKFLOW), key=lambda run: run["run_started_at"] or "",
@@ -240,7 +243,7 @@ def workflow_runs(tools: Tools, commit: str, where: str) -> list[dict]:
     for run in runs:
         if run["status"] == "completed":
             jobs = listed(tools, f"{RUNS_API}/{run['id']}/jobs?per_page=100", ".jobs[] | {name, conclusion}", where)
-            run["jobs"] = {job["name"]: job["conclusion"] for job in jobs}
+            run["jobs"] = {job["name"].rsplit(CALLED_JOB_MARK, 1)[-1]: job["conclusion"] for job in jobs}
     return runs
 
 
