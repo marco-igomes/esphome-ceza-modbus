@@ -1,4 +1,4 @@
-# Builds and runs the host tests of unit/, then the checks of ../script/ and the tests of its release script.
+# Builds and runs the unit tests of unit/, then the checks of ../script/ and the tests of its release script.
 # Needs a C++20 compiler, python3 (3.9 or newer) and, for the tests of the scripts, git (2.32 or newer).
 #
 #   make                                   every test program and every check

@@ -1,4 +1,4 @@
-// Host tests of ceza-bus.h: the poll round and its pacing, the link state, the register image, writes
+// Unit tests of ceza-bus.h: the poll round and its pacing, the link state, the register image, writes
 // with their read-back, and the board info. The stove is a stand-in from simulated-stove.h.
 #include "test-runner.h"
 #include "test-support.h"

@@ -33,7 +33,7 @@ jobs:
           fail: true
 
   changelog:
-    name: Changelog and release lines
+    name: Changelog
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -47,6 +47,20 @@ jobs:
           python-version: "3.12"
       - name: Check each line of Unreleased is under Breaking, New or Fixed
         run: python3 script/check-changelog.py
+
+  release-lines:
+    name: Release lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Check each line that names a release names the newest one
         run: python3 script/check-release-lines.py
       # On main only: the pull request of a release names it before its tag exists

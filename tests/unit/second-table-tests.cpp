@@ -1,4 +1,4 @@
-// Host tests of a second register table: the master and the stove, unchanged, on the made-up table of fixtures/.
+// Unit tests of a second register table: the master and the stove, unchanged, on the made-up table of fixtures/.
 #undef CEZA_TABLE_HEADER
 #define CEZA_TABLE_HEADER "ceza-made-up-registers.h"
 #include "test-support.h"

@@ -1,4 +1,4 @@
-// Host tests of ceza-stove-climate.h: the thermostat's presets, fan modes and action, and the commands
+// Unit tests of ceza-stove-climate.h: the thermostat's presets, fan modes and action, and the commands
 // of one thermostat change. ESPHome's climate_mode.h is the stand-in under stubs/.
 #include "test-runner.h"
 #include "test-support.h"
