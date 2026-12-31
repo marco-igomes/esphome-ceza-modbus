@@ -101,20 +101,28 @@ ESPHome, runs the config tests and the integration tests, lints the YAML, checks
 changelog and the lines that name a release, and scans every commit for secrets.
 
 It builds with two ESPHome versions: the oldest the component allows (`ESPHOME_OLDEST` in
-`.github/workflows/tests-and-builds.yml`) and the current release, which `tests/requirements.txt` names.
+`.github/actions/install-esphome/action.yml`) and the current release, which `tests/requirements.txt` names.
 Dependabot opens a pull request for each new release.
 
-All of it is one workflow, `Tests and checks`, in three files of `.github/workflows/`: `ci.yml` starts it and calls
-the other two, `lint-and-file-checks.yml` and `tests-and-builds.yml`. It ends with the job
-`Tests and checks passed`: merge a pull request when that one is green.
+All of it is one workflow, `Tests and checks`. `.github/workflows/ci.yml` starts it and calls one file of that
+folder for each group of jobs. It ends with the job `Tests and checks passed`: merge a pull request when that one
+is green.
 
-- The lint and the file checks (`lint-and-file-checks.yml`) run for every change: private data, the secret scan,
-  the YAML and workflow lint, the links, the changelog and the release lines.
-- The tests and the builds (`tests-and-builds.yml`) run for a change to more than the docs. A change to the docs
-  alone skips them. `script/what-changed.py` decides it, and its first lines say what counts as docs. A release
-  commit does: it changes the changelog, and the release that the docs and the examples name. `ci.yml` holds that
-  condition once, on the job that calls `tests-and-builds.yml`: give no job of a called file a condition of its
-  own.
+| Group | File | Its jobs | Runs |
+| --- | --- | --- | --- |
+| Lint | `lint.yml` | The YAML files, the workflows | For every change |
+| Security | `security.yml` | Private data, the secret scan | For every change |
+| Docs | `docs.yml` | The links, the changelog and the release lines | For every change |
+| Tests | `tests.yml` | Host tests, config tests, integration tests, coverage | For a change to more than the docs |
+| Builds | `builds.yml` | Each example, with each ESPHome version | For a change to more than the docs |
+
+- Lint, Security and Docs are the file checks.
+- A change to the docs alone skips Tests and Builds. `script/what-changed.py` decides it, and its first lines say
+  what counts as docs. A release commit does: it changes the changelog, and the release that the docs and the
+  examples name. `ci.yml` holds that condition, on the jobs that call `tests.yml` and `builds.yml`: give no job of
+  a called file a condition of its own.
+- A new group is a new file with `on: workflow_call`, and a job of `ci.yml` that calls it and that
+  `Tests and checks passed` needs.
 - A run started by hand runs every job. The weekly run does the file checks, with the links to other sites, and
   no test.
 - `Tests and checks passed` fails when a job failed or was cancelled, when a file check was skipped, and when a

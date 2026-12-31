@@ -57,11 +57,10 @@ def workflow_run(tests: str = "success", closing: str | None = "success", starte
     """A run of the workflow as the stand-in keeps it: the result of its test jobs and of its closing job. With
     no closing result, one that still runs. Its jobs have the names GitHub lists: a job of a called workflow file
     after the name of the job that calls the file, and only that calling job when the tests were skipped."""
-    test_jobs = ({"Tests and builds": SKIPPED} if tests == SKIPPED
-                 else {f"Tests and builds / {RELEASE.TEST_JOB}": tests})
+    test_jobs = ({"Tests": SKIPPED, "Builds": SKIPPED} if tests == SKIPPED
+                 else {f"Tests / {RELEASE.TEST_JOB}": tests})
     return {"path": path, "status": "completed" if closing else "in_progress", "run_started_at": started_at,
-            "jobs": {"Lint and file checks / Private data check": "success", **test_jobs,
-                     RELEASE.CLOSING_CHECK: closing}}
+            "jobs": {"Security / Private data": "success", **test_jobs, RELEASE.CLOSING_CHECK: closing}}
 
 
 def planted_files(changelog: str = CHANGELOG, release: str = "v0.3.1") -> dict[str, str]:

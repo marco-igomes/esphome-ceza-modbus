@@ -1,0 +1,32 @@
+name: Install ESPHome
+description: Installs the oldest ESPHome the component allows, or the current release
+
+inputs:
+  version:
+    description: Which one to install, `oldest` or `current`
+    required: true
+
+outputs:
+  version:
+    description: The number of the version installed, for the key of a cache
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the ${{ inputs.version }} ESPHome
+      id: install
+      shell: bash
+      env:
+        # The oldest ESPHome the component allows; tests/requirements.txt names the current one
+        ESPHOME_OLDEST: "2026.11.3"
+        WANTED: ${{ inputs.version }}
+      run: |
+        case "$WANTED" in
+          oldest) pip install "esphome==$ESPHOME_OLDEST" ;;
+          current) pip install --requirement tests/requirements.txt ;;
+          *) echo "version is oldest or current, not '$WANTED'" >&2; exit 2 ;;
+        esac
+        version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
+        echo "version=$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"

@@ -1639,7 +1639,7 @@ class WhatChangedTest(CheckTest):
 
 
 class JobsPassedTest(unittest.TestCase):
-    FILE_CHECKS = ("changes", "lint-and-file-checks")
+    FILE_CHECKS = ("changes", "lint", "security", "docs")
     WORKFLOWS_FOLDER = REPOSITORY / ".github" / "workflows"
     WORKFLOW = WORKFLOWS_FOLDER / "ci.yml"
 
@@ -1689,14 +1689,22 @@ class JobsPassedTest(unittest.TestCase):
                     found = JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code)
                     self.assertEqual(found, [f"{job}: skipped, and a file check runs for every change"])
 
+    def test_fails_when_one_test_job_was_skipped_and_the_others_ran(self):
+        for job in JOBS_PASSED.TEST_JOBS:
+            for event, code in (("pull_request", "false"), ("schedule", "true")):
+                with self.subTest(job=job, event=event):
+                    self.assertEqual(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code),
+                                     ["some test jobs were skipped and others ran"])
+            with self.subTest(job=job, event="pull_request", code="true"):
+                self.assertEqual(len(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), "pull_request", "true")), 2)
+
     def test_fails_on_a_result_it_does_not_know_and_on_a_job_with_none(self):
-        self.assertEqual(JOBS_PASSED.failures(self.needs(lint_and_file_checks="neutral"), "push", "true"),
-                         ["lint-and-file-checks: neutral"])
+        self.assertEqual(JOBS_PASSED.failures(self.needs(lint="neutral"), "push", "true"), ["lint: neutral"])
         needs = self.needs()
-        needs["lint-and-file-checks"] = {}
-        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint-and-file-checks: None"])
-        needs["lint-and-file-checks"] = None
-        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint-and-file-checks: None"])
+        needs["lint"] = {}
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
+        needs["lint"] = None
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
 
     def test_fails_when_the_closing_job_does_not_need_a_test_job(self):
         for job in JOBS_PASSED.TEST_JOBS:
@@ -1717,11 +1725,10 @@ class JobsPassedTest(unittest.TestCase):
     def test_reads_the_values_of_the_job_and_says_each_reason(self):
         code, printed, errors = self.said(NEEDS=json.dumps(self.needs("skipped")), EVENT="pull_request", CODE="false")
         self.assertEqual((code, errors), (0, ""))
-        self.assertIn("tests-and-builds: skipped\n", printed)
+        self.assertIn("tests: skipped\n", printed)
         self.assertTrue(printed.endswith("event pull_request, code=false: passes\n"), printed)
-        code, printed, errors = self.said(NEEDS=json.dumps(self.needs(lint_and_file_checks="failure")), EVENT="push",
-                                          CODE="true")
-        self.assertEqual((code, errors), (1, "fails: lint-and-file-checks: failure\n"))
+        code, printed, errors = self.said(NEEDS=json.dumps(self.needs(lint="failure")), EVENT="push", CODE="true")
+        self.assertEqual((code, errors), (1, "fails: lint: failure\n"))
         self.assertTrue(printed.endswith("event push, code=true: 1 to fix\n"), printed)
 
     def test_stops_on_values_it_cannot_read(self):

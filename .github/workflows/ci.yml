@@ -5,9 +5,9 @@ run-name: >-
   ${{ github.event_name == 'workflow_dispatch' && format('By hand on {0}', github.ref_name)
   || github.event_name == 'schedule' && 'Weekly run on main' || '' }}
 
-# The one workflow. Its jobs are in two files it calls: lint-and-file-checks.yml on every event, and
-# tests-and-builds.yml for a change to more than the docs and on a run started by hand. "Tests and checks passed"
-# reports either way
+# The one workflow. Its jobs are in the files it calls: lint.yml, security.yml and docs.yml on every event,
+# tests.yml and builds.yml for a change to more than the docs and on a run started by hand. "Tests and checks
+# passed" reports either way
 on:
   push:
     branches: [main]
@@ -46,21 +46,35 @@ jobs:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 script/what-changed.py "$BEFORE" >> "$GITHUB_OUTPUT"
 
-  lint-and-file-checks:
-    name: Lint and file checks
-    uses: ./.github/workflows/lint-and-file-checks.yml
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
 
-  # The test job of script/jobs-passed.py: the one job with this condition
-  tests-and-builds:
-    name: Tests and builds
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+
+  docs:
+    name: Docs
+    uses: ./.github/workflows/docs.yml
+
+  # The test jobs of script/jobs-passed.py: the two jobs with this condition
+  tests:
+    name: Tests
     needs: changes
     if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
-    uses: ./.github/workflows/tests-and-builds.yml
+    uses: ./.github/workflows/tests.yml
+
+  builds:
+    name: Builds
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/builds.yml
 
   # The one check a merge waits for. It needs every other job: script/check-workflows.py fails when one is left out
   passed:
     name: Tests and checks passed
-    needs: [changes, lint-and-file-checks, tests-and-builds]
+    needs: [changes, lint, security, docs, tests, builds]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

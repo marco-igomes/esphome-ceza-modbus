@@ -68,7 +68,7 @@ WORKFLOW, WORKFLOW_NAME = ".github/workflows/ci.yml", "Tests and checks"
 # The job that ends the workflow: it passes only when every other job did, or was rightly skipped
 CLOSING_CHECK = "Tests and checks passed"
 # A job of the tests' workflow file with one name whatever the matrix: not in a run that left the tests out
-TEST_JOB = "Coverage, 100% of lines and branches"
+TEST_JOB = "Coverage, 100%"
 # What GitHub puts between the name of a job that calls a workflow file and the name of a job of that file
 CALLED_JOB_MARK = " / "
 RUNS_API = "repos/{owner}/{repo}/actions/runs"

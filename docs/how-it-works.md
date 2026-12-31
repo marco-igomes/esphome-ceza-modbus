@@ -296,7 +296,7 @@ holds the limits of a kind of stove. A kind of stove still needs the entities th
 | Step | What |
 | --- | --- |
 | 1 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity) and the rules for a number below |
-| 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/tests-and-builds.yml` |
+| 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/builds.yml` |
 | 3 | [Entities](entities.md) and [What is tested](tested.md) |
 
 A number whose range comes from the stove:
@@ -321,7 +321,7 @@ Nothing else in the bus or the stove changes.
 | --- | --- | --- |
 | 1 | `ceza-<family>-registers.h` in the component's folder, with the same shape as `ceza-ph2-registers.h` (see below) | All of it. With two table files, the key `controller_family` appears in `ceza_modbus:`. Left out, it is `ph2`. Set, the build holds that family's table file and no other. Another value is refused. Upper case is read as lower case |
 | 2 | The family's values in the tests: `make -C tests TABLE=<file>` | Nothing. This is the larger part. The tests expect the Ph2 values, so they fail until you write that family's values into them |
-| 3 | An example device file with `controller_family: <family>`, and its name in the `example` list of `.github/workflows/tests-and-builds.yml` | Nothing. This is work |
+| 3 | An example device file with `controller_family: <family>`, and its name in the `example` list of `.github/workflows/builds.yml` | Nothing. This is work |
 | 4 | [Options](options.md) (the key), [What is tested](tested.md) and [Safety](safety.md) | Nothing. This is work |
 | 5 | The firmware codes (`D002`) and every row, proven on a real stove of that family | Nothing. This is work |
 
@@ -400,7 +400,7 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
   `internal: true` so no client sees it. `script/check-status-led.py` checks that file only. It does not check a
   copy for another board.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
-- Add its example to the `example` list of `.github/workflows/tests-and-builds.yml`, so CI validates and builds it.
+- Add its example to the `example` list of `.github/workflows/builds.yml`, so CI validates and builds it.
 
 ## Tests
 
