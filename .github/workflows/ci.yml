@@ -1,17 +1,27 @@
-name: CI
+name: Tests and checks
 
-# The tests and the firmware builds; a change to the docs alone skips their jobs, and "CI passed" still reports
+# Names a run started by hand and the weekly run; an empty name leaves the pull request's title or the commit's message
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('By hand on {0}', github.ref_name)
+  || github.event_name == 'schedule' && 'Weekly run on main' || '' }}
+
+# The file checks run on every event. The tests and the firmware builds run for a change to more than the docs, and
+# on a run started by hand. "Tests and checks passed" reports either way
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Weekly: the file checks, with the links to other sites, which can break with no change here. It runs no test
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
 
+# The weekly run has a group of its own: it must not stop a run of the tests on main
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}
   cancel-in-progress: true
 
 env:
@@ -30,30 +40,109 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Without a commit to compare with, as on a run started by hand, every job runs
+      # Without a commit to compare with, as on a run started by hand, every job runs. A release commit is docs:
+      # it changes the changelog, and the release that the docs and the examples name
       - name: Whether anything but the docs changed
         id: changed
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          code=true
-          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            docs='(\.md$|^docs/|^LICENSE$|^\.github/ISSUE_TEMPLATE/)'
-            # Both names of a moved file: one moved into docs/ is a change to where it came from
-            changed="$(git diff --name-only --no-renames "$BEFORE...HEAD")" || changed="git could not compare"
-            echo "$changed"
-            # No pipe from git: a pipe that grep closes early would read as "docs alone"
-            if ! grep --quiet --invert-match --extended-regexp "$docs" <<< "$changed"; then
-              code=false
-            fi
-          fi
-          echo "code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+        run: python3 script/what-changed.py "$BEFORE" >> "$GITHUB_OUTPUT"
 
+  private-data:
+    name: Private data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: IP addresses, MAC addresses, Wi-Fi names and other private values
+        run: python3 script/check-private-data.py
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks, every commit
+        run: |
+          docker run --rm -v "$PWD:/repository" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git /repository --redact --verbose --no-banner
+
+  lint:
+    name: YAML and workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: yamllint
+        run: |
+          pip install yamllint==1.38.0
+          yamllint --strict .
+      - name: actionlint
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
+  links:
+    name: Links in the docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Links inside the repository, with their anchors
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: --offline --include-fragments --no-progress --root-dir "${{ github.workspace }}" './**/*.md'
+            './examples/*.yaml'
+          fail: true
+      - name: Links to other sites
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: --no-progress --max-retries 3 --root-dir "${{ github.workspace }}" './**/*.md'
+            './examples/*.yaml'
+          fail: true
+
+  release:
+    name: Changelog and release lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Each line of Unreleased is under Breaking, New or Fixed
+        run: python3 script/check-changelog.py
+      - name: Each line that names a release names the newest one
+        run: python3 script/check-release-lines.py
+      # On main only: the pull request of a release names it before its tag exists
+      - name: The newest release has its tag
+        if: github.ref == 'refs/heads/main'
+        run: python3 script/check-release-lines.py --tagged
+
+  # The jobs below are the test jobs of script/jobs-passed.py: each has this one condition
   host-tests:
     name: Host tests and checks (${{ matrix.cxx }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -79,7 +168,7 @@ jobs:
   coverage:
     name: Coverage, 100% of lines and branches
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -110,7 +199,7 @@ jobs:
   esphome:
     name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -161,26 +250,59 @@ jobs:
       - name: Config tests
         if: matrix.example == 'esp32-devkit'
         run: make -C tests config-tests COMPILE=${{ matrix.esphome == 'current' && '1' || '' }}
-      # Once per version: the component on ESPHome's host platform, against the fake stove
+
+  # The component on ESPHome's host platform, against the fake stove
+  integration:
+    name: Integration tests, ESPHome ${{ matrix.esphome }}
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the component allows, and the current one
+        esphome: [oldest, current]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install ESPHome
+        id: esphome
+        run: |
+          if [ "${{ matrix.esphome }}" = oldest ]; then
+            pip install "esphome==$ESPHOME_OLDEST"
+          else
+            pip install --requirement tests/requirements.txt
+          fi
+          version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
+          echo "version=$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Restore PlatformIO's packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.platformio
+          key: esphome-${{ steps.esphome.outputs.version }}-host
       - name: Integration tests
-        if: matrix.example == 'esp32-devkit'
         run: make -C tests integration-tests
 
-  # The one check a merge waits for: a change to the docs alone skips the jobs above
-  ci-passed:
-    name: CI passed
-    needs: [changes, host-tests, coverage, esphome]
+  # The one check a merge waits for. It needs every other job: script/check-workflows.py fails when one is left out
+  passed:
+    name: Tests and checks passed
+    needs: [changes, private-data, secrets, lint, links, release, host-tests, coverage, esphome, integration]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job passed, or was skipped for a change to the docs alone
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed; the tests may be skipped on the weekly run and for a change to the docs alone
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
-        run: |
-          echo "$RESULTS (code=$CODE)"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*) exit 1 ;;
-            *" skipped "*) [ "$CODE" = "false" ] || exit 1 ;;
-          esac
+        run: python3 script/jobs-passed.py

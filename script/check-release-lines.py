@@ -17,6 +17,7 @@ when no line names a release.
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -32,6 +33,8 @@ SOURCE_LINE = re.compile(rf"github://{REPOSITORY}@(?P<value>{NAMED_VALUE})", re.
 # A `ref:` or `url:` key with its value without quotes: at the start of a line, after a `- `, or inside a flow mapping
 GIT_SOURCE_KEY = re.compile(rf"(?:^[ \t]*(?:-[ \t]+)?|(?P<flow>[{{,])[ \t]*)(?P<key>ref|url):[ \t]+"
                             rf"[\"']?(?P<value>{NAMED_VALUE})")
+# The start of a `ref:` up to its value
+REF_KEY = r"ref:[ \t]+[\"']?"
 THIS_REPOSITORY_URL = re.compile(rf"\b{REPOSITORY}(?:\.git)?(?![\w.-])", re.IGNORECASE)
 # A line that ends a mapping of a code block in a docs page: its fence
 CODE_FENCE = re.compile(r"^[ \t]*(?:```|~~~)")
@@ -91,6 +94,26 @@ def git_source_refs(lines: list[str]) -> list[tuple[int, str]]:
             if not urls or any(THIS_REPOSITORY_URL.search(url) for url in urls):
                 refs.append((index + 1, key["value"]))
     return refs
+
+
+def with_values(text: str, new_value: Callable[[str], str]) -> str:
+    """The text with `new_value(<value>)` in place of each value a line names: after the `@` of a source line, and in
+    each `ref:` that git_source_refs counts."""
+    def source_line(named: re.Match) -> str:
+        # The value ends the text the pattern finds
+        return named[0][:-len(named["value"])] + new_value(named["value"])
+
+    lines = text.splitlines(keepends=True)
+    refs: dict[int, list[str]] = {}
+    for number, value in git_source_refs(text.splitlines()):
+        refs.setdefault(number, []).append(value)
+    for index, line in enumerate(lines):
+        line = SOURCE_LINE.sub(source_line, line)
+        for value in refs.get(index + 1, []):
+            line = re.sub(rf"({REF_KEY}){re.escape(value)}", lambda key, value=value: key[1] + new_value(value), line,
+                          count=1)
+        lines[index] = line
+    return "".join(lines)
 
 
 def newest_release(folder: Path = FOLDER) -> str:

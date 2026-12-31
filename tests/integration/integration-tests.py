@@ -7,10 +7,15 @@ ESPHome. It builds each device file of integration/devices/ for the host platfor
 to it through the native API as Home Assistant does, and drives it with the API's entity commands and the device
 file's actions on the fake stove. Each test starts its program anew, with the fake stove's settings of the test
 (fake-stove.h lists them). Each program's log goes to <BUILD>/integration/logs/ (`--work`, which must not exist).
+`--lanes <count>` runs that many tests at once. A program's API port is set when it is built, so two tests cannot
+run on one build at once: the lanes are shared out between the device files by how many tests each has, at least
+one each, and a device file is built once for each of its lanes, each build with a port of its own. The tests start
+in the order of this file, each on a build of its device file that no test runs on. With `--lanes 1` they run
+one after another.
 The control test builds full.yaml again from a copy of the component with the deferred publish of the command
-result taken out, and passes when the bug test fails on that build.
+result taken out, and passes when the bug test fails on that build. It runs after the other tests, alone.
 `--coverage` builds with clang's source coverage, but not the control build; each run leaves its counts in
-<work>/profiles/.
+<work>/profiles/<build>/.
 Exit: 0 every test passed, 1 a test failed, 2 could not run.
 """
 
@@ -38,9 +43,15 @@ DEVICES = TESTS / "integration" / "devices"
 DEFAULT_WORK_FOLDER = TESTS / "build" / "integration"
 DEFAULT_ESPHOME_DATA = TESTS / "build" / "integration-esphome"
 HOST = "localhost"
-# The device files and the name and API port of each one's build; the control build is full.yaml again
+# The device files and the name and API port of each one's first build; the control build is full.yaml again
 BUILDS = {"full": ("full.yaml", "ceza-full", 16061), "minimal": ("minimal.yaml", "ceza-minimal", 16062)}
+CONTROL = "control"
 CONTROL_BUILD = ("ceza-control", 16063)
+# Each further build of a device file has the first one's name with its number, and a port this much above the
+# port of the build before it
+LANE_PORT_STEP = 10
+# One program for each CPU of a GitHub runner
+DEFAULT_LANES = 4
 
 # The log's colour codes, taken out of each line, and the mark of a warning line
 COLOUR_CODE = re.compile(r"\x1b\[[0-9;]*m")
@@ -112,10 +123,12 @@ class TestFailed(Exception):
 
 @dataclass
 class Build:
-    """A device file built for the host platform: its program, and the API port of its device file."""
+    """A device file built for the host platform: its program, its API port, and the folder each run of a build
+    with coverage leaves its counts in."""
     name: str
     program: Path
     port: int
+    profiles: Path | None = None
 
 
 @dataclass
@@ -148,8 +161,7 @@ def is_port_taken(port: int) -> bool:
 class Program:
     """One run of a build: the program, its log lines, and an API client with the entities' states."""
 
-    def __init__(self, build: Build, settings: str = "", is_software_restart: bool = False,
-                 profiles: Path | None = None):
+    def __init__(self, build: Build, settings: str = "", is_software_restart: bool = False):
         self.build = build
         self.environment = dict(os.environ)
         self.environment.pop(SOFTWARE_RESTART_VARIABLE, None)
@@ -159,8 +171,8 @@ class Program:
             self.environment.pop(FAKE_STOVE_VARIABLE, None)
         if is_software_restart:
             self.environment[SOFTWARE_RESTART_VARIABLE] = "1"
-        if profiles is not None:
-            self.environment["LLVM_PROFILE_FILE"] = str(profiles / f"{build.name}-%p.profraw")
+        if build.profiles is not None:
+            self.environment["LLVM_PROFILE_FILE"] = str(build.profiles / "%p.profraw")
         self.process: asyncio.subprocess.Process | None = None
         self.lines: list[str] = []
         # The time.monotonic() each line came at
@@ -915,19 +927,34 @@ async def allow_stove_to_stay_on_during_alarm_is_a_warning_at_boot_and_nothing_i
 
 # RUNNER
 
+def lanes_of(test_counts: dict[str, int], lanes: int) -> dict[str, int]:
+    """How many of `lanes` each device file gets, from the number of tests it has: none without a test, else one,
+    then each lane that is left to the device file with the most tests for each lane it has."""
+    shares = {key: 1 for key, count in test_counts.items() if count > 0}
+    while shares and sum(shares.values()) < lanes:
+        key = max(shares, key=lambda key: test_counts[key] / shares[key])
+        if test_counts[key] <= shares[key]:
+            break
+        shares[key] += 1
+    return shares
+
+
 class Run:
-    def __init__(self, esphome: str, work: Path, esphome_data: Path, coverage: bool):
+    def __init__(self, esphome: str, work: Path, esphome_data: Path, coverage: bool, lanes: int):
         self.esphome = esphome
         self.work = work
         self.esphome_data = esphome_data
         self.coverage = coverage
-        self.profiles = work / "profiles" if coverage else None
+        self.lanes = lanes
         self.failures: list[str] = []
-        self.has_run_a_test = False
-        self.builds: dict[str, Build] = {}
+        # The builds of each device file, and the control build, that no test runs on
+        self.free: dict[str, list[Build]] = {}
+        # The name the logs of each device file's tests start with: that of its first build
+        self.log_names: dict[str, str] = {}
 
     def compile(self, device_file: Path, name: str, port: int, substitutions: dict[str, str]) -> Build:
         """Builds `device_file` for the host platform as `name`; its program."""
+        is_measured = self.coverage and "coverage" not in substitutions
         arguments = [self.esphome]
         for key, value in {"name": name, "api_port": str(port), "coverage": str(self.coverage).lower(),
                            **substitutions}.items():
@@ -944,18 +971,26 @@ class Run:
         program = self.esphome_data / "build" / name / ".pioenvs" / name / "program"
         if run.returncode != 0 or not program.is_file():
             raise CannotRun(f"{device_file.name} does not build as {name}: see {log}")
-        return Build(name, program, port)
+        profiles = self.work / "profiles" / name if is_measured else None
+        if profiles is not None:
+            profiles.mkdir(parents=True)
+        return Build(name, program, port, profiles)
 
-    def build_all(self) -> None:
+    def build_all(self, cases: list[TestCase], has_control: bool) -> None:
+        """Builds each device file of `cases` once for each lane it gets and, with `has_control`, the control build."""
         (self.work / "logs").mkdir(parents=True)
-        if self.profiles is not None:
-            self.profiles.mkdir()
-        for key, (device_file, name, port) in BUILDS.items():
-            self.builds[key] = self.compile(DEVICES / device_file, name, port, {})
-        name, port = CONTROL_BUILD
-        self.builds["control"] = self.compile(DEVICES / "full.yaml", name, port,
-                                              {"component_folder": str(self.unfixed_component()),
-                                               "coverage": "false"})
+        test_counts = {key: sum(1 for case in cases if case.build == key) for key in BUILDS}
+        for key, lanes in lanes_of(test_counts, self.lanes).items():
+            device_file, name, port = BUILDS[key]
+            self.log_names[key] = name
+            self.free[key] = [self.compile(DEVICES / device_file, name if lane == 0 else f"{name}-{lane + 1}",
+                                           port + lane * LANE_PORT_STEP, {}) for lane in range(lanes)]
+        if has_control:
+            name, port = CONTROL_BUILD
+            self.log_names[CONTROL] = name
+            self.free[CONTROL] = [self.compile(DEVICES / "full.yaml", name, port,
+                                               {"component_folder": str(self.unfixed_component()),
+                                                "coverage": "false"})]
 
     def unfixed_component(self) -> Path:
         """A copy of the component with the fix the control build takes out; its components folder."""
@@ -971,7 +1006,7 @@ class Run:
 
     async def run_case(self, case: TestCase, build: Build) -> list[str]:
         """The failures of one test on one build."""
-        program = Program(build, case.settings, case.is_software_restart, self.profiles)
+        program = Program(build, case.settings, case.is_software_restart)
         checks = Checks()
         try:
             await program.start()
@@ -982,31 +1017,43 @@ class Run:
             if program.process is not None:
                 code = await program.stop()
                 checks.check(EXIT_CHECK, code == 0, f"exit {code}")
-            (self.work / "logs" / f"{build.name}-{case.run.__name__}.log").write_text("\n".join(program.lines),
-                                                                                    encoding="utf-8")
+            log = self.work / "logs" / f"{self.log_names[case.build]}-{case.run.__name__}.log"
+            log.write_text("\n".join(program.lines), encoding="utf-8")
         return checks.failures
 
     def report(self, name: str, failures: list[str]) -> None:
         print(f"{'PASS' if not failures else 'FAIL'} {name}", flush=True)
         for failure in failures:
             print(f"     {failure}")
-        self.has_run_a_test = True
         if failures:
             self.failures.append(name)
 
-    async def run_all(self, only: str | None) -> None:
-        for case in TEST_CASES:
-            if only is None or only in case.name:
-                self.report(case.name, await self.run_case(case, self.builds[case.build]))
-        if only is None or "control" in only:
+    async def run_all(self, cases: list[TestCase], has_control: bool) -> None:
+        """Runs `cases`, `self.lanes` of them at once, each reported when it ends; then, with `has_control`, the
+        control test."""
+        waiting = list(cases)
+        running: dict[asyncio.Task, tuple[TestCase, Build]] = {}
+        while waiting or running:
+            # In the order of the file, each test that has a lane and a build of its device file to run on
+            for case in list(waiting):
+                if len(running) == self.lanes:
+                    break
+                if self.free[case.build]:
+                    waiting.remove(case)
+                    build = self.free[case.build].pop(0)
+                    running[asyncio.create_task(self.run_case(case, build))] = (case, build)
+            done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+            for task in sorted(done, key=lambda task: cases.index(running[task][0])):
+                case, build = running.pop(task)
+                self.free[case.build].append(build)
+                self.report(case.name, task.result())
+        if has_control:
             # The control: the bug test must fail on the component without the fix. A program that the nested
             # calls end also shows the bug, so its exit code does not count
-            control = TestCase("control", "control", the_bug_test_fails_on_nested_command_results)
-            failures = await self.run_case(control, self.builds["control"])
+            control = TestCase(CONTROL, CONTROL, the_bug_test_fails_on_nested_command_results)
+            failures = await self.run_case(control, self.free[CONTROL][0])
             self.report("control: the bug test fails on the component without the deferred publish",
                         [failure for failure in failures if not failure.startswith(EXIT_CHECK)])
-        if not self.has_run_a_test:
-            raise CannotRun(f"no test's name holds {only!r}")
 
 
 def main() -> int:
@@ -1016,7 +1063,15 @@ def main() -> int:
     parser.add_argument("--esphome-data", type=Path, default=DEFAULT_ESPHOME_DATA)
     parser.add_argument("--coverage", action="store_true")
     parser.add_argument("--only", help="run only the tests whose name holds this text")
+    parser.add_argument("--lanes", type=int, default=DEFAULT_LANES, help="how many tests run at once")
     arguments = parser.parse_args()
+    if arguments.lanes < 1:
+        parser.error("--lanes takes 1 or more")
+    cases = [case for case in TEST_CASES if arguments.only is None or arguments.only in case.name]
+    has_control = arguments.only is None or CONTROL in arguments.only
+    if not cases and not has_control:
+        print(f"no test's name holds {arguments.only!r}", file=sys.stderr)
+        return 2
     try:
         import aioesphomeapi  # noqa: F401  # the API client of the tests
     except ImportError:
@@ -1026,10 +1081,10 @@ def main() -> int:
     if work.exists():
         print(f"{work} exists: run `make integration-tests`, which removes it first", file=sys.stderr)
         return 2
-    run = Run(arguments.esphome, work, arguments.esphome_data.resolve(), arguments.coverage)
+    run = Run(arguments.esphome, work, arguments.esphome_data.resolve(), arguments.coverage, arguments.lanes)
     try:
-        run.build_all()
-        asyncio.run(run.run_all(arguments.only))
+        run.build_all(cases, has_control)
+        asyncio.run(run.run_all(cases, has_control))
     except CannotRun as error:
         print(error, file=sys.stderr)
         return 2

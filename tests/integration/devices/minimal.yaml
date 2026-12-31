@@ -2,7 +2,8 @@
 # no command result sensor and no entity with a range from the stove's limits, so nothing waits for them. Its select
 # platform lists no key.
 
-# The runner sets other values for coverage
+# The runner sets other values for each further build of this file, which takes a name and a port of its own, and
+# for coverage
 substitutions:
   name: ceza-minimal
   api_port: "16062"

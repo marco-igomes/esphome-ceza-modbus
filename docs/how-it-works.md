@@ -405,7 +405,8 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
 ## Tests
 
 ```text
-script/            the check-*.py scripts, coverage-report.py, example-source.py and release.py
+script/            the check-*.py scripts, coverage-report.py, example-source.py, release.py, and the two scripts
+                   of the CI workflow, what-changed.py and jobs-passed.py
 tests/
 ├── Makefile       every command below
 ├── fixtures/      the recorded rounds and limits, the stand-in stove, the made-up table
@@ -423,7 +424,8 @@ make -C tests
 ```
 
 It builds and runs every test program of `tests/unit/`. Then it runs every `check-*.py` script of `script/`, their
-tests (`tests/script/checks-tests.py`) and the tests of the release script (`tests/script/release-tests.py`). It
+tests (`tests/script/checks-tests.py`), the tests of the release script (`tests/script/release-tests.py`) and the
+tests of how the integration tests share their lanes (`tests/integration/runner-tests.py`). It
 sends nothing to a stove. The tests of the examples' safety check
 that need PyYAML run only in `make -C tests examples`: see
 [The examples' safety check](#the-examples-safety-check).
@@ -446,6 +448,11 @@ that need PyYAML run only in `make -C tests examples`: see
     them in each example.
   - A control test builds the component again with the deferred publish of the command result taken out: the
     test of the deferred publish must fail on it.
+  - `LANES=<count>` runs that many tests at once, 4 without it. A program's API port is set when it is built, so
+    each lane has a build of its own, with its own port: the lanes are shared out between the device files by how
+    many tests each has. Each test is reported under its name when it ends, and its log is in
+    `tests/build/integration/logs/`. `LANES=1` runs the tests one after another: use it when a test fails only
+    with others running.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
 - `make -C tests coverage`, its options and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).

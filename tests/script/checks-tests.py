@@ -1,5 +1,6 @@
 """Tests of the check-*.py scripts of script/: each finds every planted break once and passes the files near a rule.
-Also the two refusals of example-source.py.
+Also the two refusals of example-source.py, what what-changed.py counts as code, and each case jobs-passed.py lets
+the closing job of the workflow pass or fail.
 
 Run with `python3 checks-tests.py`; `make checks` runs it after the checks.
 """
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -54,6 +56,7 @@ WORKFLOWS = load_module("check-workflows")
 PRIVATE_DATA = load_module("check-private-data")
 HEADER_TABLES = load_module("check-header-tables")
 CHANGELOG_CHECK = load_module("check-changelog")
+JOBS_PASSED = load_module("jobs-passed")
 
 # Planted files of the private data check: each holds one private value,
 # or the count PLANTED_PRIVATE_VALUE_COUNTS gives
@@ -478,8 +481,19 @@ PLANTED_COMPONENT_PASSES = {
 }
 
 CHECKOUT_LINE = "      - uses: actions/checkout@0000000000000000000000000000000000000000  # v1\n"
-# Planted workflows of the workflow check: each holds one checkout that keeps the token
+# The start of a workflow with the jobs `a` and `b-2`, then its closing job up to its `needs:`
+CLOSED_JOBS = ("on: push\njobs:\n  a:\n    name: A\n    steps:\n      - run: make\n\n  # A comment\n  b-2:\n"
+               "    needs: a\n    steps:\n      - run: make\n\n  closing:\n    name: Everything passed\n")
+# Planted workflows of the workflow check: each holds one checkout that keeps the token, or one closing job that
+# leaves a job out
 PLANTED_WORKFLOW_BREAKS = {
+    "closing_job_needs_one_job_of_two": CLOSED_JOBS + "    needs: [a]\n    steps:\n      - run: make\n",
+    "closing_job_lists_one_job_of_two": CLOSED_JOBS + "    needs:\n      - b-2\n    steps:\n      - run: make\n",
+    "closing_job_with_no_needs": CLOSED_JOBS + "    steps:\n      - run: make\n",
+    "closing_job_with_a_needs_of_one_step": CLOSED_JOBS + "    steps:\n      - run: make\n        needs: [a, b-2]\n",
+    "closing_job_with_a_job_in_a_comment": CLOSED_JOBS + "    needs: [a]  # b-2\n",
+    "closing_job_first": "jobs:\n  closing:\n    name: \"Everything passed\"\n    needs: a\n  a:\n    name: A\n"
+                         "  b:\n    name: B\n",
     "no_with": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}      - run: make\n",
     "persist_credentials_true": f"jobs:\n  a:\n    steps:\n{CHECKOUT_LINE}        with:\n"
                                 "          persist-credentials: true\n",
@@ -493,6 +507,13 @@ PLANTED_WORKFLOW_PASSES = {
                       "          persist-credentials: false  # no token left behind\n",
     "named_step": "jobs:\n  a:\n    steps:\n      - name: Checkout\n        uses: actions/checkout@1\n        with:\n"
                   "          fetch-depth: 0\n          persist-credentials: false\n",
+    "closing_job_needs_each_job": CLOSED_JOBS + "    needs: [a, b-2]  # both\n    if: always()\n",
+    "closing_job_lists_each_job": CLOSED_JOBS + "    needs:\n      - a\n      - b-2  # the second\n    if: always()\n",
+    "closing_job_alone": "jobs:\n  closing:\n    name: Everything passed\n",
+    "no_closing_job": "jobs:\n  a:\n    name: A\n  b:\n    name: Not passed yet\n    needs: a\n",
+    "step_named_as_a_closing_job": "jobs:\n  a:\n    name: A\n  b:\n    name: B\n    steps:\n"
+                                   "      - name: Everything passed\n        run: make\n",
+    "key_after_the_jobs": CLOSED_JOBS + "    needs: [a, b-2]\n\nenv:\n  c:\n",
 }
 
 # Planted headers of the header table check: each holds one table, `TABLE`, that each source file gets a copy of
@@ -1504,6 +1525,236 @@ class ExampleSourceTest(CheckTest):
             self.assertEqual(example_source.main(), 2)
         self.assertIn("examples/secrets.yaml is missing", stderr.getvalue())
         self.assertFalse(out.exists())
+
+
+class WhatChangedTest(CheckTest):
+    SOURCE_LINE = "external_components:\n  - source: github://marco-igomes/esphome-ceza-modbus@{}\n"
+    GIT_SOURCE = "  - source:\n      type: git\n      url: https://github.com/{}\n      ref: {}\n"
+    FILES = {"README.md": "v1.0.0\n", "docs/setup.md": "v1.0.0\n", "LICENSE": "A license\n",
+             ".github/ISSUE_TEMPLATE/stove.yml": "name: My stove\n", "components/code.h": "// code\n",
+             "examples/device.yaml": SOURCE_LINE.format("v1.0.0") + "esphome:\n  name: stove\n",
+             "examples/git-source.yaml": GIT_SOURCE.format("marco-igomes/esphome-ceza-modbus", "v1.0.0")
+             + GIT_SOURCE.format("someone/other", "v1.0.0")}
+
+    def git_variables(self) -> dict[str, str]:
+        identity = {f"GIT_{who}_{what}": "planted" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+        return {**super().git_variables(), **identity}
+
+    def setUp(self):
+        super().setUp()
+        self.what_changed = load_module("what-changed")
+        self.clone = files_folder(new_git_repository(self.folder("clone")), self.FILES)
+        self.base = self.commit("First")
+
+    def commit(self, message: str) -> str:
+        """Commits every change of the clone. Returns the commit."""
+        git(self.clone, "add", "--all")
+        git(self.clone, "commit", "--quiet", "--message", message)
+        return subprocess.run(["git", "-C", str(self.clone), "rev-parse", "HEAD"], capture_output=True,
+                              text=True).stdout.strip()
+
+    def code_files(self, files: dict[str, str], removed: tuple[str, ...] = ()) -> list[str] | None:
+        """What the script counts as code after a commit that writes `files` and removes `removed`."""
+        files_folder(self.clone, files)
+        if removed:
+            git(self.clone, "rm", "--quiet", "--", *removed)
+        self.commit("Change")
+        return self.what_changed.code_files(self.base, folder=self.clone)
+
+    def test_counts_no_change_to_the_docs_as_code(self):
+        self.assertEqual(self.code_files({"README.md": "x\n", "docs/setup.md": "x\n", "docs/new/page.txt": "x\n",
+                                          "LICENSE": "x\n", ".github/ISSUE_TEMPLATE/stove.yml": "name: x\n",
+                                          "CHANGELOG.md": "x\n"}), [])
+
+    def test_counts_an_example_that_only_names_another_release_as_docs(self):
+        changed = {"examples/device.yaml": self.FILES["examples/device.yaml"].replace("v1.0.0", "v1.1.0"),
+                   "examples/git-source.yaml": self.GIT_SOURCE.format("marco-igomes/esphome-ceza-modbus", "v1.1.0")
+                   + self.GIT_SOURCE.format("someone/other", "v1.0.0"), "CHANGELOG.md": "## v1.1.0\n"}
+        self.assertEqual(self.code_files(changed), [])
+
+    def test_counts_every_other_change_as_code(self):
+        device = self.FILES["examples/device.yaml"]
+        plants = {
+            "code": ({"components/code.h": "// changed\n"}, (), ["components/code.h"]),
+            "new_file": ({"tests/new.py": "x\n", "README.md": "x\n"}, (), ["tests/new.py"]),
+            "workflow": ({".github/workflows/ci.yml": "name: x\n"}, (), [".github/workflows/ci.yml"]),
+            "example_with_another_line_changed": (
+                {"examples/device.yaml": device.replace("v1.0.0", "v1.1.0").replace("name: stove", "name: other")},
+                (), ["examples/device.yaml"]),
+            "example_with_a_line_added": ({"examples/device.yaml": device + "logger:\n"}, (),
+                                          ["examples/device.yaml"]),
+            "example_that_names_another_repository_at_another_ref": (
+                {"examples/git-source.yaml": self.FILES["examples/git-source.yaml"].replace(
+                    "someone/other\n      ref: v1.0.0", "someone/other\n      ref: v1.1.0")},
+                (), ["examples/git-source.yaml"]),
+            "example_added": ({"examples/new.yaml": device}, (), ["examples/new.yaml"]),
+            "example_removed": ({}, ("examples/device.yaml",), ["examples/device.yaml"]),
+            "file_in_a_folder_of_examples": ({"examples/parts/part.yaml": device}, (), ["examples/parts/part.yaml"]),
+            "file_moved_into_docs": ({"docs/code.h": "// code\n"}, ("components/code.h",), ["components/code.h"]),
+        }
+        for name, (files, removed, expected) in plants.items():
+            with self.subTest(name):
+                self.clone = files_folder(new_git_repository(self.folder(name)), self.FILES)
+                self.base = self.commit("First")
+                self.assertEqual(self.code_files(files, removed), expected)
+
+    def test_compares_with_the_commit_the_branch_left_the_other_at(self):
+        git(self.clone, "switch", "--quiet", "--create", "docs")
+        files_folder(self.clone, {"README.md": "x\n"})
+        self.commit("Docs")
+        git(self.clone, "switch", "--quiet", "-")
+        files_folder(self.clone, {"components/code.h": "// changed on the other branch\n"})
+        other = self.commit("Code")
+        self.assertEqual(self.what_changed.code_files(other, "docs", self.clone), [])
+
+    def test_counts_everything_as_code_without_a_commit_to_compare_with(self):
+        for name, base in {"empty": "", "zeros": "0" * 40, "not_in_the_clone": "1" * 40, "an_option": "--all"}.items():
+            with self.subTest(name):
+                self.assertIsNone(self.what_changed.code_files(base, folder=self.clone))
+
+    def test_counts_everything_as_code_between_two_histories(self):
+        git(self.clone, "switch", "--quiet", "--orphan", "other")
+        files_folder(self.clone, {"README.md": "x\n"})
+        self.commit("Another first")
+        self.assertIsNone(self.what_changed.code_files(self.base, folder=self.clone))
+
+    def said(self, *arguments: str) -> tuple[int, str, str]:
+        """The exit code of the script in the clone, and what it prints on stdout and on stderr."""
+        with mock.patch.object(sys, "stdout", new_callable=io.StringIO) as stdout, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            code = self.what_changed.main(list(arguments), self.clone)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_prints_whether_code_changed(self):
+        files_folder(self.clone, {"README.md": "x\n"})
+        self.commit("Docs")
+        self.assertEqual(self.said(self.base), (0, "code=false\n", "the docs alone changed\n"))
+        files_folder(self.clone, {"components/code.h": "// changed\n"})
+        self.commit("Code")
+        self.assertEqual(self.said(self.base), (0, "code=true\n", "changed, and not docs:\n  components/code.h\n"))
+        self.assertEqual(self.said(""), (0, "code=true\n", "no commit to compare with: everything counts as code\n"))
+
+    def test_stops_without_one_commit_named(self):
+        self.assertEqual(self.said(), (2, "", "usage: what-changed.py <commit>\n"))
+
+
+class JobsPassedTest(unittest.TestCase):
+    FILE_CHECKS = ("changes", "private-data", "secrets", "lint", "links", "release")
+    WORKFLOW = REPOSITORY / ".github" / "workflows" / "ci.yml"
+
+    def needs(self, tests: str = "success", **results: str) -> dict[str, dict]:
+        """The `needs` of the closing job: every test job with the result `tests`, every file check passed, and
+        the jobs of `results`, named with `_` for `-`, with theirs."""
+        needs = {job: "success" for job in self.FILE_CHECKS} | {job: tests for job in JOBS_PASSED.TEST_JOBS}
+        needs |= {job.replace("_", "-"): result for job, result in results.items()}
+        return {job: {"result": result, "outputs": {}} for job, result in needs.items()}
+
+    def test_passes_when_every_job_passed_whatever_the_event(self):
+        for event in ("pull_request", "push", "workflow_dispatch", "schedule"):
+            for code in ("true", "false"):
+                with self.subTest(event=event, code=code):
+                    self.assertEqual(JOBS_PASSED.failures(self.needs(), event, code), [])
+
+    def test_lets_the_tests_be_skipped_only_on_the_weekly_run_or_for_docs_alone(self):
+        skipped = self.needs("skipped")
+        passes = [("schedule", "true"), ("schedule", "false"), ("schedule", ""), ("pull_request", "false"),
+                  ("push", "false")]
+        fails = [("pull_request", "true"), ("push", "true"), ("workflow_dispatch", "true"), ("pull_request", ""),
+                 ("push", "False"), ("pull_request", "code=false")]
+        for event, code in passes:
+            with self.subTest(event=event, code=code):
+                self.assertEqual(JOBS_PASSED.failures(skipped, event, code), [])
+        for event, code in fails:
+            with self.subTest(event=event, code=code):
+                found = JOBS_PASSED.failures(skipped, event, code)
+                self.assertEqual(len(found), len(JOBS_PASSED.TEST_JOBS))
+                self.assertTrue(all("the change is not docs alone" in reason for reason in found), found)
+
+    def test_fails_on_any_job_that_failed_or_was_cancelled(self):
+        for job in (*self.FILE_CHECKS, *JOBS_PASSED.TEST_JOBS):
+            for result in ("failure", "cancelled"):
+                for event, code in (("pull_request", "true"), ("pull_request", "false"), ("schedule", "true")):
+                    with self.subTest(job=job, result=result, event=event, code=code):
+                        # The tests are skipped where they may be, so the one reason is the job's own
+                        are_tests_skipped = job in self.FILE_CHECKS and (event, code) != ("pull_request", "true")
+                        needs = self.needs("skipped" if are_tests_skipped else "success", **{job: result})
+                        self.assertEqual(JOBS_PASSED.failures(needs, event, code), [f"{job}: {result}"])
+
+    def test_fails_on_a_file_check_that_was_skipped_whatever_the_event(self):
+        for job in self.FILE_CHECKS:
+            for event, code in (("pull_request", "true"), ("pull_request", "false"), ("schedule", "true"),
+                                ("workflow_dispatch", "true")):
+                with self.subTest(job=job, event=event, code=code):
+                    found = JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code)
+                    self.assertEqual(found, [f"{job}: skipped, and a file check runs for every change"])
+
+    def test_fails_when_one_test_job_was_skipped_and_the_others_ran(self):
+        for job in JOBS_PASSED.TEST_JOBS:
+            for event, code in (("pull_request", "false"), ("schedule", "true")):
+                with self.subTest(job=job, event=event):
+                    self.assertEqual(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), event, code),
+                                     ["some test jobs were skipped and others ran"])
+            with self.subTest(job=job, event="pull_request", code="true"):
+                self.assertEqual(len(JOBS_PASSED.failures(self.needs(**{job: "skipped"}), "pull_request", "true")), 2)
+
+    def test_fails_on_a_result_it_does_not_know_and_on_a_job_with_none(self):
+        self.assertEqual(JOBS_PASSED.failures(self.needs(lint="neutral"), "push", "true"), ["lint: neutral"])
+        needs = self.needs()
+        needs["lint"] = {}
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
+        needs["lint"] = None
+        self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"), ["lint: None"])
+
+    def test_fails_when_the_closing_job_does_not_need_a_test_job(self):
+        for job in JOBS_PASSED.TEST_JOBS:
+            with self.subTest(job):
+                needs = self.needs()
+                del needs[job]
+                self.assertEqual(JOBS_PASSED.failures(needs, "push", "true"),
+                                 [f"{job}: not among the jobs the closing job needs"])
+        self.assertEqual(len(JOBS_PASSED.failures({}, "schedule", "false")), len(JOBS_PASSED.TEST_JOBS))
+
+    def said(self, **environment: str) -> tuple[int, str, str]:
+        """The exit code of the script with `environment`, and what it prints on stdout and on stderr."""
+        with mock.patch.object(sys, "stdout", new_callable=io.StringIO) as stdout, \
+                mock.patch.object(sys, "stderr", new_callable=io.StringIO) as stderr:
+            code = JOBS_PASSED.main(environment)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_reads_the_values_of_the_job_and_says_each_reason(self):
+        code, printed, errors = self.said(NEEDS=json.dumps(self.needs("skipped")), EVENT="pull_request", CODE="false")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertIn("coverage: skipped\n", printed)
+        self.assertTrue(printed.endswith("event pull_request, code=false: passes\n"), printed)
+        code, printed, errors = self.said(NEEDS=json.dumps(self.needs(lint="failure")), EVENT="push", CODE="true")
+        self.assertEqual((code, errors), (1, "fails: lint: failure\n"))
+        self.assertTrue(printed.endswith("event push, code=true: 1 to fix\n"), printed)
+
+    def test_stops_on_values_it_cannot_read(self):
+        needs = '{"lint": {"result": "success"}}'
+        cases = {"no_needs": {"EVENT": "push", "CODE": "true"}, "no_event": {"NEEDS": needs, "CODE": "true"},
+                 "no_code": {"NEEDS": needs, "EVENT": "push"},
+                 "needs_not_json": {"NEEDS": "success success", "EVENT": "push", "CODE": "true"},
+                 "needs_a_list": {"NEEDS": '["success"]', "EVENT": "push", "CODE": "true"},
+                 "a_job_that_is_a_text": {"NEEDS": '{"lint": "success"}', "EVENT": "push", "CODE": "true"}}
+        for name, environment in cases.items():
+            with self.subTest(name):
+                code, printed, errors = self.said(**environment)
+                self.assertEqual((code, printed), (2, ""))
+                self.assertNotEqual(errors, "")
+
+    def test_names_as_test_jobs_the_jobs_of_the_workflow_with_the_one_condition(self):
+        jobs = WORKFLOWS.jobs_of(self.WORKFLOW.read_text(encoding="utf-8").splitlines())
+        conditions = {job: [line.strip() for line in lines if line.startswith("    if: ")]
+                      for job, lines in jobs.items()}
+        closing = [job for job, lines in jobs.items() if any(line.endswith(" passed") for line in lines)]
+        self.assertEqual(len(closing), 1)
+        self.assertEqual(conditions[closing[0]], ["if: always()"])
+        with_a_condition = {job for job, found in conditions.items() if found} - set(closing)
+        self.assertEqual(with_a_condition, set(JOBS_PASSED.TEST_JOBS))
+        self.assertEqual({tuple(conditions[job]) for job in JOBS_PASSED.TEST_JOBS},
+                         {("if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'",)})
+        self.assertEqual(set(jobs) - set(closing) - with_a_condition, set(self.FILE_CHECKS))
 
 
 if __name__ == "__main__":
