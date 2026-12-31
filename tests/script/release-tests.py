@@ -1,5 +1,5 @@
 """Tests of script/release.py: the version it picks, what it writes, and each step of a release in a planted clone
-with its own origin. Git runs for real; `make` and `gh` are stood in for.
+with its own origin. Git runs for real; `gh` is stood in for.
 
 Run with `python3 release-tests.py`; `make checks` runs it after the checks' tests.
 """
@@ -43,8 +43,24 @@ RELEASED = ("# Changelog\n\n## Unreleased\n\n## v0.3.2 (2026-02-03)\n\n### New\n
 NOTES = "### New\n\n- A new entity.\n\n### Fixed\n\n- A fault. Its second line.\n"
 FILES = "https://github.com/marco-igomes/esphome-ceza-modbus/blob/v0.3.2/"
 TODAY = "2026-02-03"
-PASSED = [{"name": name, "bucket": "pass"} for name in RELEASE.CLOSING_CHECKS]
-PENDING = [{"name": RELEASE.CLOSING_CHECKS[0], "bucket": "pending"}, {"name": "Lint", "bucket": "pass"}]
+PASSED = [{"name": RELEASE.CLOSING_CHECK, "bucket": "pass"}]
+PENDING = [{"name": RELEASE.CLOSING_CHECK, "bucket": "pending"}, {"name": "Lint", "bucket": "pass"}]
+PULL_REQUEST_URL = "https://github.com/marco-igomes/esphome-ceza-modbus/pull/1"
+BODY = ("Release v0.3.2\n\n- [ ] Live tests run on the stove, on this commit\n"
+        "- [ ] Their rows are in docs/tested.md\n")
+RUN_URL = "https://github.com/marco-igomes/esphome-ceza-modbus/actions/runs/"
+SKIPPED = "skipped"
+
+
+def workflow_run(tests: str = "success", closing: str | None = "success", started_at: str = "2026-02-03T10:00:00Z",
+                 path: str = RELEASE.WORKFLOW) -> dict:
+    """A run of the workflow as the stand-in keeps it: the result of its test jobs and of its closing job. With
+    no closing result, one that still runs. Its jobs have the names GitHub lists: a job of a called workflow file
+    after the name of the job that calls the file, and only that calling job when the tests were skipped."""
+    test_jobs = ({"Tests": SKIPPED, "Builds": SKIPPED} if tests == SKIPPED
+                 else {f"Tests / {RELEASE.TEST_JOB}": tests})
+    return {"path": path, "status": "completed" if closing else "in_progress", "run_started_at": started_at,
+            "jobs": {"Security / Private data": "success", **test_jobs, RELEASE.CLOSING_CHECK: closing}}
 
 
 def planted_files(changelog: str = CHANGELOG, release: str = "v0.3.1") -> dict[str, str]:
@@ -60,45 +76,83 @@ def git_text(folder: Path, *command: str) -> str:
 
 
 class StandInTools(RELEASE.Tools):
-    """Runs git for real, and stands in for `make` and `gh`: it keeps the pull request, its checks and the release."""
+    """Runs git for real, and stands in for `gh`: it keeps the pull request, its text and checks, the runs of the
+    workflow on each commit, and the release."""
 
     def __init__(self, folder: Path, is_dry_run: bool = False):
         super().__init__(folder, is_dry_run, stream=subprocess.DEVNULL)
         self.changes: list[str] = []
         self.pull_request_state: str | None = None
+        # The text the pull request was opened with, and whether its boxes still show open
+        self.body: str | None = None
+        self.is_checklist_open = False
         # How many times `gh pr view` still shows the commit before the push
         self.views_of_the_commit_before = 0
         # What `gh pr checks` lists at each call; the last one stays
         self.check_listings: list[list[dict]] = [PASSED]
-        self.is_tests_failing = False
+        # The runs of the workflow on a commit. A commit that is not listed has the one run CI gives it: with the
+        # tests skipped when it changes docs alone, else with every job passed
+        self.runs: dict[str, list[dict]] = {}
+        # Whether `gh api` fails; the commits whose runs it was asked for; the jobs of each run it listed, by id
+        self.is_api_failing = False
+        self.commits_read: list[str] = []
+        self.jobs: dict[int, dict] = {}
         self.notes: str | None = None
+
+    def listed(self, endpoint: str) -> str:
+        """What `gh api` lists at `endpoint`: the runs on a commit, or the jobs of a run."""
+        of_commit = re.search(r"\?head_sha=(\w+)", endpoint)
+        if of_commit is None:
+            jobs = self.jobs[int(re.search(r"/runs/(\d+)/jobs", endpoint)[1])]
+            return "".join(json.dumps({"name": name, "conclusion": conclusion}) + "\n"
+                           for name, conclusion in jobs.items())
+        commit = of_commit[1]
+        self.commits_read.append(commit)
+        runs = self.runs.get(commit)
+        if runs is None:
+            is_docs_alone = RELEASE.WHAT_CHANGED.code_files(f"{commit}^", commit, self.folder) == []
+            runs = [workflow_run(tests=SKIPPED if is_docs_alone else "success")]
+        lines = []
+        for run in runs:
+            number = len(self.jobs) + 1
+            self.jobs[number] = run["jobs"]
+            lines.append({"id": number, "html_url": f"{RUN_URL}{number}", "path": run["path"],
+                          "status": run["status"], "run_started_at": run["run_started_at"]})
+        return "".join(json.dumps(line) + "\n" for line in lines)
 
     def run(self, *command: str, text: str | None = None) -> subprocess.CompletedProcess:
         if command[0] != "gh":
             return super().run(*command, text=text)
         answer = None
         if command[1:3] == ("pr", "view") and self.pull_request_state is not None:
+            fields = command[command.index("--json") + 1].split(",")
             head = git_text(self.folder, "rev-parse", f"refs/remotes/origin/{command[3]}")
-            if "headRefOid" in command and self.views_of_the_commit_before > 0:
+            if "headRefOid" in fields and self.views_of_the_commit_before > 0:
                 self.views_of_the_commit_before -= 1
                 head = "0" * 40
-            answer = json.dumps({"state": self.pull_request_state, "headRefOid": head})
+            body = self.body or ""
+            if not self.is_checklist_open:
+                body = body.replace("- [ ]", "- [x]")
+            answer = json.dumps({"state": self.pull_request_state, "headRefOid": head, "body": body,
+                                 "url": PULL_REQUEST_URL})
         elif command[1:3] == ("pr", "checks"):
             listing = self.check_listings.pop(0) if len(self.check_listings) > 1 else self.check_listings[0]
             answer = json.dumps(listing) if listing else ""
+        elif command[1] == "api" and not self.is_api_failing:
+            answer = self.listed(command[command.index("--paginate") + 1])
         elif command[1:3] == ("release", "view") and self.notes is not None:
             answer = "{}"
-        return subprocess.CompletedProcess(command, 0 if answer is not None else 1, answer or "", "")
+        return subprocess.CompletedProcess(command, 0 if answer is not None else 1, answer or "",
+                                           "" if answer is not None else "gh: not found")
 
     def change(self, *command: str, text: str | None = None) -> None:
-        if command[0] not in ("gh", "make") or self.is_dry_run:
+        if command[0] != "gh" or self.is_dry_run:
             super().change(*command, text=text)
             return
         self.changes.append(" ".join(command[:3]))
-        if command[0] == "make" and self.is_tests_failing:
-            raise RELEASE.Stop("the tests failed")
         if command[1:3] == ("pr", "create"):
             self.pull_request_state = "OPEN"
+            self.body = command[command.index("--body") + 1]
         elif command[1:3] == ("pr", "merge"):
             head = command[command.index("--match-head-commit") + 1]
             git(self.folder, "push", "origin", f"{head}:refs/heads/{RELEASE.MAIN}")
@@ -315,16 +369,19 @@ class PublishTest(ReleaseTest):
         return self.text("ls-remote", "origin", ref).split("\t")[0]
 
     def test_releases_from_main_after_one_yes(self):
+        main_commit = self.text("rev-parse", "HEAD")
         self.tools.check_listings = [[], PENDING, PASSED]
         code, printed = self.release()
         self.assertEqual(code, 0, printed)
-        self.assertEqual(self.tools.changes, ["make -C tests", "gh pr create", "gh pr merge", "gh release create"])
+        self.assertEqual(self.tools.changes, ["gh pr create", "gh pr merge", "gh release create"])
+        self.assertEqual(self.tools.body, BODY)
         self.assertEqual(self.questions, ["Tag v0.3.2, merge and publish the release? [y/N] "])
         self.assertEqual(self.sleeps, [RELEASE.CHECK_POLL_SECONDS] * 2)
         self.assertIn("waiting for the checks: 1 of 2 passed", printed)
         self.assertEqual(self.tools.notes, NOTES)
         self.assertIn("released v0.3.2", printed)
         released = self.text("rev-parse", "v0.3.2")
+        self.assertEqual(self.tools.commits_read, [released, main_commit])
         self.assertEqual(self.text("log", "-1", "--format=%s", released), "Release v0.3.2")
         self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), released)
         self.assertEqual(self.origin_commit(f"refs/heads/{RELEASE.MAIN}"), released)
@@ -343,7 +400,8 @@ class PublishTest(ReleaseTest):
         self.assertEqual(self.origin_commit("refs/heads/release-v0.3.2"), head)
         code, _ = self.release()
         self.assertEqual(code, 0)
-        self.assertEqual(self.tools.changes.count("gh pr create"), 1)
+        # The pull request that is open keeps its text: nothing opens or edits one
+        self.assertEqual(self.tools.changes, ["gh pr create", "gh pr merge", "gh release create"])
         self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), head)
 
     def test_stops_before_the_question_when_a_check_failed(self):
@@ -361,9 +419,9 @@ class PublishTest(ReleaseTest):
         code, printed = self.release()
         self.assertEqual(code, 0, printed)
         self.assertEqual(self.sleeps, [RELEASE.CHECK_POLL_SECONDS])
-        self.assertIn("waiting for the checks: 2 of 3 passed", printed)
+        self.assertIn("waiting for the checks: 1 of 2 passed", printed)
 
-    def test_waits_while_a_check_outside_the_two_workflows_runs(self):
+    def test_waits_while_a_check_outside_the_workflow_runs(self):
         self.prepared()
         other = {"name": "CodeQL", "bucket": "pending"}
         self.tools.check_listings = [[*PASSED, other], [*PASSED, {**other, "bucket": "pass"}]]
@@ -379,14 +437,195 @@ class PublishTest(ReleaseTest):
         self.assertEqual(self.sleeps, [RELEASE.CHECK_POLL_SECONDS] * 2)
         self.assertIn("waiting for the checks: 0 of 0 passed", printed)
 
+    def test_stops_while_the_checklist_has_an_open_box_and_goes_on_once_each_is_ticked(self):
+        head = self.prepared()
+        self.tools.is_checklist_open = True
+        code, printed = self.release()
+        self.assertEqual(code, 1)
+        self.assertIn(f"stopped: the checklist of the pull request is not done, {PULL_REQUEST_URL}: tick each box, "
+                      "then run this again", printed)
+        for item in RELEASE.CHECKLIST:
+            self.assertIn(f"\n  - [ ] {item}", printed)
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), "")
+        self.assertEqual(self.tools.pull_request_state, "OPEN")
+        self.tools.is_checklist_open = False
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+        # The pull request that is open keeps its text: nothing opens or edits one
+        self.assertEqual(self.tools.changes, ["gh pr create", "gh pr merge", "gh release create"])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), head)
+
+    def test_reads_the_checklist_in_the_text_of_a_pull_request_it_did_not_open(self):
+        first, second = RELEASE.CHECKLIST
+        # For each text: the lines of the checklist it lacks as ticked, or None when the release goes on
+        cases = {"one_open": (f"- [x] {first}\n- [ ] {second}\n", [second]),
+                 "no_checklist": ("Release v0.3.2\n", [first, second]),
+                 "empty": ("", [first, second]),
+                 "one_line_missing": (f"* [X] {first}\n", [second]),
+                 "another_open_box": (f"- [x] {first}\n- [x] {second}\n- [ ] One more\n", []),
+                 "ticked_with_more_words": (f"Release\n\n- [x] {first}: tests 1 to 8\n  - [X] {second}\n", None)}
+        for name, (body, not_ticked) in cases.items():
+            with self.subTest(name):
+                clone = self.planted_clone(name)
+                self.tools = StandInTools(clone)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    RELEASE.prepare(self.tools, False, input, TODAY)
+                self.tools.pull_request_state, self.tools.body, self.tools.is_checklist_open = "OPEN", body, True
+                self.questions = []
+                code, printed = self.release()
+                self.assertEqual(self.tools.changes, [] if not_ticked is not None else ["gh pr merge",
+                                                                                         "gh release create"])
+                if not_ticked is None:
+                    self.assertEqual(code, 0, printed)
+                    continue
+                self.assertEqual(code, 1)
+                self.assertIn("tick each box, then run this again", printed)
+                self.assertEqual(re.findall(r"^  - \[ \] (.*)$", printed, re.MULTILINE), not_ticked)
+                self.assertEqual(self.questions, [])
+                self.assertEqual(self.text("ls-remote", "--tags", "origin", "v0.3.2", folder=clone), "")
+
+    def test_stops_when_the_tests_of_a_release_of_docs_alone_did_not_pass_on_main(self):
+        later = "2026-02-03T11:00:00Z"
+        # The stand-in numbers the runs as it lists them: the first is the one of the release commit
+        see_run = "they did not pass on main's commit \\w+, see " + re.escape(RUN_URL) + "{}\\. .*by hand"
+        cases = {
+            "failed": ([workflow_run("failure", "failure")], see_run.format(2)),
+            "cancelled": ([workflow_run("cancelled", "failure")], see_run.format(2)),
+            "a_file_check_failed": ([workflow_run("success", "failure")], see_run.format(2)),
+            "newest_run_of_the_tests_failed": ([workflow_run(), workflow_run("failure", "failure", later),
+                                                workflow_run(SKIPPED, started_at="2026-02-03T12:00:00Z")],
+                                               see_run.format(3)),
+            "still_running": ([workflow_run(closing=None)], "has not ended on main's commit"),
+            "no_run": ([], "none ran on main's commit"),
+            "only_a_run_without_the_tests": ([workflow_run(SKIPPED)], "none ran on main's commit"),
+            "only_a_run_of_another_workflow": ([workflow_run(path="dynamic/github-code-scanning/codeql")],
+                                               "none ran on main's commit"),
+        }
+        for name, (runs, reason) in cases.items():
+            with self.subTest(name):
+                clone = self.planted_clone(name)
+                self.tools = StandInTools(clone)
+                main_commit = self.text("rev-parse", "HEAD", folder=clone)
+                self.tools.runs[main_commit] = runs
+                self.questions = []
+                code, printed = self.release()
+                self.assertEqual(code, 1)
+                self.assertRegex(printed, f"stopped: the release commit changes docs alone, .*{reason}")
+                self.assertIn(f"main's commit {main_commit[:7]}", printed)
+                self.assertEqual(self.tools.commits_read[-1], main_commit)
+                self.assertEqual(self.tools.changes, ["gh pr create"])
+                self.assertEqual(self.questions, [])
+                self.assertEqual(self.text("ls-remote", "--tags", "origin", "v0.3.2", folder=clone), "")
+
+    def test_stops_when_it_cannot_read_the_runs(self):
+        self.tools.is_api_failing = True
+        code, printed = self.release()
+        self.assertEqual(code, 1)
+        self.assertIn("stopped: cannot read the runs of the release commit", printed)
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), "")
+
+    def test_takes_the_newest_run_that_ran_the_tests(self):
+        main_commit = self.text("rev-parse", "HEAD")
+        # Newer than the run that passed: the weekly run, with no test, and one that has not ended
+        self.tools.runs[main_commit] = [workflow_run("failure", "failure", "2026-02-03T08:00:00Z"), workflow_run(),
+                                        workflow_run(SKIPPED, started_at="2026-02-03T12:00:00Z"),
+                                        workflow_run(closing=None, started_at="2026-02-03T13:00:00Z")]
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+
+    def main_commit(self, files: dict[str, str]) -> str:
+        """Adds a commit with `files` to `main` and to its origin. Returns the commit."""
+        files_folder(self.clone, files)
+        self.commit(self.clone, "On main")
+        git(self.clone, "push", "--quiet", "origin", RELEASE.MAIN)
+        return self.text("rev-parse", "HEAD")
+
+    def test_goes_back_past_the_commits_of_main_that_change_docs_alone(self):
+        code_commit = self.main_commit({"components/code.h": "// changed\n"})
+        docs_commits = [self.main_commit({"docs/page.md": f"{text}\n"}) for text in ("one", "two")]
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+        released = self.text("rev-parse", "v0.3.2")
+        self.assertEqual(self.tools.commits_read, [released, *reversed(docs_commits), code_commit])
+
+    def test_stops_at_a_commit_of_main_that_changes_code_and_has_no_run_of_the_tests(self):
+        code_commit = self.main_commit({"components/code.h": "// changed\n"})
+        docs_commit = self.main_commit({"docs/page.md": "one\n"})
+        cases = {"no_run": ([], "none ran on"), "the_weekly_run": ([workflow_run(SKIPPED)], "none ran on"),
+                 "failed": ([workflow_run("failure", "failure")], "they did not pass on")}
+        for name, (runs, reason) in cases.items():
+            with self.subTest(name):
+                self.tools.runs[code_commit] = runs
+                self.tools.commits_read = []
+                code, printed = self.release()
+                self.assertEqual(code, 1)
+                self.assertIn(f"{reason} main's commit {code_commit[:7]}", printed)
+                # It never reaches the commit under it, whose run passed
+                self.assertEqual(self.tools.commits_read[1:], [docs_commit, code_commit])
+                self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), "")
+
+    def test_takes_a_run_started_by_hand_on_the_release_commit(self):
+        main_commit = self.text("rev-parse", "HEAD")
+        head = self.prepared()
+        self.tools.runs = {main_commit: [workflow_run("failure", "failure")],
+                           head: [workflow_run(SKIPPED), workflow_run(started_at="2026-02-03T11:00:00Z")]}
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+        self.assertEqual(self.tools.commits_read, [head])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), head)
+
+    def test_waits_for_a_run_on_the_release_commit_that_has_not_ended(self):
+        head = self.prepared()
+        self.tools.runs[head] = [workflow_run(SKIPPED), workflow_run(closing=None, started_at="2026-02-03T11:00:00Z")]
+        code, printed = self.release()
+        self.assertEqual(code, 1)
+        self.assertIn(f"has not ended on the release commit {head[:7]}. Run this again when it has", printed)
+        self.assertEqual(self.tools.commits_read, [head])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), "")
+
+    def test_leaves_the_tests_of_a_release_branch_that_changes_code_to_its_pull_request(self):
+        self.prepared()
+        files_folder(self.clone, {"components/code.h": "// changed\n"})
+        self.commit(self.clone, "Code")
+        self.tools.is_api_failing = True
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+        self.assertEqual(self.tools.commits_read, [])
+        self.assertEqual(self.origin_commit("refs/tags/v0.3.2"), self.text("rev-parse", "HEAD"))
+
+    def test_reads_the_runs_of_the_commit_a_release_branch_that_merged_main_in_left_main_at(self):
+        self.prepared()
+        other = self.folder("other")
+        git(other, "clone", "--quiet", self.text("remote", "get-url", "origin"), ".")
+        files_folder(other, {"components/code.h": "// merged meanwhile\n"})
+        self.commit(other, "Merged meanwhile")
+        git(other, "push", "--quiet", "origin", RELEASE.MAIN)
+        git(self.clone, "fetch", "--quiet", "origin")
+        git(self.clone, "merge", "--quiet", "--no-edit", f"origin/{RELEASE.MAIN}")
+        head = self.text("rev-parse", "HEAD")
+        # The run of its pull request, whose change is docs alone
+        self.tools.runs[head] = [workflow_run(SKIPPED)]
+        code, printed = self.release()
+        self.assertEqual(code, 0, printed)
+        self.assertEqual(self.tools.commits_read, [head, self.text("rev-parse", "HEAD", folder=other)])
+
     def test_tags_after_a_merge_made_on_github_and_one_yes(self):
+        main_commit = self.text("rev-parse", "HEAD")
         head = self.prepared()
         git(self.clone, "push", "--quiet", "origin", "release-v0.3.2")
         other = self.folder("other")
         git(other, "clone", "--quiet", self.text("remote", "get-url", "origin"), ".")
         git(other, "merge", "--quiet", "--no-ff", "--message", "Merge", "origin/release-v0.3.2")
         git(other, "push", "--quiet", "origin", RELEASE.MAIN)
-        self.tools.pull_request_state = "MERGED"
+        self.tools.pull_request_state, self.tools.body, self.tools.is_checklist_open = "MERGED", BODY, True
+        code, printed = self.release()
+        self.assertEqual(code, 1)
+        self.assertIn("tick each box, then run this again", printed)
+        self.assertEqual(self.questions, [])
+        self.assertEqual(self.tools.commits_read, [head, main_commit])
+        self.tools.is_checklist_open = False
         code, printed = self.release(answer="n")
         self.assertEqual(code, 0)
         self.assertEqual(self.questions, ["The pull request is merged. Tag v0.3.2 and publish the release? [y/N] "])
@@ -430,15 +669,6 @@ class PublishTest(ReleaseTest):
         self.assertIn("the checks did not end in time", printed)
         self.assertEqual(len(self.sleeps), RELEASE.CHECK_POLLS)
         self.assertEqual(self.questions, [])
-
-    def test_pushes_nothing_when_the_tests_fail(self):
-        self.prepared()
-        self.tools.is_tests_failing = True
-        code, printed = self.release()
-        self.assertEqual(code, 1)
-        self.assertIn("stopped: the tests failed", printed)
-        self.assertEqual(self.origin_commit("refs/heads/release-v0.3.2"), "")
-        self.assertIsNone(self.tools.pull_request_state)
 
     def test_does_not_tag_when_main_moved_while_it_waited(self):
         self.prepared()
@@ -526,7 +756,7 @@ class PublishTest(ReleaseTest):
         self.tools = StandInTools(self.clone, is_dry_run=True)
         code, printed = self.release()
         self.assertEqual(code, 0)
-        for command in ("make -C tests", "git push --set-upstream origin release-v0.3.2", "gh pr create",
+        for command in ("git push --set-upstream origin release-v0.3.2", "gh pr create",
                         f"git tag v0.3.2 {head}", "gh pr merge", "gh release create", "git branch --delete"):
             self.assertIn(f"would run: {command}", printed)
         self.assertNotIn("released", printed)
@@ -534,6 +764,30 @@ class PublishTest(ReleaseTest):
         self.assertEqual(self.text("branch", "--show-current"), "release-v0.3.2")
         self.assertEqual(self.text("tag", "--list", "v0.3.2"), "")
         self.assertEqual(self.origin_commit("refs/heads/release-v0.3.2"), "")
+
+
+class WorkflowNamesTest(unittest.TestCase):
+    def test_names_the_workflow_and_its_jobs_as_the_workflow_file_does(self):
+        lines = (REPOSITORY / RELEASE.WORKFLOW).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], f"name: {RELEASE.WORKFLOW_NAME}")
+        jobs = CHECKS_TESTS.WORKFLOWS.jobs_of(lines)
+        self.assertEqual(len([job for job, job_lines in jobs.items()
+                              if f"    name: {RELEASE.CLOSING_CHECK}" in job_lines]), 1)
+        # The test job is a job of a file that a test job of the closing job's rule calls
+        called_names = []
+        for job in CHECKS_TESTS.JOBS_PASSED.TEST_JOBS:
+            called = [line.split("uses: ./", 1)[1] for line in jobs[job] if line.startswith("    uses: ./")]
+            self.assertEqual(len(called), 1, job)
+            called_lines = (REPOSITORY / called[0]).read_text(encoding="utf-8").splitlines()
+            called_names += [line for job_lines in CHECKS_TESTS.WORKFLOWS.jobs_of(called_lines).values()
+                             for line in job_lines if line.startswith("    name: ")]
+        self.assertEqual(called_names.count(f"    name: {RELEASE.TEST_JOB}"), 1)
+
+    def test_no_job_name_holds_the_mark_between_a_calling_job_and_a_called_one(self):
+        for path in sorted((REPOSITORY / RELEASE.WORKFLOW).parent.glob("*.yml")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.startswith("    name: "):
+                    self.assertNotIn(RELEASE.CALLED_JOB_MARK, line, path.name)
 
 
 if __name__ == "__main__":

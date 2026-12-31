@@ -101,12 +101,34 @@ ESPHome, runs the config tests and the integration tests, lints the YAML, checks
 changelog and the lines that name a release, and scans every commit for secrets.
 
 It builds with two ESPHome versions: the oldest the component allows (`ESPHOME_OLDEST` in
-`.github/workflows/ci.yml`) and the current release, which `tests/requirements.txt` names. Dependabot opens a pull
-request for each new release.
+`.github/actions/install-esphome/action.yml`) and the current release, which `tests/requirements.txt` names.
+Dependabot opens a pull request for each new release.
 
-Each of its two workflows ends with one job that passes only when the others did: `CI passed` and `Checks passed`.
-Merge a pull request when both are green. A change to the docs alone skips the tests and the builds, and
-`CI passed` still reports.
+All of it is one workflow, `Tests and checks`. `.github/workflows/ci.yml` starts it and calls one file of that
+folder for each group of jobs. It ends with the job `Tests and checks passed`: merge a pull request when that one
+is green.
+
+| Group | File | Its jobs | Runs |
+| --- | --- | --- | --- |
+| Lint | `lint.yml` | The YAML files, the workflows | For every change |
+| Security | `security.yml` | Private data, the secret scan | For every change |
+| Docs | `docs.yml` | The links, the changelog and the release lines | For every change |
+| Tests | `tests.yml` | Host tests, config tests, integration tests, coverage | For a change to more than the docs |
+| Builds | `builds.yml` | Each example, with each ESPHome version | For a change to more than the docs |
+
+- Lint, Security and Docs are the file checks.
+- A change to the docs alone skips Tests and Builds. `script/what-changed.py` decides it, and its first lines say
+  what counts as docs. A release commit does: it changes the changelog, and the release that the docs and the
+  examples name. `ci.yml` holds that condition, on the jobs that call `tests.yml` and `builds.yml`: give no job of
+  a called file a condition of its own.
+- A new group is a new file with `on: workflow_call`, and a job of `ci.yml` that calls it and that
+  `Tests and checks passed` needs.
+- A run started by hand runs every job. The weekly run does the file checks, with the links to other sites, and
+  no test.
+- `Tests and checks passed` fails when a job failed or was cancelled, when a file check was skipped, and when a
+  test was skipped for a change to more than the docs. `script/jobs-passed.py` holds that rule.
+- The integration tests run in a job of their own for each ESPHome version, several tests at once: see
+  [How it works, Tests](docs/how-it-works.md#tests).
 
 ## Make a release
 
@@ -119,7 +141,8 @@ since then wait under `## Unreleased`.
 - ESPHome cannot fetch a release whose tag is not on GitHub, so `main` never names a release before its tag. On
   `main`, CI runs the check with `--tagged`, which fails when the tag is missing.
 
-Release with one command, on `main` with nothing to commit. It needs git, make and the GitHub CLI `gh`, logged in:
+Release with one command, on `main` with nothing to commit. It needs git and the GitHub CLI `gh`, logged in. It
+runs no test on your computer: CI runs them.
 
 ```bash
 python3 script/release.py
@@ -131,9 +154,21 @@ python3 script/release.py
    after a question of its own.
 2. It makes the branch `release-<version>` with one commit: the lines of `## Unreleased` under a new heading
    `## <version> (<date>)`, and the new version in each line that names a release.
-3. It runs `make -C tests`, pushes the branch, opens the pull request, and waits until `CI passed` and
-   `Checks passed` are green and no other check, such as CodeQL, still runs.
-4. It asks once. On yes it tags the commit, merges the pull request with a merge commit, publishes the GitHub
+3. It pushes the branch and opens the pull request, whose text holds a checklist: the live tests were run on the
+   stove, and their rows are in `docs/tested.md`. Tick each box in the pull request once it is true. The script
+   waits until `Tests and checks passed` is green and no other check, such as CodeQL, still runs. A failed check
+   stops it.
+4. It reads two things before the tag, and stops when one does not hold:
+   - **The tests ran on the code of the release.** The release commit changes docs alone, so its pull request
+     skips the tests and the builds. Its code is that of the commit the branch left `main` at. From there the
+     script goes back along `main` to the newest commit with a run of the workflow that ran the tests. That run
+     must have passed, and each commit it went by on the way must change docs alone. A run started by hand on the
+     release branch runs every test on the release commit itself, and counts first. A release branch that changes
+     more than docs has every test run in its own pull request.
+   - **Each box of the checklist is ticked.** It reads the text of the pull request, and never changes the text
+     of one that is open. With an open box, or a line of the checklist missing, it stops: tick each box, then
+     run it again.
+5. It asks once. On yes it tags the commit, merges the pull request with a merge commit, publishes the GitHub
    release with the version's changelog lines as notes, and goes back to an updated `main`. The tag goes out
    before the merge, so `main` never names a release that has no tag. In the notes each list item is one line,
    and a link to a file of this repository points at that file in the release.

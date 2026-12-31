@@ -296,7 +296,7 @@ holds the limits of a kind of stove. A kind of stove still needs the entities th
 | Step | What |
 | --- | --- |
 | 1 | An entity the first kind lacks: a row in the table of its type, and the code's row in the table file when it is missing. See [Add an entity](#add-an-entity) and the rules for a number below |
-| 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/ci.yml` |
+| 2 | An example device file that lists the entities that apply, and its name in the `example` list of `.github/workflows/builds.yml` |
 | 3 | [Entities](entities.md) and [What is tested](tested.md) |
 
 A number whose range comes from the stove:
@@ -321,7 +321,7 @@ Nothing else in the bus or the stove changes.
 | --- | --- | --- |
 | 1 | `ceza-<family>-registers.h` in the component's folder, with the same shape as `ceza-ph2-registers.h` (see below) | All of it. With two table files, the key `controller_family` appears in `ceza_modbus:`. Left out, it is `ph2`. Set, the build holds that family's table file and no other. Another value is refused. Upper case is read as lower case |
 | 2 | The family's values in the tests: `make -C tests TABLE=<file>` | Nothing. This is the larger part. The tests expect the Ph2 values, so they fail until you write that family's values into them |
-| 3 | An example device file with `controller_family: <family>`, and its name in the `example` list of `.github/workflows/ci.yml` | Nothing. This is work |
+| 3 | An example device file with `controller_family: <family>`, and its name in the `example` list of `.github/workflows/builds.yml` | Nothing. This is work |
 | 4 | [Options](options.md) (the key), [What is tested](tested.md) and [Safety](safety.md) | Nothing. This is work |
 | 5 | The firmware codes (`D002`) and every row, proven on a real stove of that family | Nothing. This is work |
 
@@ -400,12 +400,13 @@ Make the device file of the board as [Wiring](wiring.md#the-pins-of-each-board) 
   `internal: true` so no client sees it. `script/check-status-led.py` checks that file only. It does not check a
   copy for another board.
 - Add the board's pins to the table in [Wiring](wiring.md#the-pins-of-each-board).
-- Add its example to the `example` list of `.github/workflows/ci.yml`, so CI validates and builds it.
+- Add its example to the `example` list of `.github/workflows/builds.yml`, so CI validates and builds it.
 
 ## Tests
 
 ```text
-script/            the check-*.py scripts, coverage-report.py, example-source.py and release.py
+script/            the check-*.py scripts, coverage-report.py, example-source.py, release.py, and the two scripts
+                   of the CI workflow, what-changed.py and jobs-passed.py
 tests/
 ├── Makefile       every command below
 ├── fixtures/      the recorded rounds and limits, the stand-in stove, the made-up table
@@ -423,7 +424,8 @@ make -C tests
 ```
 
 It builds and runs every test program of `tests/unit/`. Then it runs every `check-*.py` script of `script/`, their
-tests (`tests/script/checks-tests.py`) and the tests of the release script (`tests/script/release-tests.py`). It
+tests (`tests/script/checks-tests.py`), the tests of the release script (`tests/script/release-tests.py`) and the
+tests of how the integration tests share their lanes (`tests/integration/runner-tests.py`). It
 sends nothing to a stove. The tests of the examples' safety check
 that need PyYAML run only in `make -C tests examples`: see
 [The examples' safety check](#the-examples-safety-check).
@@ -446,6 +448,11 @@ that need PyYAML run only in `make -C tests examples`: see
     them in each example.
   - A control test builds the component again with the deferred publish of the command result taken out: the
     test of the deferred publish must fail on it.
+  - `LANES=<count>` runs that many tests at once, 4 without it. A program's API port is set when it is built, so
+    each lane has a build of its own, with its own port: the lanes are shared out between the device files by how
+    many tests each has. Each test is reported under its name when it ends, and its log is in
+    `tests/build/integration/logs/`. `LANES=1` runs the tests one after another: use it when a test fails only
+    with others running.
 - To validate an example with ESPHome, see step 3 of [Contributing](../CONTRIBUTING.md#change-the-code).
 - `make -C tests coverage`, its options and its exclusions file: see
   [Contributing, Before you open a pull request](../CONTRIBUTING.md#before-you-open-a-pull-request).

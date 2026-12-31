@@ -2,7 +2,8 @@
 # is the fake stove of tests/integration/components; the runner tests/integration/integration-tests.py builds and
 # drives it.
 
-# The runner sets other values for its control build, the component with a fix taken out, and for coverage
+# The runner sets other values for each further build of this file, which takes a name and a port of its own, for
+# its control build, the component with a fix taken out, and for coverage
 substitutions:
   name: ceza-full
   api_port: "16061"

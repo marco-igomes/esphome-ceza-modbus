@@ -1,186 +1,91 @@
-name: CI
+name: Tests and checks
 
-# The tests and the firmware builds; a change to the docs alone skips their jobs, and "CI passed" still reports
+# Names a run started by hand and the weekly run; an empty name leaves the pull request's title or the commit's message
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('By hand on {0}', github.ref_name)
+  || github.event_name == 'schedule' && 'Weekly run on main' || '' }}
+
+# The one workflow. Its jobs are in the files it calls: lint.yml, security.yml and docs.yml on every event,
+# tests.yml and builds.yml for a change to more than the docs and on a run started by hand. "Tests and checks
+# passed" reports either way
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Weekly: the file checks, with the links to other sites, which can break with no change here. It runs no test
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
 
+# The weekly run has a group of its own: it must not stop a run of the tests on main
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-weekly' || '' }}
   cancel-in-progress: true
-
-env:
-  # The oldest ESPHome the component allows; tests/requirements.txt names the current one
-  ESPHOME_OLDEST: "2026.11.3"
 
 jobs:
   changes:
-    name: What changed
+    name: What changed, docs or code
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changed.outputs.code }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Without a commit to compare with, as on a run started by hand, every job runs
-      - name: Whether anything but the docs changed
+      # Without a commit to compare with, as on a run started by hand, every job runs. A release commit is docs:
+      # it changes the changelog, and the release that the docs and the examples name
+      - name: Say whether anything but the docs changed
         id: changed
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          code=true
-          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            docs='(\.md$|^docs/|^LICENSE$|^\.github/ISSUE_TEMPLATE/)'
-            # Both names of a moved file: one moved into docs/ is a change to where it came from
-            changed="$(git diff --name-only --no-renames "$BEFORE...HEAD")" || changed="git could not compare"
-            echo "$changed"
-            # No pipe from git: a pipe that grep closes early would read as "docs alone"
-            if ! grep --quiet --invert-match --extended-regexp "$docs" <<< "$changed"; then
-              code=false
-            fi
-          fi
-          echo "code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+        run: python3 script/what-changed.py "$BEFORE" >> "$GITHUB_OUTPUT"
 
-  host-tests:
-    name: Host tests and checks (${{ matrix.cxx }})
+  lint:
+    name: Lint
+    uses: ./.github/workflows/lint.yml
+
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+
+  docs:
+    name: Docs
+    uses: ./.github/workflows/docs.yml
+
+  # The test jobs of script/jobs-passed.py: the two jobs with this condition
+  tests:
+    name: Tests
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        cxx: [g++, clang++]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Build and run the tests, then the checks
-        run: make -C tests CXX=${{ matrix.cxx }}
-      - name: Build and run the tests under AddressSanitizer and UndefinedBehaviorSanitizer, then the checks again
-        if: matrix.cxx == 'clang++'
-        run: >-
-          make -C tests CXX=clang++ BUILD=build/sanitize
-          SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all"
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/tests.yml
 
-  # The unit tests, the config tests and the integration tests together, so every file of the component counts
-  coverage:
-    name: Coverage, 100% of lines and branches
+  builds:
+    name: Builds
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      LLVM_VERSION: "18"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      # clang, llvm-profdata and llvm-cov of the same LLVM version
-      - name: Install clang, ESPHome and coverage.py
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            "clang-$LLVM_VERSION" "llvm-$LLVM_VERSION" "libclang-rt-$LLVM_VERSION-dev"
-          "clang++-$LLVM_VERSION" --version
-          "llvm-profdata-$LLVM_VERSION" --version
-          "llvm-cov-$LLVM_VERSION" --version
-          pip install --requirement tests/requirements.txt "coverage==7.18.1"
-      - name: Coverage
-        run: >-
-          make -C tests coverage INTEGRATION=1 MIN_LINES=100 MIN_BRANCHES=100 ESPHOME=esphome PYTHON=python3
-          COVERAGE_CXX="clang++-$LLVM_VERSION" COVERAGE_CC="clang-$LLVM_VERSION"
-          LLVM_PROFDATA="llvm-profdata-$LLVM_VERSION" LLVM_COV="llvm-cov-$LLVM_VERSION"
+    if: github.event_name != 'schedule' && needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/builds.yml
 
-  esphome:
-    name: ESPHome ${{ matrix.esphome }}, ${{ matrix.example }}
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        example: [m5stack-atom-lite, esp32-devkit]
-        # The oldest version the component allows, and the current one
-        esphome: [oldest, current]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install ESPHome
-        id: esphome
-        run: |
-          if [ "${{ matrix.esphome }}" = oldest ]; then
-            pip install "esphome==$ESPHOME_OLDEST"
-          else
-            pip install --requirement tests/requirements.txt
-          fi
-          version="$(python3 -c 'from importlib.metadata import version; print(version("esphome"))')"
-          echo "version=$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Make the secrets of the examples
-        working-directory: examples
-        run: |
-          printf 'wifi_ssid: "ci"\nwifi_password: "ci-password"\napi_encryption_key: "%s"\n' \
-            "$(openssl rand -base64 32)" > secrets.yaml
-      # The examples name the release; the copies build the component of this commit
-      - name: Validate
-        run: make -C tests examples
-      - name: Restore the build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.platformio
-            tests/build/examples/.esphome
-          key: >-
-            esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-${{
-            hashFiles('components/**', 'examples/*.yaml', '!examples/secrets.yaml') }}
-          restore-keys: esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-
-      - name: Compile
-        run: esphome compile tests/build/examples/${{ matrix.example }}.yaml
-      # Once per version; the build with the test table compiles on the current version only
-      - name: Config tests
-        if: matrix.example == 'esp32-devkit'
-        run: make -C tests config-tests COMPILE=${{ matrix.esphome == 'current' && '1' || '' }}
-      # Once per version: the component on ESPHome's host platform, against the fake stove
-      - name: Integration tests
-        if: matrix.example == 'esp32-devkit'
-        run: make -C tests integration-tests
-
-  # The one check a merge waits for: a change to the docs alone skips the jobs above
-  ci-passed:
-    name: CI passed
-    needs: [changes, host-tests, coverage, esphome]
+  # The one check a merge waits for. It needs every other job: script/check-workflows.py fails when one is left out
+  passed:
+    name: Tests and checks passed
+    needs: [changes, lint, security, docs, tests, builds]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job passed, or was skipped for a change to the docs alone
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check every job passed; the tests may be skipped on the weekly run and for a change to the docs alone
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
-        run: |
-          echo "$RESULTS (code=$CODE)"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*) exit 1 ;;
-            *" skipped "*) [ "$CODE" = "false" ] || exit 1 ;;
-          esac
+        run: python3 script/jobs-passed.py

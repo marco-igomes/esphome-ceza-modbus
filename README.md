@@ -1,7 +1,6 @@
 # Ceza pellet stove controller for ESPHome: stoves, inserts and hydro stoves, local control over Modbus
 
-[![CI](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml/badge.svg)](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml)
-[![Checks](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/checks.yml/badge.svg)](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/checks.yml)
+[![Tests and checks](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml/badge.svg)](https://github.com/marco-igomes/esphome-ceza-modbus/actions/workflows/ci.yml)
 [![ESPHome 2026.11.3 or newer](https://img.shields.io/badge/ESPHome-2026.11.3%2B-000000?logo=esphome)](https://esphome.io/)
 [![ESP32, ESP-IDF](https://img.shields.io/badge/board-ESP32%2C%20ESP--IDF-3a72b0)](docs/wiring.md)
 [![Local only, no cloud](https://img.shields.io/badge/cloud-none-3a72b0)](docs/safety.md)

@@ -1,0 +1,55 @@
+name: Builds
+
+# The firmware build of each example. ci.yml calls it for a change to more than the docs and on a run started by
+# hand. No job here has a condition of its own: a job skipped here would not show in the result ci.yml reads
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    name: ${{ matrix.example }}, ESPHome ${{ matrix.esphome }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [m5stack-atom-lite, esp32-devkit]
+        # The oldest version the component allows, and the current one
+        esphome: [oldest, current]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the ${{ matrix.esphome }} ESPHome
+        id: esphome
+        uses: ./.github/actions/install-esphome
+        with:
+          version: ${{ matrix.esphome }}
+      - name: Make a secrets.yaml for the examples
+        working-directory: examples
+        run: |
+          printf 'wifi_ssid: "ci"\nwifi_password: "ci-password"\napi_encryption_key: "%s"\n' \
+            "$(openssl rand -base64 32)" > secrets.yaml
+      # The examples name the release; the copies build the component of this commit
+      - name: Validate the examples with ESPHome, then run their stove safety check
+        run: make -C tests examples
+      - name: Restore the build cache of the example
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.platformio
+            tests/build/examples/.esphome
+          key: >-
+            esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-${{
+            hashFiles('components/**', 'examples/*.yaml', '!examples/secrets.yaml') }}
+          restore-keys: esphome-${{ steps.esphome.outputs.version }}-${{ matrix.example }}-
+      - name: Compile the example
+        run: esphome compile tests/build/examples/${{ matrix.example }}.yaml

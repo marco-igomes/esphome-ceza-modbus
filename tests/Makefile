@@ -19,7 +19,9 @@
 #                                          the component on ESPHome's host platform, against a fake stove: builds
 #                                          the device files of integration/devices/, runs a program for each test
 #                                          and drives it through the native API, as Home Assistant does; needs a
-#                                          C++ compiler, and aioesphomeapi in PYTHON: ESPHome's own Python has it
+#                                          C++ compiler, and aioesphomeapi in PYTHON: ESPHome's own Python has it.
+#                                          LANES=<count> runs that many tests at once, each on a build of its own
+#                                          (4 without it; 1 runs them one after another)
 #   make coverage                          every test program built with clang's source coverage; prints the lines
 #                                          and branches each file of the component runs. MIN_LINES=<percent>
 #                                          MIN_BRANCHES=<percent> fail below either. Needs clang, llvm-profdata and
@@ -28,7 +30,7 @@
 #                                          adds the integration tests, built with COVERAGE_CXX and COVERAGE_CC, and
 #                                          the Python of the component that ESPHome runs in them and in the config
 #                                          tests: then every file of the component counts. PYTHON must be ESPHome's
-#                                          own Python, with coverage.py
+#                                          own Python, with coverage.py. LANES=<count> as for integration-tests
 #   make clean                             removes build/: the test programs, the coverage build, the example
 #                                          copies with their copy of secrets.yaml, the config tests' copies, and
 #                                          the integration tests' builds
@@ -57,8 +59,10 @@ COVERAGE_PROGRAMS := $(patsubst unit/%.cpp,$(COVERAGE)/%,$(wildcard unit/*-tests
 INTEGRATION_WORK := $(BUILD)/integration
 # ESPHome's own folder for the integration tests' builds, kept from run to run
 INTEGRATION_ESPHOME := $(BUILD)/integration-esphome
-# The integration tests' builds that count toward coverage; the control build leaves out a fix on purpose
-INTEGRATION_BUILDS := ceza-full ceza-minimal
+# How many integration tests run at once; empty leaves it to integration-tests.py
+LANES ?=
+INTEGRATION_OPTIONS := --esphome $(ESPHOME) --work $(INTEGRATION_WORK) --esphome-data $(INTEGRATION_ESPHOME) \
+  $(if $(LANES),--lanes $(LANES))
 PYTHON_COVERAGE := $(COVERAGE)/python
 PYTHON_COVERAGE_RUN := COVERAGE_FILE=$(abspath $(PYTHON_COVERAGE))/.coverage $(PYTHON) -m coverage
 # The files only an ESPHome build compiles or runs, and every table file but the one the tests build against
@@ -68,9 +72,9 @@ ESPHOME_SIDE := ceza-bus-esphome.h ceza-modbus.h ceza-modbus.cpp ceza-stove-esph
 NO_CODE := climate/stove-climate.h
 COVERAGE_LEFT_OUT := $(if $(INTEGRATION),$(NO_CODE),$(ESPHOME_SIDE)) \
   $(filter-out $(TABLE),$(notdir $(wildcard $(COMPONENT)/ceza-*-registers.h)))
+# The shell finds the exports of the integration tests' builds when the report runs: their number follows the lanes
 COVERAGE_EXPORTS := $(COVERAGE_PROGRAMS:=.lcov) $(COVERAGE_PROGRAMS:=.json) \
-  $(if $(INTEGRATION),$(foreach build,$(INTEGRATION_BUILDS),$(INTEGRATION_WORK)/$(build).lcov \
-  $(INTEGRATION_WORK)/$(build).json) $(PYTHON_COVERAGE)/python.json)
+  $(if $(INTEGRATION),$(INTEGRATION_WORK)/*.lcov $(INTEGRATION_WORK)/*.json $(PYTHON_COVERAGE)/python.json)
 
 .PHONY: test checks examples config-tests integration-tests coverage clean
 
@@ -93,6 +97,7 @@ checks:
 	@for check in $(CHECKS); do echo "$(PYTHON) $$check"; $(PYTHON) $$check || exit 1; done
 	$(PYTHON) script/checks-tests.py
 	$(PYTHON) script/release-tests.py
+	$(PYTHON) integration/runner-tests.py
 
 # Not part of `test`, which needs no ESPHome
 examples:
@@ -116,8 +121,7 @@ config-tests:
 # Not part of `test`, which needs no ESPHome
 integration-tests:
 	rm -rf $(INTEGRATION_WORK)
-	$(PYTHON) integration/integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) \
-	  --esphome-data $(INTEGRATION_ESPHOME)
+	$(PYTHON) integration/integration-tests.py $(INTEGRATION_OPTIONS)
 
 # Not part of `test`, which needs no clang; each program's counts are exported as lines (lcov) and branches (JSON)
 coverage: $(COVERAGE_PROGRAMS)
@@ -134,14 +138,14 @@ ifneq ($(INTEGRATION),)
 	$(PYTHON_COVERAGE_RUN) run --rcfile=coverage-python.ini config/component-config-tests.py --esphome $(ESPHOME) \
 	  --work $(BUILD)/config-tests
 	CXX="$(COVERAGE_CXX)" CC="$(COVERAGE_CC)" $(PYTHON_COVERAGE_RUN) run --rcfile=coverage-python.ini \
-	  integration/integration-tests.py --esphome $(ESPHOME) --work $(INTEGRATION_WORK) \
-	  --esphome-data $(INTEGRATION_ESPHOME) --coverage
+	  integration/integration-tests.py $(INTEGRATION_OPTIONS) --coverage
 	$(PYTHON_COVERAGE_RUN) combine --rcfile=coverage-python.ini --quiet
 	$(PYTHON_COVERAGE_RUN) json --rcfile=coverage-python.ini --quiet -o $(PYTHON_COVERAGE)/python.json
-	@for build in $(INTEGRATION_BUILDS); do echo "$$build"; \
+	@# One folder of counts for each build with coverage: every build but the control, which leaves out a fix
+	@for profiles in $(INTEGRATION_WORK)/profiles/*/; do build=$$(basename $$profiles); echo "$$build"; \
 	  program=$(INTEGRATION_ESPHOME)/build/$$build/.pioenvs/$$build/program; \
 	  counts=$(INTEGRATION_WORK)/$$build; \
-	  $(LLVM_PROFDATA) merge -sparse -o $$counts.profdata $(INTEGRATION_WORK)/profiles/$$build-*.profraw || exit 1; \
+	  $(LLVM_PROFDATA) merge -sparse -o $$counts.profdata $$profiles*.profraw || exit 1; \
 	  $(LLVM_COV) export -format=lcov -instr-profile $$counts.profdata $$program > $$counts.lcov || exit 1; \
 	  $(LLVM_COV) export -format=text -instr-profile $$counts.profdata $$program > $$counts.json || exit 1; \
 	done

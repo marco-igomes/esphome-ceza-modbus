@@ -1,17 +1,22 @@
 """Releases what the `## Unreleased` section of CHANGELOG.md holds.
 
-Run in a clone with nothing to commit: `python3 script/release.py`. It needs git, make and the GitHub CLI `gh`,
-logged in with the right to push.
+Run in a clone with nothing to commit: `python3 script/release.py`. It needs git and the GitHub CLI `gh`, logged in
+with the right to push.
 
 On `main` it prepares the release:
   1. picks the version from the headings of `## Unreleased` (below);
   2. makes the branch `release-<version>` with one commit: the lines of `## Unreleased` under a new heading
      `## <version> (<date>)`, and the new version in each line that names a release.
 On a branch `release-<version>`, where the first part ends, it publishes the release:
-  3. runs `make -C tests`, pushes the branch, opens the pull request and waits for its checks;
-  4. asks once. On yes it tags the commit, merges the pull request with a merge commit, publishes the GitHub
-     release with the version's changelog lines as notes, and goes back to an updated `main`.
+  3. pushes the branch, opens the pull request with a checklist in its text, and waits for its checks;
+  4. stops while a box of the checklist is open. With each box ticked it asks once. On yes it tags the commit,
+     merges the pull request with a merge commit, publishes the GitHub release with the version's changelog lines
+     as notes, and goes back to an updated `main`.
 A step that is already done is skipped: after a stop, run it again on the release branch.
+
+It runs no test itself: CI does. The pull request of a branch that changes more than docs runs every test. The
+release commit changes docs alone, so its pull request skips them (`script/what-changed.py`): its code is then
+that of a commit of `main`, and the script goes on only when the tests passed on that code (`refuse_untested`).
 
 The version: while the first number is 0, a line under `### Breaking` moves the second number, and any other line
 the third. From 1.0.0 on, `### Breaking` moves the first number, `### New` the second and `### Fixed` the third.
@@ -48,19 +53,28 @@ def load_check(name: str):
 
 CHANGELOG_CHECK = load_check("check-changelog")
 RELEASE_LINES = load_check("check-release-lines")
+WHAT_CHANGED = load_check("what-changed")
 CHANGELOG = CHANGELOG_CHECK.CHANGELOG
 UNRELEASED = CHANGELOG_CHECK.UNRELEASED
 BREAKING, NEW, _ = CHANGELOG_CHECK.LEVELS
 MAIN = "main"
 PLAIN_RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 RELEASE_BRANCH = re.compile(rf"release-(?P<release>{PLAIN_RELEASE.pattern})")
-REF_KEY = r"ref:[ \t]+[\"']?"
 # A heading, a list item or a table row: it never joins the line before it
 NEW_NOTES_LINE = re.compile(r"\s*(#|[-*+] |\d+[.)] |\|)")
 # A Markdown link to a file of the repository: no scheme, and not a place on the page itself
 FILE_LINK = re.compile(r"\]\((?![a-z][a-z0-9+.-]*:|#|/)(?P<path>[^)\s]+)\)")
-# The jobs that end the two workflows: each passes only when every other job of its workflow did
-CLOSING_CHECKS = ("CI passed", "Checks passed")
+WORKFLOW, WORKFLOW_NAME = ".github/workflows/ci.yml", "Tests and checks"
+# The job that ends the workflow: it passes only when every other job did, or was rightly skipped
+CLOSING_CHECK = "Tests and checks passed"
+# A job of the tests' workflow file with one name whatever the matrix: not in a run that left the tests out
+TEST_JOB = "Coverage, 100%"
+# What GitHub puts between the name of a job that calls a workflow file and the name of a job of that file
+CALLED_JOB_MARK = " / "
+RUNS_API = "repos/{owner}/{repo}/actions/runs"
+CHECKLIST = ("Live tests run on the stove, on this commit", "Their rows are in docs/tested.md")
+OPEN_BOX = re.compile(r"^\s*[-*+] \[ \]", re.MULTILINE)
+TICKED_BOX = r"^\s*[-*+] \[[xX]\] "
 CHECK_POLL_SECONDS = 30
 # Longer than the longest job may run
 CHECK_POLLS = 120
@@ -178,18 +192,7 @@ def release_notes(text: str, version: str) -> str:
 
 def with_release(text: str, old: str, new: str) -> str:
     """The text of a release file with `new` in each line that names the release `old`."""
-    def source_line(named: re.Match) -> str:
-        # The release ends the text the pattern finds
-        return named[0][:-len(old)] + new if named["value"] == old else named[0]
-
-    lines = text.splitlines(keepends=True)
-    ref_lines = {number for number, value in RELEASE_LINES.git_source_refs(text.splitlines()) if value == old}
-    for index, line in enumerate(lines):
-        line = RELEASE_LINES.SOURCE_LINE.sub(source_line, line)
-        if index + 1 in ref_lines:
-            line = re.sub(rf"({REF_KEY}){re.escape(old)}", rf"\g<1>{new}", line, count=1)
-        lines[index] = line
-    return "".join(lines)
+    return RELEASE_LINES.with_values(text, lambda value: new if value == old else value)
 
 
 def refuse_uncommitted(tools: Tools) -> None:
@@ -211,6 +214,83 @@ def refuse_main_ahead(tools: Tools) -> None:
 def commit_of(tools: Tools, ref: str) -> str | None:
     completed = tools.run("git", "rev-parse", "--quiet", "--verify", f"{ref}^{{commit}}")
     return completed.stdout.strip() if completed.returncode == 0 else None
+
+
+def main_commit_under(tools: Tools, head: str) -> str:
+    """The commit the branch of `head` left `main` at: the newest one of origin/main's own line that `head` holds."""
+    for commit in tools.read("git", "rev-list", "--first-parent", f"origin/{MAIN}").split():
+        if tools.succeeds("git", "merge-base", "--is-ancestor", commit, head):
+            return commit
+    raise Stop(f"this branch holds no commit of origin/{MAIN}")
+
+
+def listed(tools: Tools, endpoint: str, fields: str, where: str) -> list[dict]:
+    """The objects GitHub lists at `endpoint`, each cut down to `fields`, a jq expression."""
+    listing = tools.run("gh", "api", "--paginate", endpoint, "--jq", fields)
+    if listing.returncode != 0:
+        raise Stop(f"cannot read the runs of {where}: {listing.stderr.strip()}")
+    return [json.loads(line) for line in listing.stdout.splitlines() if line.strip()]
+
+
+def workflow_runs(tools: Tools, commit: str, where: str) -> list[dict]:
+    """The runs of the workflow on `commit`, the newest first. A run that has ended holds, in `jobs`, the result
+    of each of its jobs by name; a job of a called workflow file by its own name, without that of the job that
+    calls the file."""
+    runs = listed(tools, f"{RUNS_API}?head_sha={commit}&per_page=100",
+                  ".workflow_runs[] | {id, path, status, run_started_at, html_url}", where)
+    runs = sorted((run for run in runs if run["path"] == WORKFLOW), key=lambda run: run["run_started_at"] or "",
+                  reverse=True)
+    for run in runs:
+        if run["status"] == "completed":
+            jobs = listed(tools, f"{RUNS_API}/{run['id']}/jobs?per_page=100", ".jobs[] | {name, conclusion}", where)
+            run["jobs"] = {job["name"].rsplit(CALLED_JOB_MARK, 1)[-1]: job["conclusion"] for job in jobs}
+    return runs
+
+
+def refuse_untested(tools: Tools, head: str) -> None:
+    """Stops unless CI ran the tests on the code of `head`. A branch that changes more than docs has them run in
+    its own pull request. One that changes docs alone has them skipped there, and its code is that of the commit
+    it left `main` at. So this goes back from `head`, then from that commit along main's own line, to the newest
+    commit with a run of the workflow that ran the tests. That run must have passed, and each commit it went by
+    must change docs alone."""
+    under = main_commit_under(tools, head)
+    if WHAT_CHANGED.code_files(under, head, tools.folder) != []:
+        return
+    why = "the release commit changes docs alone, so its tests are those CI ran on the code under it"
+    by_hand = (f"start the workflow `{WORKFLOW_NAME}` by hand on the release branch, which runs every test, then "
+               "run this again")
+    for commit in [head, *tools.read("git", "rev-list", "--first-parent", under).split()]:
+        where = f"the release commit {commit[:7]}" if commit == head else f"{MAIN}'s commit {commit[:7]}"
+        runs = workflow_runs(tools, commit, where)
+        # A run that left the tests out, such as the weekly one, says nothing about them
+        tested = [run for run in runs
+                  if run["status"] == "completed" and (run["jobs"].get(TEST_JOB) or "skipped") != "skipped"]
+        if tested and tested[0]["jobs"].get(TEST_JOB) == tested[0]["jobs"].get(CLOSING_CHECK) == "success":
+            return
+        if any(run["status"] != "completed" for run in runs):
+            raise Stop(f"{why}: a run of `{WORKFLOW_NAME}` has not ended on {where}. Run this again when it has")
+        if tested:
+            raise Stop(f"{why}: they did not pass on {where}, see {tested[0]['html_url']}. Run its failed jobs "
+                       f"again there, or {by_hand}")
+        if commit != head and WHAT_CHANGED.code_files(f"{commit}^", commit, tools.folder) != []:
+            raise Stop(f"{why}: none ran on {where}, which changes more than docs. To run them, {by_hand}")
+    raise Stop(f"{why}: no commit has a run of `{WORKFLOW_NAME}` that ran them. To run them, {by_hand}")
+
+
+def refuse_open_checklist(tools: Tools, branch: str) -> None:
+    """Stops while the text of the pull request has an open box, or lacks a ticked line of the checklist."""
+    view = tools.run("gh", "pr", "view", branch, "--json", "body,url")
+    if view.returncode != 0:
+        raise Stop(f"cannot read the text of the pull request: {view.stderr.strip()}")
+    shown = json.loads(view.stdout)
+    text = shown["body"] or ""
+    not_ticked = [item for item in CHECKLIST
+                  if re.search(TICKED_BOX + re.escape(item), text, re.MULTILINE) is None]
+    if OPEN_BOX.search(text) is None and not not_ticked:
+        return
+    lines = "".join(f"\n  - [ ] {item}" for item in not_ticked)
+    raise Stop(f"the checklist of the pull request is not done, {shown['url']}: tick each box, then run this again"
+               + (f". Not ticked, or not in its text:{lines}" if not_ticked else ""))
 
 
 def prepare(tools: Tools, is_major: bool, ask: Callable[[str], str], today: str) -> str | None:
@@ -255,8 +335,8 @@ def prepare(tools: Tools, is_major: bool, ask: Callable[[str], str], today: str)
 
 
 def wait_for_checks(tools: Tools, branch: str, head: str, sleep: Callable[[float], None]) -> None:
-    """Waits until the pull request shows `head`, its two closing checks passed and no check is still running.
-    Stops at the first check that failed."""
+    """Waits until the pull request shows `head`, its closing check passed and no check is still running. Stops at
+    the first check that failed."""
     for _ in range(CHECK_POLLS):
         # gh lists the checks of the commit the pull request shows: after a push that can still be the one before
         shown = tools.run("gh", "pr", "view", branch, "--json", "headRefOid")
@@ -267,10 +347,10 @@ def wait_for_checks(tools: Tools, branch: str, head: str, sleep: Callable[[float
         failed = sorted({check["name"] for check in checks if check["bucket"] in ("fail", "cancel")})
         if failed:
             raise Stop(f"a check of the pull request failed: {', '.join(failed)}")
-        # A name can be listed twice, once for each event that started its workflow
-        closing = {name: [check["bucket"] for check in checks if check["name"] == name] for name in CLOSING_CHECKS}
+        # The name can be listed twice, once for each event that started the workflow
+        closing = [check["bucket"] for check in checks if check["name"] == CLOSING_CHECK]
         is_running = any(check["bucket"] == "pending" for check in checks)
-        if not is_running and all(buckets and set(buckets) == {"pass"} for buckets in closing.values()):
+        if not is_running and closing and set(closing) == {"pass"}:
             return
         passed = sum(1 for check in checks if check["bucket"] == "pass")
         print(f"waiting for the checks: {passed} of {len(checks)} passed", flush=True)
@@ -303,23 +383,35 @@ def publish(tools: Tools, version: str, ask: Callable[[str], str], sleep: Callab
         if not tools.succeeds("git", "merge-base", "--is-ancestor", head, f"origin/{MAIN}"):
             raise Stop(f"the pull request is merged, but origin/{MAIN} does not hold this branch's commit: it was "
                        "not merged with a merge commit, so there is no commit to tag")
-        # Merged on GitHub's page before this script tagged
-        if not is_tag_on_origin and not tools.is_dry_run and not is_yes(
-                ask(f"The pull request is merged. Tag {version} and publish the release? [y/N] ")):
-            print(f"stopped: {MAIN} names {version}, which has no tag. Run this again to go on.")
-            return
+        if not is_tag_on_origin:
+            # Merged on GitHub's page before this script tagged
+            refuse_untested(tools, head)
+            refuse_open_checklist(tools, branch)
+            if not tools.is_dry_run and not is_yes(
+                    ask(f"The pull request is merged. Tag {version} and publish the release? [y/N] ")):
+                print(f"stopped: {MAIN} names {version}, which has no tag. Run this again to go on.")
+                return
     else:
         refuse_main_ahead(tools)
-        tools.change("make", "-C", "tests")
         if commit_of(tools, f"refs/remotes/origin/{branch}") != head:
             tools.change("git", "push", "--set-upstream", "origin", branch)
         if state is None:
+            # Only a new pull request gets this text: one that is open keeps the text and the ticks it has
             tools.change("gh", "pr", "create", "--base", MAIN, "--head", branch, "--title", f"Release {version}",
-                         "--body", f"Release {version}")
+                         "--body", f"Release {version}\n\n" + "".join(f"- [ ] {item}\n" for item in CHECKLIST))
         if tools.is_dry_run:
-            print(f"would wait for the checks {' and '.join(CLOSING_CHECKS)}, then ask before the tag")
+            if not is_tag_on_origin:
+                refuse_untested(tools, head)
+            print(f"would wait for the check {CLOSING_CHECK}, stop while a box of the checklist is open, then ask "
+                  "before the tag")
         else:
+            if state is None:
+                print("Tick each box of the checklist in the pull request while its checks run.", flush=True)
             wait_for_checks(tools, branch, head, sleep)
+            if not is_tag_on_origin:
+                # After the checks, so no run of the workflow is left running on this commit
+                refuse_untested(tools, head)
+                refuse_open_checklist(tools, branch)
             if not is_yes(ask(f"Tag {version}, merge and publish the release? [y/N] ")):
                 print("stopped: the pull request stays open. Run this again to go on.")
                 return
@@ -360,8 +452,8 @@ def main(arguments: list[str], tools: Tools | None = None, ask: Callable[[str], 
             if version is None:
                 return 0
             if tools.is_dry_run:
-                print(f"then, on release-{version}: the tests, the push, the pull request, its checks, one question, "
-                      "the tag, the merge and the GitHub release")
+                print(f"then, on release-{version}: the push, the pull request, its checklist and checks, one "
+                      "question, the tag, the merge and the GitHub release")
                 return 0
         elif on_release_branch is not None and options.level is None:
             version = on_release_branch["release"]
